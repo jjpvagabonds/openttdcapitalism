@@ -5,14 +5,21 @@ rem
 rem Usage:  dev\smoke.cmd [years] [seed]      (defaults: 5 years, seed 4242)
 rem
 rem Environment overrides:
-rem   BUILD_DIR    build directory                       (default: build)
-rem   SMOKE_ARGS   extra arguments for openttd.exe       (e.g. -d corporate=2)
+rem   BUILD_DIR     build directory                          (default: build)
+rem   SMOKE_DEBUG   debug level of the 'corporate' category  (default: 1)
+rem   SMOKE_ARGS    extra arguments for openttd.exe
 rem
-rem Needs a graphics base set (e.g. OpenGFX) in %BUILD_DIR%\baseset.
+rem Debug output is captured in %BUILD_DIR%\smoke\newgame.log and reload.log; the yearly lines of
+rem the corporate layer are the quickest way to judge the simulation.
+rem
+rem Needs a graphics base set (e.g. OpenGFX) in %BUILD_DIR%\baseset. AI companies only build and
+rem earn money if AI scripts are installed in %BUILD_DIR%\ai (python dev\fetch_ais.py); without
+rem them the AI slots are filled by idle dummy companies.
 setlocal
 
 set "REPO=%~dp0.."
 if not defined BUILD_DIR set "BUILD_DIR=build"
+if not defined SMOKE_DEBUG set "SMOKE_DEBUG=1"
 set "EXE=%REPO%\%BUILD_DIR%\openttd.exe"
 set "WORK=%REPO%\%BUILD_DIR%\smoke"
 
@@ -30,7 +37,7 @@ if not exist "%EXE%" (
 )
 
 if exist "%WORK%" rmdir /s /q "%WORK%"
-mkdir "%WORK%"
+mkdir "%WORK%\scripts"
 (
 	echo [gui]
 	echo autosave_on_exit = true
@@ -42,21 +49,32 @@ mkdir "%WORK%"
 	echo map_y = 8
 ) > "%WORK%\openttd.cfg"
 
-"%EXE%" -vnull:ticks=%TICKS% -snull -mnull -g -G %SEED% -x -c "%WORK%\openttd.cfg" %SMOKE_ARGS%
+rem "-d" would open a console window and swallow the output on Windows. A startup script in the
+rem working directory sets the debug level instead, and stderr is redirected to a file.
+rem (Redirection first: "...=1> file" would be read as a redirection of handle 1.)
+> "%WORK%\scripts\autoexec.scr" echo debug_level corporate=%SMOKE_DEBUG%
+
+pushd "%WORK%"
+
+"%EXE%" -vnull:ticks=%TICKS% -snull -mnull -g -G %SEED% -x -c "%WORK%\openttd.cfg" %SMOKE_ARGS% 2> "%WORK%\newgame.log"
 if errorlevel 1 (
-	echo SMOKE FAILED: new-game run exited with an error.
+	popd
+	echo SMOKE FAILED: new-game run exited with an error, see %BUILD_DIR%\smoke\newgame.log.
 	exit /b 1
 )
 if not exist "%WORK%\save\autosave\exit.sav" (
+	popd
 	echo SMOKE FAILED: no exit save was written.
 	exit /b 1
 )
 
-"%EXE%" -vnull:ticks=27010 -snull -mnull -g "%WORK%\save\autosave\exit.sav" -x -c "%WORK%\openttd.cfg" %SMOKE_ARGS%
+"%EXE%" -vnull:ticks=27010 -snull -mnull -g "%WORK%\save\autosave\exit.sav" -x -c "%WORK%\openttd.cfg" %SMOKE_ARGS% 2> "%WORK%\reload.log"
 if errorlevel 1 (
-	echo SMOKE FAILED: reload run exited with an error.
+	popd
+	echo SMOKE FAILED: reload run exited with an error, see %BUILD_DIR%\smoke\reload.log.
 	exit /b 1
 )
 
+popd
 echo SMOKE OK
 exit /b 0
