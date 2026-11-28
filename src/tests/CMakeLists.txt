@@ -1,6 +1,7 @@
 add_test_files(
     alternating_iterator.cpp
     bitmath_func.cpp
+    corporate_climate.cpp # MAGNATE: economic climate tests
     corporate_ledger.cpp # MAGNATE: corporate ledger tests
     corporate_settings.cpp # MAGNATE: corporate settings registration tests
     corporate_type.cpp # MAGNATE: corporate fixed-point helper tests

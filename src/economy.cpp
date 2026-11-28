@@ -844,6 +844,7 @@ static void CompaniesPayInterest()
 
 static void HandleEconomyFluctuations()
 {
+	if (CorporateOwnsEconomyFluctuations()) return; // MAGNATE: the business cycle (corporate/climate.cpp) sets the recession state and posts its own news
 	if (_settings_game.difficulty.economy != 0) {
 		/* When economy is Fluctuating, decrease counter */
 		_economy.fluct--;

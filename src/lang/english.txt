@@ -5984,4 +5984,14 @@ STR_BADGE_FILTER_IS_LABEL                                       :{STRING} is {ST
 STR_CORPORATE_CONFIG_SETTING_PAGE                               :Corporate economy
 STR_CORPORATE_CONFIG_SETTING_ENABLED                            :Corporate economy layer: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_ENABLED_HELPTEXT                   :Enable the corporate layer: stock exchange, banking, industry ownership and the systems built on them. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE                     :Business cycle: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy go through recovery, expansion, boom, recession and depression, which move interest rates, share prices and demand. While it is on, the cycle decides when recessions happen; the "Recessions" setting still decides whether production drops during a depression. Can only be changed before a game is started
+
+# Economic climate news
+STR_CLIMATE_NEWS_RECOVERY                                       :{BIG_FONT}{BLACK}Economy on the Mend!{}{}Interest rates are low and share prices are cheap: a good time to borrow and invest
+STR_CLIMATE_NEWS_EXPANSION                                      :{BIG_FONT}{BLACK}Economy Expanding!{}{}Demand and share prices are rising steadily, and interest rates are starting to climb
+STR_CLIMATE_NEWS_BOOM                                           :{BIG_FONT}{BLACK}Boom Times!{}{}Demand and share prices are at their peak, but borrowing is getting dearer: a good time to pay off debt
+STR_CLIMATE_NEWS_RECESSION                                      :{BIG_FONT}{BLACK}Economy in Recession!{}{}Demand is falling and share prices are slipping. Interest rates will come down, but keep cash at hand
+STR_CLIMATE_NEWS_DEPRESSION                                     :{BIG_FONT}{BLACK}World Depression!{}{}Share prices are depressed and borrowing is getting cheaper: bargains for those with cash to spend
+STR_CLIMATE_NEWS_DEPRESSION_SLUMP                               :{BIG_FONT}{BLACK}World Depression!{}{}Industries and towns produce half as much until it ends. Share prices are depressed: bargains for those with cash
 ##### MAGNATE END

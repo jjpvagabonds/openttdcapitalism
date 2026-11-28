@@ -21,6 +21,8 @@
 #include "saveload.h"
 
 #include "../company_type.h"
+#include "../corporate/climate_base.h"
+#include "../corporate/climate_calc.h"
 #include "../corporate/corporate_save_version.h"
 #include "../corporate/ledger_base.h"
 
@@ -152,11 +154,49 @@ struct CPLGChunkHandler : ChunkHandler {
 	}
 };
 
+/** Description of the economic climate. */
+static const SaveLoad _corporate_climate_desc[] = {
+	SLE_VAR(ClimateState, phase, SLE_UINT8),
+	SLE_VAR(ClimateState, months_in_phase, SLE_UINT16),
+	SLE_VAR(ClimateState, phase_length, SLE_UINT16),
+	SLE_VAR(ClimateState, base_rate, SLE_INT32),
+	SLE_VAR(ClimateState, price_earnings, SLE_INT32),
+	SLE_VAR(ClimateState, demand, SLE_INT32),
+};
+
+/** The economic climate: a single entry. Savegames before #CSV_CLIMATE lack it; the climate's after_load derives it. */
+struct CPCLChunkHandler : ChunkHandler {
+	CPCLChunkHandler() : ChunkHandler('CPCL', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_corporate_climate_desc);
+
+		SlSetArrayIndex(0);
+		SlObject(&_climate, _corporate_climate_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_corporate_climate_desc);
+
+		/* Fields missing from the savegame keep these values. */
+		_climate = CLIMATE_NEUTRAL_STATE;
+		if (SlIterateArray() == -1) SlErrorCorrupt("Missing CPCL entry");
+		SlObject(&_climate, slt);
+		if (SlIterateArray() != -1) SlErrorCorrupt("Too many CPCL entries");
+
+		if (!IsValidClimatePhase(_climate.phase)) SlErrorCorrupt("Invalid climate phase");
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
+static const CPCLChunkHandler CPCL;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
+	CPCL,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

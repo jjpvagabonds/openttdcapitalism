@@ -20,4 +20,5 @@ void AddCorporateSettingsPage(SettingsContainer &main)
 {
 	SettingsPage *corporate = main.Add(new SettingsPage(STR_CORPORATE_CONFIG_SETTING_PAGE));
 	corporate->Add(new SettingEntry("corporate.enabled"));
+	corporate->Add(new SettingEntry("corporate.business_cycle"));
 }

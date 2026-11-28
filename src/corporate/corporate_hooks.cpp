@@ -8,6 +8,8 @@
 /** @file corporate_hooks.cpp Dispatch of upstream lifecycle events and economy timers to the corporate subsystems. */
 
 #include "../stdafx.h"
+#include "climate_base.h"
+#include "climate_func.h"
 #include "corporate_hooks.h"
 #include "corporate_save_version.h"
 #include "corporate_subsystem.h"
@@ -27,6 +29,7 @@
  */
 static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_ledger_subsystem,
+	&_climate_subsystem,
 };
 
 /**
@@ -46,6 +49,16 @@ void CorporateOnInitializeGame()
 {
 	_corporate_sl_version = CSV_NONE;
 	DispatchToSubsystems(&CorporateSubsystem::reset);
+}
+
+void CorporateOnNewGame()
+{
+	DispatchToSubsystems(&CorporateSubsystem::new_game);
+}
+
+bool CorporateOwnsEconomyFluctuations()
+{
+	return IsBusinessCycleSimulated();
 }
 
 void CorporateOnCompanyCreated(CompanyID company)

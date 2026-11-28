@@ -24,6 +24,19 @@ struct SettingsContainer;
 void CorporateOnInitializeGame();
 
 /**
+ * A new world has been generated: draw the random initial fork state. Called from _GenerateWorld()
+ * once the map, companies' setup, engines and disasters are initialised; not called for savegames.
+ */
+void CorporateOnNewGame();
+
+/**
+ * Check whether the corporate layer decides when recessions happen. Called from
+ * HandleEconomyFluctuations(), which then neither triggers nor ends recessions and posts no news.
+ * @return True while the business cycle of the economic climate is simulated.
+ */
+bool CorporateOwnsEconomyFluctuations();
+
+/**
  * A company has been founded. Called from DoStartupNewCompany() once the company is fully set up.
  * @param company The new company.
  */

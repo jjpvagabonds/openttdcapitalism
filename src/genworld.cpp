@@ -42,6 +42,7 @@
 #include "string_func.h"
 #include "thread.h"
 #include "tgp.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: fork lifecycle hooks
 
 #include "table/strings.h"
 
@@ -166,6 +167,7 @@ static void _GenerateWorld()
 		StartupEngines();
 		IncreaseGeneratingWorldProgress(GWP_GAME_INIT);
 		StartupDisasters();
+		CorporateOnNewGame(); // MAGNATE: random initial fork state, drawn after the map so a seed gives the same world as in stock OpenTTD
 		_generating_world = false;
 
 		Game::StartNew();

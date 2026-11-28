@@ -44,6 +44,13 @@ struct CorporateSubsystem {
 
 	/** Drop all state. Runs before every new game and before a savegame is loaded. */
 	Callback reset = nullptr;
+	/**
+	 * A new world has been generated (new game, scenario editor, title screen); runs after #reset,
+	 * before any company exists. Draw random initial state here: the game RNG has been seeded from
+	 * the generation seed and the map is complete, so draws are reproducible and leave the map of a
+	 * seed as in stock OpenTTD. Not called when a savegame is loaded; #after_load is.
+	 */
+	Callback new_game = nullptr;
 	/** A company has just been founded; create its state. */
 	CompanyCallback company_created = nullptr;
 	/**

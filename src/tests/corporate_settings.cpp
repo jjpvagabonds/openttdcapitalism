@@ -20,32 +20,49 @@
 
 #include "../safeguards.h"
 
-TEST_CASE("Corporate settings - master switch is registered", "[corporate]")
+/**
+ * Check that a boolean corporate setting is registered as a new-game-only setting, stored in its
+ * member of _settings_game and saved in the savegame.
+ * @param name Name of the setting.
+ * @param member The member of _settings_game that stores it.
+ * @param str Its name string.
+ */
+static void CheckNewgameBoolSetting(std::string_view name, bool &member, StringID str)
 {
 	/* Lookup by name covers the config file, the console and the settings window. */
-	const SettingDesc *sd = GetSettingFromName("corporate.enabled");
+	const SettingDesc *sd = GetSettingFromName(name);
 	REQUIRE(sd != nullptr);
 	REQUIRE(sd->IsIntSetting());
 	const IntSettingDesc *setting = sd->AsIntSetting();
 	CHECK(setting->IsBoolSetting());
 	CHECK(setting->GetDefaultValue() == 1);
 	CHECK(setting->flags.Test(SettingFlag::NewgameOnly));
-	CHECK(setting->str == STR_CORPORATE_CONFIG_SETTING_ENABLED);
+	CHECK(setting->str == str);
 
-	/* The setting is stored in _settings_game.corporate.enabled. */
-	const bool backup = _settings_game.corporate.enabled;
-	_settings_game.corporate.enabled = true;
+	/* The setting is stored in the given member of _settings_game. */
+	const bool backup = member;
+	member = true;
 	CHECK(setting->Read(&_settings_game) == 1);
-	_settings_game.corporate.enabled = false;
+	member = false;
 	CHECK(setting->Read(&_settings_game) == 0);
-	_settings_game.corporate.enabled = backup;
+	member = backup;
 
 	/* It is part of the savegame settings (PATS). */
 	bool in_savegame = false;
 	for (const auto &desc : GetSaveLoadSettingTable()) {
-		if (GetSettingDesc(desc)->GetName() == "corporate.enabled") in_savegame = true;
+		if (GetSettingDesc(desc)->GetName() == name) in_savegame = true;
 	}
 	CHECK(in_savegame);
+}
+
+TEST_CASE("Corporate settings - master switch is registered", "[corporate]")
+{
+	CheckNewgameBoolSetting("corporate.enabled", _settings_game.corporate.enabled, STR_CORPORATE_CONFIG_SETTING_ENABLED);
+}
+
+TEST_CASE("Corporate settings - business cycle switch is registered", "[corporate]")
+{
+	CheckNewgameBoolSetting("corporate.business_cycle", _settings_game.corporate.business_cycle, STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE);
 }
 
 TEST_CASE("Corporate settings - settings window page", "[corporate]")
@@ -59,10 +76,13 @@ TEST_CASE("Corporate settings - settings window page", "[corporate]")
 	REQUIRE(page != nullptr);
 	CHECK(page->title == STR_CORPORATE_CONFIG_SETTING_PAGE);
 
-	REQUIRE(page->entries.size() == 1);
-	const SettingEntry *entry = dynamic_cast<const SettingEntry *>(page->entries[0]);
-	REQUIRE(entry != nullptr);
-	CHECK(entry->setting == GetSettingFromName("corporate.enabled"));
+	const std::array<std::string_view, 2> expected{"corporate.enabled", "corporate.business_cycle"};
+	REQUIRE(page->entries.size() == expected.size());
+	for (size_t i = 0; i < expected.size(); i++) {
+		const SettingEntry *entry = dynamic_cast<const SettingEntry *>(page->entries[i]);
+		REQUIRE(entry != nullptr);
+		CHECK(entry->setting == GetSettingFromName(expected[i]));
+	}
 
 	for (BaseSettingEntry *item : page->entries) delete item;
 	delete page;

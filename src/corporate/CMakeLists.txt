@@ -1,4 +1,11 @@
 add_files(
+    climate.cpp
+    climate_balance.h
+    climate_base.h
+    climate_calc.cpp
+    climate_calc.h
+    climate_func.h
+    climate_type.h
     corporate_company_state.h
     corporate_hooks.cpp
     corporate_hooks.h

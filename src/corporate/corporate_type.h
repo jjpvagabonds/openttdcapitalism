@@ -24,6 +24,8 @@ using BasisPoints = StrongType::Typedef<int32_t, struct BasisPointsTag, StrongTy
 
 /** Number of basis points that make up a ratio of one (100 %). */
 static constexpr int32_t BASIS_POINTS_PER_UNIT = 10'000;
+/** Number of basis points that make up one percent. */
+static constexpr int32_t BASIS_POINTS_PER_PERCENT = 100;
 
 static constexpr BasisPoints BASIS_POINTS_NONE{0}; ///< A ratio of 0 %.
 static constexpr BasisPoints BASIS_POINTS_FULL{BASIS_POINTS_PER_UNIT}; ///< A ratio of 100 %.
