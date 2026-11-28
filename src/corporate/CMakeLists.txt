@@ -1,0 +1,16 @@
+add_files(
+    corporate_company_state.h
+    corporate_hooks.cpp
+    corporate_hooks.h
+    corporate_save_version.h
+    corporate_settings_gui.cpp
+    corporate_settings_type.h
+    corporate_subsystem.h
+    corporate_type.h
+    ledger.cpp
+    ledger_base.h
+    ledger_calc.cpp
+    ledger_calc.h
+    ledger_func.h
+    ledger_type.h
+)

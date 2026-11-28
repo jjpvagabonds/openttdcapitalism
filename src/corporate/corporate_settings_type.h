@@ -1,0 +1,23 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file corporate_settings_type.h Game settings of the corporate layer, reachable as _settings_game.corporate.
+ *
+ * The settings themselves (defaults, limits, strings, flags) are described in
+ * src/table/settings/corporate_settings.ini; this struct only provides their storage.
+ */
+
+#ifndef CORPORATE_SETTINGS_TYPE_H
+#define CORPORATE_SETTINGS_TYPE_H
+
+/** Settings of the corporate layer. Stored in the savegame and in the [corporate] group of openttd.cfg. */
+struct CorporateSettings {
+	bool enabled; ///< Master switch of the corporate layer; when off, no fork periodic work runs. Only changeable before a game starts.
+};
+
+#endif /* CORPORATE_SETTINGS_TYPE_H */

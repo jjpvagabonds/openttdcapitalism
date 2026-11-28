@@ -56,6 +56,7 @@
 #include "timer/timer.h"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: fork lifecycle hooks
 
 #include "table/strings.h"
 #include "table/pricebase.h"
@@ -1995,6 +1996,7 @@ static void DoAcquireCompany(Company *c, bool hostile_takeover)
 	AI::BroadcastNewEvent(new ScriptEventCompanyMerger(ci, _current_company));
 	Game::NewEvent(new ScriptEventCompanyMerger(ci, _current_company));
 
+	CorporateOnCompanyMerged(ci, _current_company); // MAGNATE: fork state moves before upstream transfers anything
 	ChangeOwnershipOfCompanyItems(ci, _current_company);
 
 	if (c->is_ai) AI::Stop(c->index);

@@ -256,6 +256,7 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
 	extern const ChunkHandlerTable _water_region_chunk_handlers;
 	extern const ChunkHandlerTable _randomizer_chunk_handlers;
+	extern const ChunkHandlerTable _corporate_chunk_handlers; // MAGNATE: fork-owned chunks (corporate_sl.cpp)
 
 	/** List of all chunks in a savegame. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
@@ -295,6 +296,7 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 		_persistent_storage_chunk_handlers,
 		_water_region_chunk_handlers,
 		_randomizer_chunk_handlers,
+		_corporate_chunk_handlers, // MAGNATE: fork-owned chunks; last, so the company pool is loaded first
 	};
 
 	static std::vector<ChunkHandlerRef> _chunk_handlers;

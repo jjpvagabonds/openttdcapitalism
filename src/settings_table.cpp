@@ -59,6 +59,7 @@
 #include "safeguards.h"
 
 SettingTable _company_settings{ _company_settings_table };
+SettingTable _corporate_settings{ _corporate_settings_table }; // MAGNATE: settings of the corporate layer
 SettingTable _currency_settings{ _currency_settings_table };
 SettingTable _difficulty_settings{ _difficulty_settings_table };
 SettingTable _multimedia_settings{ _multimedia_settings_table };

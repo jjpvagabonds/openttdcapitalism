@@ -15,6 +15,7 @@
 #include "settings_internal.h"
 #include "stringfilter_type.h"
 #include "strings_func.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: "Corporate economy" settings page
 
 #include "table/sprites.h"
 #include "table/strings.h"
@@ -917,6 +918,7 @@ SettingsContainer &GetSettingsTree()
 			}
 		}
 
+		AddCorporateSettingsPage(*main); // MAGNATE: "Corporate economy" settings page
 		SettingsPage *ai = main->Add(new SettingsPage(STR_CONFIG_SETTING_AI));
 		{
 			SettingsPage *npc = ai->Add(new SettingsPage(STR_CONFIG_SETTING_AI_NPC));

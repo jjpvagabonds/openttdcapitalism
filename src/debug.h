@@ -51,6 +51,7 @@ extern int _debug_sl_level;
 extern int _debug_gamelog_level;
 extern int _debug_desync_level;
 extern int _debug_console_level;
+extern int _debug_corporate_level; // MAGNATE: debug category of the corporate layer (-d corporate=N)
 #ifdef RANDOM_DEBUG
 extern int _debug_random_level;
 #endif

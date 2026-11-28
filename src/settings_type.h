@@ -24,6 +24,7 @@
 #include "rail_gui.h"
 #include "signal_type.h"
 #include "timetable.h"
+#include "corporate/corporate_settings_type.h" // MAGNATE: settings of the corporate layer
 
 /* Used to validate sizes of "max" value in settings. */
 const size_t MAX_SLE_UINT8 = UINT8_MAX;
@@ -643,6 +644,7 @@ struct GameSettings {
 	LinkGraphSettings    linkgraph;          ///< settings for link graph calculations
 	StationSettings      station;            ///< settings related to station management
 	LocaleSettings       locale;             ///< settings related to used currency/unit system in the current game
+	CorporateSettings    corporate;          ///< MAGNATE: settings of the corporate layer
 };
 
 /** All settings that are only important for the local client. */

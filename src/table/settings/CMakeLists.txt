@@ -3,6 +3,7 @@ set(TABLE_BINARY_DIR ${GENERATED_BINARY_DIR}/table)
 
 set(TABLE_INI_SOURCE_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/company_settings.ini
+        ${CMAKE_CURRENT_SOURCE_DIR}/corporate_settings.ini # MAGNATE: settings of the corporate layer
         ${CMAKE_CURRENT_SOURCE_DIR}/currency_settings.ini
         ${CMAKE_CURRENT_SOURCE_DIR}/difficulty_settings.ini
         ${CMAKE_CURRENT_SOURCE_DIR}/economy_settings.ini

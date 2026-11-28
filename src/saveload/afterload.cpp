@@ -68,6 +68,7 @@
 #include "../picker_func.h"
 
 #include "saveload_internal.h"
+#include "../corporate/corporate_hooks.h" // MAGNATE: fork lifecycle hooks
 
 #include <signal.h>
 
@@ -3404,6 +3405,7 @@ bool AfterLoadGame()
 	AfterLoadLabelMaps();
 	AfterLoadCompanyStats();
 	AfterLoadStoryBook();
+	CorporateOnAfterLoad(); // MAGNATE: defaults for fork state missing from the savegame, fork migrations
 
 	_gamelog.PrintDebug(1);
 

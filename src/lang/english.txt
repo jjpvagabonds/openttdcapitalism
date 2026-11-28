@@ -5976,3 +5976,12 @@ STR_BADGE_CONFIG_PREVIEW                                        :Preview Image
 STR_BADGE_CONFIG_NAME                                           :Name
 STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
 STR_BADGE_FILTER_IS_LABEL                                       :{STRING} is {STRING}
+
+##### MAGNATE BEGIN
+# MAGNATE: strings of the corporate layer. All fork strings live between these markers; marker lines need three or more leading #, as "##x" is a strgen pragma.
+
+# Settings
+STR_CORPORATE_CONFIG_SETTING_PAGE                               :Corporate economy
+STR_CORPORATE_CONFIG_SETTING_ENABLED                            :Corporate economy layer: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_ENABLED_HELPTEXT                   :Enable the corporate layer: stock exchange, banking, industry ownership and the systems built on them. Can only be changed before a game is started
+##### MAGNATE END

@@ -1,0 +1,115 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file ledger_type.h Types of the corporate ledger: the fork's own income and expense categories.
+ *
+ * Upstream's #ExpensesType cannot be extended: the company chunk stores yearly_expenses as a
+ * fixed array of 3 * 13 values. All fork cash flows are therefore booked as #EXPENSES_OTHER in
+ * upstream's bookkeeping and additionally recorded per #LedgerCategory in the corporate ledger.
+ */
+
+#ifndef LEDGER_TYPE_H
+#define LEDGER_TYPE_H
+
+#include "../core/enum_type.hpp"
+#include "../economy_type.h"
+
+/**
+ * Categories of cash flows of the corporate layer.
+ * To add one: add the enumerator before #End and a row at the same position in #_ledger_categories.
+ * The numeric values are not saved (the savegame uses LedgerCategoryInfo::save_key), so new
+ * categories may be inserted anywhere.
+ */
+enum class LedgerCategory : uint8_t {
+	ShareIssue, ///< Proceeds of issuing shares (IPO, follow-on issue, founder injection); buybacks are negative.
+	ShareTrading, ///< Buying (negative) and selling (positive) shares of other companies.
+	BrokerFees, ///< Broker fees paid on share trades.
+	UnderwritingFees, ///< Underwriting fees paid on share issues.
+	DividendsPaid, ///< Dividends paid to shareholders.
+	DividendsReceived, ///< Dividends received from shares held in other companies.
+	BankInterest, ///< Interest on bank loans.
+	BondCoupons, ///< Coupons paid on bonds.
+	BondPrincipal, ///< Bond principal: issue proceeds (positive) and repayment (negative).
+
+	End, ///< End marker; number of categories.
+};
+
+/** Number of ledger categories. */
+static constexpr size_t LEDGER_CATEGORY_COUNT = to_underlying(LedgerCategory::End);
+
+/** How a ledger category affects a company's earnings. */
+enum class LedgerFlowClass : uint8_t {
+	OperatingIncome, ///< Counts towards the quarterly income (CompanyEconomyEntry::income), i.e. earnings.
+	OperatingExpense, ///< Counts towards the quarterly expenses (CompanyEconomyEntry::expenses), i.e. earnings.
+	Capital, ///< Moves cash only; no effect on earnings or the performance rating.
+};
+
+/** Static description of a ledger category. */
+struct LedgerCategoryInfo {
+	LedgerCategory category; ///< The category described; must equal the row's position in #_ledger_categories.
+	LedgerFlowClass flow_class; ///< Effect of the category on earnings.
+	const char *save_key; ///< Field name in the savegame. Never change it once released; old savegames are matched by it.
+};
+
+/** Description of every ledger category, in #LedgerCategory order. */
+inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_categories{{
+	{LedgerCategory::ShareIssue,        LedgerFlowClass::Capital,          "share_issue"},
+	{LedgerCategory::ShareTrading,      LedgerFlowClass::Capital,          "share_trading"},
+	{LedgerCategory::BrokerFees,        LedgerFlowClass::OperatingExpense, "broker_fees"},
+	{LedgerCategory::UnderwritingFees,  LedgerFlowClass::OperatingExpense, "underwriting_fees"},
+	{LedgerCategory::DividendsPaid,     LedgerFlowClass::Capital,          "dividends_paid"},
+	{LedgerCategory::DividendsReceived, LedgerFlowClass::OperatingIncome,  "dividends_received"},
+	{LedgerCategory::BankInterest,      LedgerFlowClass::OperatingExpense, "bank_interest"},
+	{LedgerCategory::BondCoupons,       LedgerFlowClass::OperatingExpense, "bond_coupons"},
+	{LedgerCategory::BondPrincipal,     LedgerFlowClass::Capital,          "bond_principal"},
+}};
+
+/**
+ * Check that every row of #_ledger_categories sits at the position of its category.
+ * @return True when the table is consistent.
+ */
+constexpr bool IsLedgerCategoryTableOrdered()
+{
+	for (size_t i = 0; i < _ledger_categories.size(); i++) {
+		if (to_underlying(_ledger_categories[i].category) != i) return false;
+	}
+	return true;
+}
+static_assert(IsLedgerCategoryTableOrdered(), "_ledger_categories must list the categories in LedgerCategory order");
+
+/**
+ * Number of years of history in the ledger: the current year plus the two previous ones, as
+ * CompanyProperties::yearly_expenses keeps. Changing it does not break savegames (the years are
+ * saved as a list), it only changes how much history is kept.
+ */
+static constexpr size_t LEDGER_YEARS = 3;
+
+/** Net cash flow per category during one economy year; positive amounts are money received by the company. */
+struct LedgerYear {
+	std::array<Money, LEDGER_CATEGORY_COUNT> amounts{}; ///< Net amount per category, indexed by #LedgerCategory.
+};
+
+/** The corporate ledger of one company. */
+struct LedgerBook {
+	std::array<LedgerYear, LEDGER_YEARS> years{}; ///< years[0] is the current economy year, years[1] the previous one, and so on.
+};
+
+/** Change of a company's quarterly earnings figures caused by one cash flow. */
+struct EarningsDelta {
+	Money income = 0; ///< Change of CompanyEconomyEntry::income.
+	Money expenses = 0; ///< Change of CompanyEconomyEntry::expenses (upstream stores expenses as negative numbers).
+};
+
+/** Totals of one ledger year by #LedgerFlowClass. */
+struct LedgerYearSummary {
+	Money operating_income = 0; ///< Sum over the categories of class LedgerFlowClass::OperatingIncome.
+	Money operating_expenses = 0; ///< Sum over the categories of class LedgerFlowClass::OperatingExpense.
+	Money capital = 0; ///< Sum over the categories of class LedgerFlowClass::Capital.
+};
+
+#endif /* LEDGER_TYPE_H */

@@ -6,15 +6,15 @@ include(GNUInstallDirs)
 #
 function(set_directory_options)
     if(APPLE)
-        set(DEFAULT_PERSONAL_DIR "Documents/OpenTTD")
+        set(DEFAULT_PERSONAL_DIR "Documents/Magnate") # MAGNATE: own personal directory, never shared with stock OpenTTD
         set(DEFAULT_SHARED_DIR "/Library/Application Support/OpenTTD")
         set(DEFAULT_GLOBAL_DIR "(not set)")
     elseif(WIN32)
-        set(DEFAULT_PERSONAL_DIR "OpenTTD")
+        set(DEFAULT_PERSONAL_DIR "Magnate") # MAGNATE: own personal directory, never shared with stock OpenTTD
         set(DEFAULT_SHARED_DIR "(not set)")
         set(DEFAULT_GLOBAL_DIR "(not set)")
     elseif(UNIX)
-        set(DEFAULT_PERSONAL_DIR ".${BINARY_NAME}")
+        set(DEFAULT_PERSONAL_DIR ".magnate") # MAGNATE: own personal directory, never shared with stock OpenTTD
         set(DEFAULT_SHARED_DIR "(not set)")
         set(DEFAULT_GLOBAL_DIR "${CMAKE_INSTALL_FULL_DATADIR}/${BINARY_NAME}")
     else()

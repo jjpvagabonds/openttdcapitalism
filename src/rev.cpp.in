@@ -35,7 +35,7 @@ bool IsReleasedVersion()
  *
  * <modified> shows a "M", if the binary is made from modified source code.
  */
-const std::string _openttd_revision = "${REV_VERSION}";
+const std::string _openttd_revision = "Magnate-${REV_VERSION}"; // MAGNATE: fork identity in title bar, main menu, logs and network (never matches a stock OpenTTD revision)
 
 /**
  * The text version of OpenTTD's build date.

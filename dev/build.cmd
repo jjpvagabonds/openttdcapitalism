@@ -51,6 +51,14 @@ if not exist "%BUILD_DIR%\build.ninja" (
 	if errorlevel 1 (popd & exit /b 1)
 )
 
+rem The fork uses its own personal directory (cmake/Options.cmake). A build directory configured
+rem before that change keeps the stock default in its CMake cache, so re-run configure once.
+findstr /b /c:"PERSONAL_DIR:STRING=Magnate" "%BUILD_DIR%\CMakeCache.txt" >nul
+if errorlevel 1 (
+	cmake -S . -B "%BUILD_DIR%" -DPERSONAL_DIR:STRING=Magnate
+	if errorlevel 1 (popd & exit /b 1)
+)
+
 set "TARGETS=%*"
 if "%TARGETS%"=="" set "TARGETS=openttd"
 cmake --build "%BUILD_DIR%" --target %TARGETS%

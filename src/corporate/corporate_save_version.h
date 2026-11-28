@@ -1,0 +1,42 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file corporate_save_version.h Savegame version of the fork's own chunks.
+ *
+ * Upstream's SaveLoadVersion is never bumped by the fork. Fork chunks are table chunks, so fields
+ * can be added without a version bump; bump the corporate save version only when the meaning of
+ * stored data changes and a migration in an after_load callback is needed.
+ */
+
+#ifndef CORPORATE_SAVE_VERSION_H
+#define CORPORATE_SAVE_VERSION_H
+
+/** Versions of the corporate savegame data, stored in the CPHD chunk. */
+enum CorporateSaveVersion : uint16_t {
+	CSV_NONE = 0, ///< No corporate data: a stock OpenTTD savegame, or the game was not loaded from a savegame.
+	CSV_FOUNDATION, ///< 1  M0: header and ledger chunks.
+
+	CSV_END, ///< Highest possible corporate save version + 1.
+	CSV_CURRENT = CSV_END - 1, ///< The version written by this build.
+};
+
+/** Corporate save version of the savegame being loaded or last loaded; #CSV_NONE for new games and stock savegames. */
+extern CorporateSaveVersion _corporate_sl_version;
+
+/**
+ * Check whether the corporate data of the savegame being loaded is older than a given version.
+ * Only meaningful while loading and in after_load callbacks.
+ * @param version The version to compare with.
+ * @return True when the loaded corporate data predates \a version (always true for stock savegames).
+ */
+inline bool IsCorporateSaveVersionBefore(CorporateSaveVersion version)
+{
+	return _corporate_sl_version < version;
+}
+
+#endif /* CORPORATE_SAVE_VERSION_H */

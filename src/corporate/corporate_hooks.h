@@ -1,0 +1,57 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file corporate_hooks.h The only functions of the corporate layer that upstream code calls.
+ *
+ * Every call site is a single line tagged with a "MAGNATE:" comment; `git grep "MAGNATE:"` lists
+ * them all. The periodic entry points are not called from upstream code: they are economy timers
+ * in corporate_hooks.cpp with their own timer priority (see TimerGame::Priority::CORPORATE).
+ */
+
+#ifndef CORPORATE_HOOKS_H
+#define CORPORATE_HOOKS_H
+
+#include "../company_type.h"
+
+struct SettingsContainer;
+
+/** A new game is being set up or a savegame is about to be loaded: drop all fork state. Called from InitializeGame(). */
+void CorporateOnInitializeGame();
+
+/**
+ * A company has been founded. Called from DoStartupNewCompany() once the company is fully set up.
+ * @param company The new company.
+ */
+void CorporateOnCompanyCreated(CompanyID company);
+
+/**
+ * A company is about to be merged into another one. Called from DoAcquireCompany() before any
+ * upstream state is transferred; CorporateOnCompanyRemoved() follows for the absorbed company.
+ * @param absorbed The company that disappears.
+ * @param acquirer The company that takes it over.
+ */
+void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer);
+
+/**
+ * A company is being deleted, for whatever reason. Called from the Company destructor, which is the
+ * single point every removal path (bankruptcy, manual or automatic removal, merger, scenario editor
+ * reset) goes through; it is not called while the whole pool is cleaned.
+ * @param company The company being deleted.
+ */
+void CorporateOnCompanyRemoved(CompanyID company);
+
+/** All chunks of a savegame have been loaded. Called from AfterLoadGame() before scripts start and before a first company may be created. */
+void CorporateOnAfterLoad();
+
+/**
+ * Add the "Corporate economy" page to the settings tree. Called from GetSettingsTree().
+ * @param main The top level of the settings tree.
+ */
+void AddCorporateSettingsPage(SettingsContainer &main);
+
+#endif /* CORPORATE_HOOKS_H */

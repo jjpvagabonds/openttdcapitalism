@@ -115,6 +115,7 @@ public:
 		SUBSIDY,
 		TOWN,
 		VEHICLE,
+		CORPORATE, ///< MAGNATE: corporate layer; last, so it runs after all upstream timers of the same trigger.
 	};
 
 	struct TPeriod {

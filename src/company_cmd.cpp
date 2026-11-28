@@ -43,6 +43,7 @@
 #include "timer/timer_window.h"
 
 #include "widgets/statusbar_widget.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: fork lifecycle hooks
 
 #include "table/strings.h"
 #include "table/company_face.h"
@@ -83,6 +84,7 @@ Company::~Company()
 {
 	if (CleaningPool()) return;
 
+	CorporateOnCompanyRemoved(this->index); // MAGNATE: every removal path (bankruptcy, deletion, merger) ends here
 	CloseCompanyWindows(this->index);
 }
 
@@ -639,6 +641,7 @@ Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid(
 	ClearEnginesHiddenFlagOfCompany(c->index);
 
 	GeneratePresidentName(c);
+	CorporateOnCompanyCreated(c->index); // MAGNATE: create fork state of the new company
 
 	SetWindowDirty(WC_GRAPH_LEGEND, 0);
 	InvalidateWindowData(WC_CLIENT_LIST, 0);

@@ -15,6 +15,7 @@
 #include "settings_internal.h"
 
 extern SettingTable _company_settings;
+extern SettingTable _corporate_settings; // MAGNATE: settings of the corporate layer
 extern SettingTable _currency_settings;
 extern SettingTable _difficulty_settings;
 extern SettingTable _economy_settings;

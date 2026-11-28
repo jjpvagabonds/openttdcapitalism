@@ -33,6 +33,7 @@
 #include "viewport_kdtree.h"
 #include "newgrf_profiling.h"
 #include "3rdparty/monocypher/monocypher.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: fork lifecycle hooks
 
 #include "safeguards.h"
 
@@ -159,6 +160,7 @@ void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settin
 	InitializeAnimatedTiles();
 
 	InitializeEconomy();
+	CorporateOnInitializeGame(); // MAGNATE: drop all fork state before a new game or a savegame load
 
 	ResetObjectToPlace();
 

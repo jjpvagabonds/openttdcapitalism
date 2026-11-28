@@ -81,6 +81,7 @@ static ErrorList _settings_error_list; ///< Errors while loading minimal setting
 static auto &GenericSettingTables()
 {
 	static const SettingTable _generic_setting_tables[] = {
+		_corporate_settings, // MAGNATE: settings of the corporate layer
 		_difficulty_settings,
 		_economy_settings,
 		_game_settings,
@@ -1678,6 +1679,7 @@ void GetSaveLoadFromSettingTable(SettingTable settings, std::vector<SaveLoad> &s
 SettingTable GetSaveLoadSettingTable()
 {
 	static const SettingTable saveload_settings_tables[] = {
+		_corporate_settings, // MAGNATE: settings of the corporate layer
 		_difficulty_settings,
 		_economy_settings,
 		_game_settings,
