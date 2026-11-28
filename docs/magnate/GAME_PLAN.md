@@ -177,13 +177,19 @@ sold). Other shares are held by the **public** (anonymous NPC investors providin
 * *IPO*: allowed after two full financial years and with positive book value. The company creates
   new shares (5–40 % of the post-issue total) and sells them to the public at fair value less a
   10 % IPO discount and a 3 % underwriting fee. Cash goes to the company.
-* *Follow-on issue*: up to 20 % of shares outstanding per year; discount grows with size.
-* *Buyback*: the company buys public shares at the market (with price impact) and cancels them.
+* *Follow-on issue*: up to 20 % of shares outstanding per year; discount grows with size. An issue
+  and a buyback must be at least twelve months apart.
+* *Buyback*: the company buys public shares at the market (with price impact), but never below
+  fair value, and cancels them.
 * *Founder capital injection*: the founder may pay banked fortune into the company in return for
-  new founder shares at the market price — the anti-dilution and rescue lever.
+  new founder shares at the market price (never below fair value) — the anti-dilution and rescue
+  lever.
 
 **Price formation** (daily, deterministic, integer maths).
-* *Fair value per share* = blend of book value and trailing four-quarter earnings × a P/E multiple.
+* *Fair value per share* = book value **plus** 60 % of trailing four-quarter earnings × a P/E
+  multiple. (Book value counts in full: weighting cash at less than its face value would make
+  paying it out as dividends raise the score.) Book value takes vehicles at sale value, omits
+  stations, and counts shareholdings at the issuer's fair value.
   The multiple depends on market sentiment (climate), profit trend, dividend record, credit rating
   and reputation.
 * The *market price* moves a fraction of the way to fair value each day, plus climate-dependent
@@ -208,7 +214,7 @@ Raising or maintaining the dividend lifts the multiple; cutting it hurts.
 | ≥ 5 % | Public disclosure (newspaper item) — the target is warned |
 | ≥ 10 % | Insider view: full financial statements of the target |
 | ≥ 25 % | May launch a **tender offer** for the public float at a premium |
-| > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts* |
+| > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %, and never below fair value; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts* |
 
 A founder who never lets their stake fall below 50 % cannot be taken over — but can raise only
 limited equity. Going below 50 % is the price of fast growth; debt-for-equity swaps in a
@@ -653,11 +659,12 @@ there is something worth fighting over.
 | Stock | IPO size / discount / fee | 5–40 % of post-issue shares / 10 % / 3 % |
 | Stock | Follow-on issue cap | 20 % of shares outstanding per year |
 | Stock | Broker fee / daily volume cap | 1 % / 5 % of total shares |
-| Stock | Fair value blend | 40 % book value, 60 % earnings × P/E |
+| Stock | Fair value | book value + 60 % × earnings × P/E |
 | Stock | P/E by climate | Depression 6 · Recession 8 · Recovery 11 · Expansion 13 · Boom 16 |
 | Stock | Daily convergence to fair value / noise | 5 % of the gap / ±0.5–2 % |
 | Stock | Disclosure / tender / control thresholds | 5 % / 25 % / > 50 % |
-| Stock | Merger buy-out premium | 15 % over market |
+| Stock | Merger buy-out premium | 15 % over market, floor at fair value |
+| Stock | Gap between an issue and a buyback | 12 months |
 | Climate | Phase length | 1–5 years (boom and depression shorter) |
 | Climate | Base rate range | 2 – 10 %, 0.25 % monthly steps |
 | Credit | Rating spread | AAA +0 % … CCC +8 % |

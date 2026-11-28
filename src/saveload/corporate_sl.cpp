@@ -25,6 +25,7 @@
 #include "../corporate/climate_calc.h"
 #include "../corporate/corporate_save_version.h"
 #include "../corporate/ledger_base.h"
+#include "../corporate/stock_base.h"
 
 #include "../table/strings.h"
 
@@ -190,13 +191,250 @@ struct CPCLChunkHandler : ChunkHandler {
 	}
 };
 
+/** One shareholding (or one trader's daily volume) of a stock issuer. */
+struct SlStockSharesEntry {
+	CompanyID company = CompanyID::Invalid(); ///< The holder or trader.
+	ShareCount shares{0}; ///< The shares.
+};
+
+/** The shareholding being saved or loaded. */
+static SlStockSharesEntry _sl_stock_shares;
+
+/** One price sample of a stock issuer, while it is saved or loaded. */
+static SharePrice _sl_stock_price;
+
+/** One quarter of a stock issuer's profit adjustments, while it is saved or loaded. */
+static Money _sl_stock_profit_adjustment;
+
+/**
+ * Shares of an issuer held (or traded today) by each company, saved as a list of the non-zero entries.
+ * @tparam TMember The member of #StockIssuer.
+ */
+template <CompanyShares StockIssuer::*TMember>
+class SlStockCompanyShares : public DefaultSaveLoadHandler<SlStockCompanyShares<TMember>, StockIssuer> {
+public:
+	/** Fields of one entry. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("company", _sl_stock_shares.company, SLE_UINT8),
+		SLEG_VAR("shares", _sl_stock_shares.shares, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(StockIssuer *issuer) const override
+	{
+		const CompanyShares &shares = issuer->*TMember;
+		SlSetStructListLength(static_cast<size_t>(std::ranges::count_if(shares, [](ShareCount count) { return count != 0; })));
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (shares[company] == 0) continue;
+			_sl_stock_shares = {company, shares[company]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(StockIssuer *issuer) const override
+	{
+		CompanyShares &shares = issuer->*TMember;
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_stock_shares = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_stock_shares.company >= MAX_COMPANIES || _sl_stock_shares.shares < 0) SlErrorCorrupt("Invalid shares in CPSM");
+			shares[_sl_stock_shares.company] = _sl_stock_shares.shares;
+		}
+	}
+};
+
+/**
+ * A price history of an issuer, oldest sample first.
+ * @tparam TMember The member of #StockIssuer.
+ */
+template <std::vector<SharePrice> StockIssuer::*TMember>
+class SlStockPriceSeries : public DefaultSaveLoadHandler<SlStockPriceSeries<TMember>, StockIssuer> {
+public:
+	/** Fields of one sample. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("price", _sl_stock_price, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	/** Upper limit for the number of samples in a savegame, to detect corrupt data. */
+	static constexpr size_t MAX_SAVED_SAMPLES = UINT16_MAX;
+	/** Samples this build keeps; older samples of a longer saved history are dropped. */
+	static constexpr size_t CAPACITY = TMember == &StockIssuer::daily_closes ? STOCK_HISTORY_DAYS : STOCK_HISTORY_MONTHS;
+
+	void Save(StockIssuer *issuer) const override
+	{
+		const std::vector<SharePrice> &series = issuer->*TMember;
+		SlSetStructListLength(series.size());
+		for (SharePrice price : series) {
+			_sl_stock_price = price;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(StockIssuer *issuer) const override
+	{
+		std::vector<SharePrice> &series = issuer->*TMember;
+		const size_t count = SlGetStructListLength(MAX_SAVED_SAMPLES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_stock_price = SharePrice{0};
+			SlObject(nullptr, this->GetLoadDescription());
+			AppendPriceSample(series, _sl_stock_price, CAPACITY);
+		}
+	}
+};
+
+/** The profit adjustments of an issuer per quarter, saved as a list so the number of quarters kept may change. */
+class SlStockProfitAdjustments : public DefaultSaveLoadHandler<SlStockProfitAdjustments, StockIssuer> {
+public:
+	/** Fields of one quarter. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("amount", _sl_stock_profit_adjustment, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	/** Upper limit for the number of quarters in a savegame, to detect corrupt data. */
+	static constexpr size_t MAX_SAVED_QUARTERS = UINT8_MAX;
+
+	void Save(StockIssuer *issuer) const override
+	{
+		SlSetStructListLength(issuer->profit_adjustments.size());
+		for (Money amount : issuer->profit_adjustments) {
+			_sl_stock_profit_adjustment = amount;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(StockIssuer *issuer) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_SAVED_QUARTERS);
+		for (size_t i = 0; i < count; i++) {
+			_sl_stock_profit_adjustment = 0;
+			SlObject(nullptr, this->GetLoadDescription());
+			/* Quarters beyond the history this build keeps are dropped. */
+			if (i < issuer->profit_adjustments.size()) issuer->profit_adjustments[i] = _sl_stock_profit_adjustment;
+		}
+	}
+};
+
+/** Description of a company on the stock exchange. */
+static const SaveLoad _stock_issuer_desc[] = {
+	SLE_VAR(StockIssuer, listed, SLE_BOOL),
+	SLE_VAR(StockIssuer, total_shares, SLE_INT64),
+	SLE_VAR(StockIssuer, founder_shares, SLE_INT64),
+	SLE_VAR(StockIssuer, public_shares, SLE_INT64),
+	SLEG_STRUCTLIST("holdings", SlStockCompanyShares<&StockIssuer::holdings>),
+	SLE_VAR(StockIssuer, base_price, SLE_INT64),
+	SLE_VAR(StockIssuer, order_pressure, SLE_INT64),
+	SLE_VAR(StockIssuer, previous_close, SLE_INT64),
+	SLE_VARNAME(StockIssuer, valuation.book_value, "book_value", SLE_INT64),
+	SLE_VARNAME(StockIssuer, valuation.annual_earnings, "annual_earnings", SLE_INT64),
+	SLE_VARNAME(StockIssuer, valuation.multiple, "multiple", SLE_INT32),
+	SLE_VARNAME(StockIssuer, valuation.fair_equity, "fair_equity", SLE_INT64),
+	SLE_VARNAME(StockIssuer, valuation.fair_value, "fair_value", SLE_INT64),
+	SLE_VAR(StockIssuer, dividend_per_share, SLE_INT64),
+	SLE_VARNAME(StockIssuer, dividend_record.streak, "dividend_streak", SLE_UINT8),
+	SLE_VARNAME(StockIssuer, dividend_record.penalty_quarters, "dividend_penalty_quarters", SLE_UINT8),
+	SLE_VARNAME(StockIssuer, dividend_record.last_paid, "dividend_last_paid", SLE_INT64),
+	SLE_VAR(StockIssuer, issued_this_year, SLE_INT64),
+	SLE_VAR(StockIssuer, issue_allowance_base, SLE_INT64),
+	SLE_VAR(StockIssuer, months_since_issue, SLE_UINT8),
+	SLE_VAR(StockIssuer, months_since_buyback, SLE_UINT8),
+	SLEG_STRUCTLIST("traded_today", SlStockCompanyShares<&StockIssuer::traded_today>),
+	SLEG_STRUCTLIST("profit_adjustments", SlStockProfitAdjustments),
+	SLE_VAR(StockIssuer, fortune, SLE_INT64),
+	SLEG_STRUCTLIST("daily_closes", SlStockPriceSeries<&StockIssuer::daily_closes>),
+	SLEG_STRUCTLIST("monthly_closes", SlStockPriceSeries<&StockIssuer::monthly_closes>),
+};
+
+/**
+ * The stock exchange: one entry per company, indexed by #CompanyID. Savegames before
+ * #CSV_STOCK_EXCHANGE lack it; the stock exchange's after_load registers every company unlisted.
+ * The invariants across fields (shares adding up) are checked after loading.
+ */
+struct CPSMChunkHandler : ChunkHandler {
+	CPSMChunkHandler() : ChunkHandler('CPSM', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_stock_issuer_desc);
+
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (!_stock_market.HasCompany(company)) continue;
+			SlSetArrayIndex(company.base());
+			SlObject(&_stock_market.issuers.Get(company), _stock_issuer_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_stock_issuer_desc);
+
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			if (index >= MAX_COMPANIES) SlErrorCorrupt("Invalid company in CPSM");
+			const CompanyID company{static_cast<CompanyID::BaseType>(index)};
+			if (_stock_market.HasCompany(company)) SlErrorCorrupt("Duplicate company in CPSM");
+			StockIssuer &issuer = _stock_market.issuers.Create(company);
+			SlObject(&issuer, slt);
+			if (issuer.founder_shares <= 0 || issuer.total_shares > STOCK_MAX_TOTAL_SHARES) SlErrorCorrupt("Invalid share counts in CPSM");
+		}
+	}
+};
+
+/** Description of a retired founder. */
+static const SaveLoad _retired_founder_desc[] = {
+	SLE_VAR(RetiredFounder, company, SLE_UINT8),
+	SLE_SSTR(RetiredFounder, company_name, SLE_STR | SLF_ALLOW_CONTROL),
+	SLE_VAR(RetiredFounder, company_name_1, SLE_STRINGID),
+	SLE_VAR(RetiredFounder, company_name_2, SLE_UINT32),
+	SLE_SSTR(RetiredFounder, president_name, SLE_STR | SLF_ALLOW_CONTROL),
+	SLE_VAR(RetiredFounder, president_name_1, SLE_STRINGID),
+	SLE_VAR(RetiredFounder, president_name_2, SLE_UINT32),
+	SLE_VAR(RetiredFounder, colour, SLE_UINT8),
+	SLE_VAR(RetiredFounder, net_worth, SLE_INT64),
+	SLE_VAR(RetiredFounder, year, SLE_INT32),
+	SLE_VAR(RetiredFounder, exit, SLE_UINT8),
+};
+
+/** Founders whose companies ceased to exist, in the order they retired. Absent from older savegames: the list is empty. */
+struct CPSFChunkHandler : ChunkHandler {
+	CPSFChunkHandler() : ChunkHandler('CPSF', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_retired_founder_desc);
+
+		int index = 0;
+		for (RetiredFounder &founder : _stock_market.retired_founders) {
+			SlSetArrayIndex(index++);
+			SlObject(&founder, _retired_founder_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_retired_founder_desc);
+
+		while (SlIterateArray() != -1) {
+			RetiredFounder &founder = _stock_market.retired_founders.emplace_back();
+			SlObject(&founder, slt);
+			if (to_underlying(founder.exit) >= to_underlying(FounderExit::End) || founder.colour >= COLOUR_END) SlErrorCorrupt("Invalid retired founder in CPSF");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
+static const CPSMChunkHandler CPSM;
+static const CPSFChunkHandler CPSF;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
 	CPCL,
+	CPSM,
+	CPSF,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

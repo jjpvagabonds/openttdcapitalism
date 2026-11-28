@@ -1,0 +1,243 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file stock_type.h Types of the stock exchange: share prices, actions, quotes and cash flows.
+ *
+ * Share prices are #SharePrice: millionths of the base currency unit, so that a share worth a
+ * few pounds still moves by a fraction of a percent. Share counts are #ShareCount, ratios
+ * #BasisPoints and amounts of money #Money, as everywhere in the corporate layer.
+ */
+
+#ifndef STOCK_TYPE_H
+#define STOCK_TYPE_H
+
+#include "../company_type.h"
+#include "../core/enum_type.hpp"
+#include "../gfx_type.h"
+#include "../strings_type.h"
+#include "../timer/timer_game_calendar.h"
+#include "corporate_type.h"
+#include "ledger_type.h"
+
+/** A price per share, in millionths of the base currency unit (#SHARE_PRICE_SCALE units are one pound). */
+using SharePrice = StrongType::Typedef<int64_t, struct SharePriceTag, StrongType::Compare, StrongType::Integer>;
+
+/** Number of #SharePrice units that make up one unit of money. */
+static constexpr int64_t SHARE_PRICE_SCALE = 1'000'000;
+
+/** Number of complete quarters of profit the stock exchange looks at: the trailing year and the year before it, for the profit trend. */
+static constexpr size_t STOCK_PROFIT_QUARTERS = 8;
+
+/** Actions of a company on its own shares (#CMD_STOCK_CAPITAL). The numeric values are sent over the network: append only. */
+enum class StockCapitalAction : uint8_t {
+	Ipo, ///< List the company: sell new shares to the public. Amount: number of new shares.
+	Issue, ///< Follow-on issue of a listed company. Amount: number of new shares.
+	Buyback, ///< Buy shares back from the public and cancel them. Amount: number of shares.
+	InjectFortune, ///< The founder pays banked fortune into the company for new founder shares. Amount: money.
+	SetDividend, ///< Set the dividend per share paid every quarter. Amount: #SharePrice units per share.
+
+	End, ///< End marker.
+};
+
+/** Trades of a company in the shares of another company (#CMD_STOCK_TRADE). Append only. */
+enum class StockTradeAction : uint8_t {
+	Buy, ///< Buy shares from the public float.
+	Sell, ///< Sell shares to the public.
+
+	End, ///< End marker.
+};
+
+/** Actions of a shareholder that aim at control of another company (#CMD_STOCK_CONTROL). Append only; tender offers will follow. */
+enum class StockControlAction : uint8_t {
+	Merge, ///< Absorb a company in which the acting company holds more than half of the shares.
+
+	End, ///< End marker.
+};
+
+/**
+ * Why the stock exchange refuses an action. Every query that checks an action returns one, and
+ * the commands turn it into an error message (GetStockRefusalMessage()).
+ */
+enum class StockRefusal : uint8_t {
+	None, ///< The action is allowed.
+	ExchangeDisabled, ///< The stock exchange (or the corporate layer) is switched off.
+	InvalidCompany, ///< A company involved does not exist, or the actor is not a company.
+	InvalidAction, ///< Unknown action.
+	InvalidAmount, ///< The amount is zero, negative or otherwise impossible.
+	AlreadyListed, ///< An IPO of a company that is already listed.
+	NotListed, ///< The company is not listed, so its shares cannot be issued, traded or bought out.
+	AccountsTooShort, ///< An IPO needs two full years of accounts.
+	BookValueNotPositive, ///< An IPO needs a positive book value.
+	IpoSizeOutOfRange, ///< An IPO must sell between the minimum and maximum share of the post-issue total.
+	IssueAllowanceExceeded, ///< More new shares than the yearly issue allowance leaves.
+	CapitalCoolingOff, ///< Issues and buybacks must be some months apart, so no round trip goes through the public.
+	TooManyShares, ///< The company would have more shares than the exchange allows.
+	NotEnoughFloat, ///< The public does not hold that many shares.
+	DailyVolumeExceeded, ///< The trader has reached its daily volume in these shares.
+	NotEnoughShares, ///< The trader does not hold that many shares.
+	NotEnoughCash, ///< The company cannot pay for the action.
+	NotEnoughFortune, ///< The founder's banked fortune is too small.
+	AmountTooSmall, ///< The amount does not buy a single share.
+	OwnShares, ///< A company cannot trade in or take over itself.
+	NoControl, ///< A merger needs more than half of the target's shares.
+	VehicleLimit, ///< The merged company would exceed the vehicle limits.
+	DividendTooHigh, ///< The dividend per share exceeds the highest share price the exchange knows.
+
+	End, ///< End marker.
+};
+
+/** How large a holding of another company's shares is, by the thresholds of the exchange. Ordered: a larger stake has a larger level. */
+enum class StakeLevel : uint8_t {
+	None, ///< Below the disclosure threshold.
+	Disclosure, ///< At least 5 %: publicly disclosed.
+	Insider, ///< At least 10 %: full view of the target's accounts.
+	Tender, ///< At least 25 %: may launch a tender offer (a later milestone).
+	Control, ///< More than 50 %: may merge the target.
+
+	End, ///< End marker.
+};
+
+/** How a company ceased to exist, for the list of retired founders. The numeric values are saved: append only. */
+enum class FounderExit : uint8_t {
+	Merger, ///< Absorbed through a merger on the stock exchange; every shareholder, the founder included, was bought out.
+	Acquisition, ///< Bought outside the exchange (upstream's bankruptcy sale); its shares became worthless.
+	Bankruptcy, ///< Closed for bankruptcy; its shares became worthless.
+	Closure, ///< Closed down otherwise (removed manually or for inactivity).
+
+	End, ///< End marker.
+};
+
+/** The periods of the price history. */
+enum class StockHistoryPeriod : uint8_t {
+	Daily, ///< Daily closes of the last weeks.
+	Monthly, ///< Monthly closes of the last years.
+};
+
+/** Who takes part in a cash flow of the stock exchange. */
+enum class StockParty : uint8_t {
+	Company, ///< A company's cash, booked through the corporate ledger.
+	Founder, ///< The banked fortune of a company's founder, kept by the exchange itself.
+	Public, ///< The anonymous investing public, outside the game economy.
+	Fees, ///< Brokers and underwriters: fees leave the game economy.
+};
+
+/** One movement of money caused by the stock exchange. The amounts of one settlement sum to zero. */
+struct StockCashFlow {
+	StockParty party; ///< Who receives (positive amount) or pays (negative amount).
+	CompanyID company; ///< The company for StockParty::Company, the founder's company for StockParty::Founder; otherwise invalid.
+	LedgerCategory category; ///< Ledger category for StockParty::Company; ignored otherwise.
+	Money amount; ///< Positive when the party receives money.
+};
+
+/** A holder's stake in an issuer crossed a threshold. */
+struct StakeChange {
+	CompanyID issuer; ///< The company whose shares are held.
+	CompanyID holder; ///< The company holding them.
+	StakeLevel before; ///< Level before the action.
+	StakeLevel after; ///< Level after the action.
+};
+
+/**
+ * Everything an executed action changed outside the exchange's own state: the cash flows the
+ * shell books through the ledger (company flows) and the threshold crossings it announces.
+ */
+struct StockSettlement {
+	std::vector<StockCashFlow> flows; ///< Every cash flow, including those of the public, the founders and the fees.
+	std::vector<StakeChange> stake_changes; ///< Every threshold crossing.
+};
+
+/**
+ * The full description of an action as the exchange would execute it now: whether it is allowed
+ * and, if so, at which terms. Executing an action applies exactly its quote.
+ */
+struct StockQuote {
+	StockRefusal refusal = StockRefusal::None; ///< Why the action is refused; StockRefusal::None when allowed.
+	ShareCount shares{0}; ///< Shares issued, cancelled, traded or bought out; for a dividend the shares it is paid on.
+	SharePrice price{0}; ///< Offer price of an issue, average price of a trade, buy-out price of a merger, dividend per share.
+	Money value = 0; ///< Money for the shares before fees (for a dividend: one quarter's payout; for an injection: the amount paid in).
+	Money fee = 0; ///< Broker or underwriting fee.
+	Money cash = 0; ///< Change of the acting company's cash: positive when it receives money. For #StockRefusal::NotEnoughCash the (negative) amount it would need.
+	SharePrice price_after{0}; ///< Market price of the issuer after the action.
+
+	/**
+	 * Check whether the action is allowed.
+	 * @return True when nothing refuses it.
+	 */
+	constexpr bool IsAllowed() const { return this->refusal == StockRefusal::None; }
+};
+
+/** The amounts an action accepts right now; empty (min > max) when no amount is possible. */
+struct StockRange {
+	int64_t min = 1; ///< Smallest accepted amount.
+	int64_t max = 0; ///< Largest accepted amount.
+
+	/**
+	 * Check whether no amount is possible.
+	 * @return True when the range is empty.
+	 */
+	constexpr bool IsEmpty() const { return this->min > this->max; }
+};
+
+/**
+ * What the stock exchange needs to know about a company from the game to value it. Gathered by
+ * the shell (an O(vehicles) pass), so it is refreshed monthly and for every capital action.
+ */
+struct CompanyFundamentals {
+	Money vehicle_value = 0; ///< What the company's vehicles would fetch if sold.
+	Money cash = 0; ///< Cash at hand; may be negative.
+	Money loan = 0; ///< Outstanding loan.
+	std::array<Money, STOCK_PROFIT_QUARTERS> quarterly_profit{}; ///< Profit (income + expenses) of the last complete quarters; [0] is the most recent.
+	uint8_t quarters = 0; ///< Number of complete quarters of accounts (may exceed #STOCK_PROFIT_QUARTERS).
+};
+
+/** A company's record of paying dividends, which moves its earnings multiple. */
+struct DividendRecord {
+	uint8_t streak = 0; ///< Consecutive quarters with a dividend that was neither cut nor too small to count.
+	uint8_t penalty_quarters = 0; ///< Quarters the multiple stays marked down after a cut or a missed dividend.
+	SharePrice last_paid{0}; ///< Dividend per share paid last time (kept over a miss, so resuming at the same level is no cut).
+
+	/**
+	 * Compare two records field by field.
+	 * @param other The record to compare with.
+	 * @return True when both are identical.
+	 */
+	constexpr bool operator==(const DividendRecord &other) const = default;
+};
+
+/** The exchange's valuation of a company. */
+struct Valuation {
+	Money book_value = 0; ///< Vehicles at sale value + cash - loan + shareholdings at fair value; may be negative.
+	Money annual_earnings = 0; ///< Trailing year of profit the valuation uses (corrected by the exchange's profit adjustments); may be negative.
+	BasisPoints multiple{0}; ///< Price/earnings multiple applied to the earnings, after all adjustments.
+	Money fair_equity = 0; ///< Fair value of all shares together; never negative.
+	SharePrice fair_value{0}; ///< Fair value per share; at least the lowest share price.
+
+	/**
+	 * Compare two valuations field by field.
+	 * @param other The valuation to compare with.
+	 * @return True when both are identical.
+	 */
+	constexpr bool operator==(const Valuation &other) const = default;
+};
+
+/** A founder whose company ceased to exist, kept for the league table. */
+struct RetiredFounder {
+	CompanyID company = CompanyID::Invalid(); ///< The former company's ID; it may be reused by a new company.
+	std::string company_name{}; ///< Custom company name, if the player set one.
+	StringID company_name_1 = INVALID_STRING_ID; ///< Generated company name (see CompanyProperties::name_1).
+	uint32_t company_name_2 = 0; ///< Parameter of #company_name_1.
+	std::string president_name{}; ///< Custom name of the founder, if the player set one.
+	StringID president_name_1 = INVALID_STRING_ID; ///< Generated founder name (see CompanyProperties::president_name_1).
+	uint32_t president_name_2 = 0; ///< Parameter of #president_name_1.
+	Colours colour = COLOUR_BEGIN; ///< The company's colour.
+	Money net_worth = 0; ///< The founder's final net worth.
+	TimerGameCalendar::Year year{}; ///< Calendar year in which the company ceased to exist.
+	FounderExit exit = FounderExit::Closure; ///< How it ended.
+};
+
+#endif /* STOCK_TYPE_H */

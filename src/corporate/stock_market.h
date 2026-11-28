@@ -1,0 +1,193 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file stock_market.h The stock exchange as a self-contained domain model.
+ *
+ * #StockMarket holds the share registry of every company, the market prices, the founders'
+ * fortunes and the retired founders. It knows nothing of the game: whatever it needs from the
+ * game (a company's fundamentals and cash, the market multiple, random numbers) is passed in, and
+ * every action returns a #StockSettlement with the cash flows the caller books for the companies.
+ * The model applies its own part of every flow (shares, prices, fortunes) itself.
+ *
+ * Every action comes as a pair: Quote...() checks and prices it without changing anything, and
+ * Execute...() applies exactly that quote. A command's test run is the quote; its execution the
+ * execution of the same request, so the test run always predicts the result.
+ */
+
+#ifndef STOCK_MARKET_H
+#define STOCK_MARKET_H
+
+#include "corporate_company_state.h"
+#include "stock_calc.h"
+
+/** Shares of one issuer held by each company, indexed by the holder. */
+using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
+
+/**
+ * One company as the stock exchange sees it. Every company is an issuer: founded with founder
+ * shares only and unlisted; an IPO lists it, after which the public and other companies hold
+ * shares too. Invariant: founder + public + all holdings = total, every part non-negative, and a
+ * company never holds its own shares.
+ */
+struct StockIssuer {
+	bool listed = false; ///< Whether the shares are listed (and so traded) on the exchange.
+	ShareCount total_shares = STOCK_FOUNDER_SHARES; ///< Shares outstanding.
+	ShareCount founder_shares = STOCK_FOUNDER_SHARES; ///< Shares of the founder; never sold.
+	ShareCount public_shares{0}; ///< Shares held by the public: the float.
+	CompanyShares holdings{}; ///< Shares held by other companies, by holder.
+
+	SharePrice base_price{0}; ///< Listed only: price without order pressure; follows the fair value daily, with noise.
+	SharePrice order_pressure{0}; ///< Listed only: price offset left by recent trades; fades daily.
+	SharePrice previous_close{0}; ///< Listed only: market price at the end of the previous economy day.
+	Valuation valuation{}; ///< Valuation of the last revaluation (monthly, quarterly and after every action of the exchange).
+
+	SharePrice dividend_per_share{0}; ///< Dividend per share the company declared; paid every quarter.
+	DividendRecord dividend_record{}; ///< Record of paying dividends.
+
+	ShareCount issued_this_year{0}; ///< New shares issued this economy year (IPO and follow-on issues).
+	ShareCount issue_allowance_base = STOCK_FOUNDER_SHARES; ///< Shares outstanding at the start of the economy year (or at the IPO); the issue allowance is a share of it.
+	uint8_t months_since_issue = UINT8_MAX; ///< Months since the last issue or IPO (saturating).
+	uint8_t months_since_buyback = UINT8_MAX; ///< Months since the last buyback (saturating).
+	CompanyShares traded_today{}; ///< Shares of this issuer each company bought and sold today; the issuer's own entry counts its buybacks.
+
+	/**
+	 * Corrections of upstream's quarterly profit for valuations, per quarter ([0] the current quarter,
+	 * [1] the last complete one): minus the operating flows the exchange booked for this company
+	 * (dividends received, fees), plus the profits of companies it absorbed in a merger.
+	 */
+	std::array<Money, STOCK_PROFIT_QUARTERS + 1> profit_adjustments{};
+
+	Money fortune = 0; ///< The founder's banked fortune.
+
+	std::vector<SharePrice> daily_closes{}; ///< Market price at the end of each of the last #STOCK_HISTORY_DAYS days, oldest first.
+	std::vector<SharePrice> monthly_closes{}; ///< Market price at the end of each of the last #STOCK_HISTORY_MONTHS months, oldest first.
+
+	/**
+	 * Get the market price.
+	 * @return Base price plus order pressure; meaningful for listed companies only.
+	 */
+	SharePrice GetMarketPrice() const { return ::GetMarketPrice(this->base_price, this->order_pressure); }
+
+	/**
+	 * Get the price the founder's shares are valued at for the score.
+	 * @return The market price when listed, the book value per share otherwise.
+	 */
+	SharePrice GetScorePrice() const { return this->listed ? this->GetMarketPrice() : GetBookValuePerShare(this->valuation.book_value, this->total_shares); }
+
+	ShareCount GetSharesHeldByCompanies() const;
+};
+
+/** A capital action of a company on its own shares, with everything the model needs to price it. */
+struct StockCapitalRequest {
+	CompanyID company = CompanyID::Invalid(); ///< The acting company.
+	StockCapitalAction action = StockCapitalAction::End; ///< The action.
+	int64_t amount = 0; ///< Shares (IPO, issue, buyback), money (injection) or #SharePrice units per share (dividend).
+	CompanyFundamentals fundamentals{}; ///< The company's fundamentals now.
+	Money available_cash = 0; ///< Cash the company may spend.
+	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+};
+
+/** A trade of a company in another company's shares. */
+struct StockTradeRequest {
+	CompanyID trader = CompanyID::Invalid(); ///< The trading company.
+	StockTradeAction action = StockTradeAction::End; ///< Buy or sell.
+	CompanyID issuer = CompanyID::Invalid(); ///< The company whose shares are traded.
+	ShareCount shares{0}; ///< Number of shares.
+	Money available_cash = 0; ///< Cash the trader may spend.
+};
+
+/** A merger of a target into its controlling shareholder. */
+struct StockMergerRequest {
+	CompanyID acquirer = CompanyID::Invalid(); ///< The controlling shareholder.
+	CompanyID target = CompanyID::Invalid(); ///< The company to absorb.
+	CompanyFundamentals target_fundamentals{}; ///< The target's fundamentals now.
+	Money available_cash = 0; ///< Cash the acquirer may spend.
+	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+};
+
+/** What a quarter's dividend of a company came to. */
+struct DividendResult {
+	bool declared = false; ///< Whether the company declared a dividend.
+	bool paid = false; ///< Whether it was paid; false for a missed dividend.
+	Money total = 0; ///< Total payout, paid or not.
+	StockSettlement settlement{}; ///< The payments, when paid.
+};
+
+/** The stock exchange: share registry, prices, fortunes and retired founders. */
+class StockMarket {
+public:
+	CompanyStateTable<StockIssuer> issuers; ///< Every company. Change only through the operations below; the savegame code loads it directly.
+	std::vector<RetiredFounder> retired_founders; ///< Founders whose companies ceased to exist, in the order they retired.
+
+	void Clear();
+	void AddCompany(CompanyID company);
+	bool HasCompany(CompanyID company) const;
+	const StockIssuer &Get(CompanyID company) const;
+
+	Valuation Value(CompanyID company, const CompanyFundamentals &fundamentals, BasisPoints market_multiple) const;
+	void Revalue(CompanyID company, const CompanyFundamentals &fundamentals, BasisPoints market_multiple);
+	Money GetHoldingsFairValue(CompanyID holder) const;
+	Money GetHoldingsMarketValue(CompanyID holder) const;
+	Money GetFounderNetWorth(CompanyID company) const;
+
+	StockQuote QuoteCapitalAction(const StockCapitalRequest &request) const;
+	StockSettlement ExecuteCapitalAction(const StockCapitalRequest &request);
+	StockRange GetCapitalActionRange(const StockCapitalRequest &request) const;
+
+	StockQuote QuoteTrade(const StockTradeRequest &request) const;
+	StockSettlement ExecuteTrade(const StockTradeRequest &request);
+	StockRange GetTradeRange(const StockTradeRequest &request) const;
+
+	StockQuote QuoteMerger(const StockMergerRequest &request) const;
+	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
+
+	void AdvanceDay(CompanyID company, BasisPoints noise);
+	void ResetDailyVolumes();
+	void AdvanceMonth();
+	void ShiftQuarter();
+	DividendResult PayDividend(CompanyID company, Money available_cash);
+	void ReactToResults(CompanyID company);
+	void StartYear();
+
+	StockSettlement SettleAcquisition(CompanyID absorbed, CompanyID acquirer, const RetiredFounder &identity);
+	void RemoveCompany(CompanyID company, const RetiredFounder &identity);
+
+	uint RepairOrphanedHoldings();
+	std::optional<std::string> FindInconsistency() const;
+
+private:
+	/** A payment to one party when a company buys out its shareholders or pays a dividend. */
+	struct Payout {
+		StockParty party; ///< The public, the founder or a company.
+		CompanyID company; ///< The holder for StockParty::Company.
+		ShareCount shares; ///< The shares paid for.
+		Money amount; ///< The amount.
+	};
+
+	StockIssuer &GetMutable(CompanyID company);
+	void BookCompanyFlow(StockSettlement &settlement, CompanyID company, LedgerCategory category, Money amount);
+
+	StockQuote QuoteIpo(const StockCapitalRequest &request) const;
+	StockQuote QuoteIssue(const StockCapitalRequest &request) const;
+	StockQuote QuoteBuyback(const StockCapitalRequest &request) const;
+	StockQuote QuoteInjection(const StockCapitalRequest &request) const;
+	StockQuote QuoteDividendChange(const StockCapitalRequest &request) const;
+
+	void ExecuteIssue(const StockCapitalRequest &request, const StockQuote &quote, StockSettlement &settlement);
+	void ExecuteBuyback(const StockCapitalRequest &request, const StockQuote &quote, StockSettlement &settlement);
+	void ExecuteInjection(const StockCapitalRequest &request, const StockQuote &quote, StockSettlement &settlement);
+
+	std::vector<Payout> GetPayouts(CompanyID issuer, CompanyID excluded_holder, SharePrice price_per_share, Rounding rounding) const;
+	void AbsorbProfitHistory(CompanyID target, CompanyID acquirer, const CompanyFundamentals &target_fundamentals);
+	void Retire(CompanyID company, const RetiredFounder &identity);
+	void TransferPortfolio(CompanyID from, CompanyID to, StockSettlement &settlement);
+	void ReturnPortfolioToPublic(CompanyID company);
+	void RemoveIssuer(CompanyID company);
+};
+
+#endif /* STOCK_MARKET_H */

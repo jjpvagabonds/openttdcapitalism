@@ -45,6 +45,7 @@
 #include "3rdparty/fmt/chrono.h"
 #include "company_cmd.h"
 #include "misc_cmd.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: developer console commands of the corporate layer
 
 #if defined(WITH_ZLIB)
 #include "network/network_content.h"
@@ -3011,4 +3012,5 @@ void IConsoleStdLibRegister()
 	IConsole::CmdRegister("newgrf_profile",          ConNewGRFProfile,    ConHookNewGRFDeveloperTool);
 
 	IConsole::CmdRegister("dump_info",               ConDumpInfo);
+	CorporateRegisterConsoleCommands(); // MAGNATE: developer console commands of the corporate layer
 }

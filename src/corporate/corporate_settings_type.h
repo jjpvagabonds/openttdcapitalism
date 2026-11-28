@@ -19,6 +19,7 @@
 struct CorporateSettings {
 	bool enabled; ///< Master switch of the corporate layer; when off, no fork periodic work runs. Only changeable before a game starts.
 	bool business_cycle; ///< Whether the economic climate goes through the business cycle and decides when recessions happen; when off, the climate stays neutral and upstream's recessions are untouched. Only changeable before a game starts.
+	bool stock_exchange; ///< Whether the stock exchange is open; when off, its commands fail, prices stand still and founders' net worth is their book value. Only changeable before a game starts.
 };
 
 #endif /* CORPORATE_SETTINGS_TYPE_H */

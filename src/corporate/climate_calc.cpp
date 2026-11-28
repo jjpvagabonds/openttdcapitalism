@@ -26,17 +26,6 @@ std::string_view GetClimatePhaseName(ClimatePhase phase)
 }
 
 /**
- * Map a full-range random number uniformly onto [0, limit), the way RandomRange() does.
- * @param random A full-range 32 bit random number.
- * @param limit The number of possible results.
- * @return A number in [0, \a limit).
- */
-static uint32_t ScaleRandom(uint32_t random, uint32_t limit)
-{
-	return static_cast<uint32_t>((static_cast<uint64_t>(random) * limit) >> std::numeric_limits<uint32_t>::digits);
-}
-
-/**
  * Decide whether an event with a given chance happens.
  * @param random A full-range 32 bit random number.
  * @param chance The chance of the event.
@@ -44,7 +33,7 @@ static uint32_t ScaleRandom(uint32_t random, uint32_t limit)
  */
 static bool IsRandomChanceHit(uint32_t random, BasisPoints chance)
 {
-	return static_cast<int64_t>(ScaleRandom(random, BASIS_POINTS_PER_UNIT)) < chance.base();
+	return static_cast<int64_t>(ScaleRandomNumber(random, BASIS_POINTS_PER_UNIT)) < chance.base();
 }
 
 /**
@@ -56,7 +45,7 @@ static bool IsRandomChanceHit(uint32_t random, BasisPoints chance)
 uint16_t DrawClimatePhaseLength(ClimatePhase phase, uint32_t random)
 {
 	const ClimatePhaseBalance &balance = GetClimatePhaseBalance(phase);
-	return static_cast<uint16_t>(balance.min_months + ScaleRandom(random, balance.max_months - balance.min_months + 1));
+	return static_cast<uint16_t>(balance.min_months + ScaleRandomNumber(random, balance.max_months - balance.min_months + 1));
 }
 
 /**
@@ -88,7 +77,7 @@ BasisPoints StepClimateIndex(BasisPoints current, BasisPoints target, const Clim
 {
 	const int64_t gap = static_cast<int64_t>(target.base()) - current.base();
 	const int64_t pull = std::clamp<int64_t>(MulDivSaturating(gap, rules.pull.base(), BASIS_POINTS_PER_UNIT, Rounding::Nearest), -rules.max_pull.base(), rules.max_pull.base());
-	const int64_t noise = static_cast<int64_t>(ScaleRandom(random, static_cast<uint32_t>(2 * rules.noise.base() + 1))) - rules.noise.base();
+	const int64_t noise = static_cast<int64_t>(ScaleRandomNumber(random, static_cast<uint32_t>(2 * rules.noise.base() + 1))) - rules.noise.base();
 	const int64_t next = std::clamp<int64_t>(current.base() + pull + noise, rules.min.base(), rules.max.base());
 	return BasisPoints{static_cast<int32_t>(next)};
 }

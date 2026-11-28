@@ -20,4 +20,17 @@ add_files(
     ledger_calc.h
     ledger_func.h
     ledger_type.h
+    stock.cpp
+    stock_balance.h
+    stock_base.h
+    stock_calc.cpp
+    stock_calc.h
+    stock_cmd.cpp
+    stock_cmd.h
+    stock_console.cpp
+    stock_func.h
+    stock_market.cpp
+    stock_market.h
+    stock_query.cpp
+    stock_type.h
 )

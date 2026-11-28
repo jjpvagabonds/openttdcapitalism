@@ -47,7 +47,8 @@ if not exist "%BUILD_DIR%\build.ninja" (
 		-DCMAKE_BUILD_TYPE=%BUILD_TYPE% ^
 		-DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
 		-DVCPKG_MANIFEST_DIR="%MANIFEST_DIR%" ^
-		-DVCPKG_TARGET_TRIPLET=x64-windows-static
+		-DVCPKG_TARGET_TRIPLET=x64-windows-static ^
+		-DOPTION_USE_ASSERTS=ON
 	if errorlevel 1 (popd & exit /b 1)
 )
 
@@ -56,6 +57,14 @@ rem before that change keeps the stock default in its CMake cache, so re-run con
 findstr /b /c:"PERSONAL_DIR:STRING=Magnate" "%BUILD_DIR%\CMakeCache.txt" >nul
 if errorlevel 1 (
 	cmake -S . -B "%BUILD_DIR%" -DPERSONAL_DIR:STRING=Magnate
+	if errorlevel 1 (popd & exit /b 1)
+)
+
+rem Developer builds keep assertions on (upstream's release branch defaults them to off), so that
+rem tests, the smoke run and the scenario scripts actually check the game's invariants.
+findstr /b /c:"OPTION_USE_ASSERTS:BOOL=ON" "%BUILD_DIR%\CMakeCache.txt" >nul
+if errorlevel 1 (
+	cmake -S . -B "%BUILD_DIR%" -DOPTION_USE_ASSERTS:BOOL=ON
 	if errorlevel 1 (popd & exit /b 1)
 )
 

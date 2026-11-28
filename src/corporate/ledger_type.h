@@ -35,6 +35,7 @@ enum class LedgerCategory : uint8_t {
 	BankInterest, ///< Interest on bank loans.
 	BondCoupons, ///< Coupons paid on bonds.
 	BondPrincipal, ///< Bond principal: issue proceeds (positive) and repayment (negative).
+	Mergers, ///< Mergers: buying out a target's shareholders (negative), being bought out of a holding (positive), and the cash of an absorbed company.
 
 	End, ///< End marker; number of categories.
 };
@@ -67,6 +68,7 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::BankInterest,      LedgerFlowClass::OperatingExpense, "bank_interest"},
 	{LedgerCategory::BondCoupons,       LedgerFlowClass::OperatingExpense, "bond_coupons"},
 	{LedgerCategory::BondPrincipal,     LedgerFlowClass::Capital,          "bond_principal"},
+	{LedgerCategory::Mergers,           LedgerFlowClass::Capital,          "mergers"},
 }};
 
 /**

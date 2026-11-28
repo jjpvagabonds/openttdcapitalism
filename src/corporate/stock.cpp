@@ -1,0 +1,650 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file stock.cpp The shell around the stock exchange model: inputs from the game, settlements
+ * through the ledger, lifecycle and periodic hooks, newspaper and diagnostics.
+ *
+ * Daily work is O(companies): prices step towards the stored fair values. Valuations walk the
+ * vehicles; they run monthly, quarterly (after the dividends) and for the companies an action
+ * of the exchange touched.
+ */
+
+#include "../stdafx.h"
+#include "climate_func.h"
+#include "ledger_func.h"
+#include "stock_base.h"
+#include "stock_func.h"
+
+#include "../aircraft.h"
+#include "../company_base.h"
+#include "../company_func.h"
+#include "../core/backup_type.hpp"
+#include "../core/random_func.hpp"
+#include "../debug.h"
+#include "../news_func.h"
+#include "../openttd.h"
+#include "../settings_type.h"
+#include "../strings_func.h"
+#include "../timer/timer_game_calendar.h"
+#include "../timer/timer_game_economy.h"
+#include "../vehicle_base.h"
+#include "../vehicle_func.h"
+
+#include "../table/strings.h"
+
+#include "../safeguards.h"
+
+/**
+ * Upstream's acquisition of a company by #_current_company (economy.cpp): it posts the takeover
+ * news, informs the scripts, moves every vehicle, station, tile and town rating to the acquirer and
+ * deletes the company. Made non-static for the stock exchange's merger (tagged there).
+ * @param c The company to absorb.
+ * @param hostile_takeover Whether to word the news as a takeover rather than a bankruptcy sale.
+ */
+void DoAcquireCompany(Company *c, bool hostile_takeover);
+
+StockMarket _stock_market;
+
+/**
+ * Check whether the stock exchange is open: the corporate layer and its stock exchange setting
+ * are both on. While it is closed every action is refused and prices stand still.
+ * @return True when the stock exchange is open.
+ */
+bool IsStockExchangeEnabled()
+{
+	return _settings_game.corporate.enabled && _settings_game.corporate.stock_exchange;
+}
+
+/* Inputs from the game. */
+
+/**
+ * Check whether a vehicle counts towards the book value: the vehicles upstream's company value counts.
+ * @param v The vehicle.
+ * @return True for every part of a company-buildable vehicle except aircraft shadows and rotors.
+ */
+static bool IsValuedVehicle(const Vehicle *v)
+{
+	if (!IsCompanyBuildableVehicleType(v)) return false;
+	return v->type != VEH_AIRCRAFT || Aircraft::From(v)->IsNormalAircraft();
+}
+
+/**
+ * Read a company's accounts: cash, loan and quarterly profits. Vehicles are counted separately.
+ * @param c The company.
+ * @return The fundamentals without the vehicle value.
+ */
+static CompanyFundamentals GatherAccounts(const Company *c)
+{
+	CompanyFundamentals fundamentals;
+	fundamentals.cash = c->money;
+	fundamentals.loan = c->current_loan;
+	fundamentals.quarters = c->num_valid_stat_ent;
+	const size_t known = std::min<size_t>(c->num_valid_stat_ent, STOCK_PROFIT_QUARTERS);
+	for (size_t quarter = 0; quarter < known; quarter++) {
+		fundamentals.quarterly_profit[quarter] = c->old_economy[quarter].income + c->old_economy[quarter].expenses;
+	}
+	return fundamentals;
+}
+
+/**
+ * Gather what the stock exchange needs to value a company. Vehicles count at what they would fetch
+ * if sold (not at upstream's one and a half times), so that buying or selling vehicles leaves the
+ * fair value unchanged; infrastructure counts through the earnings it produces.
+ * @param company The company; must exist.
+ * @return Its fundamentals. Walks all vehicles.
+ */
+CompanyFundamentals GatherCompanyFundamentals(CompanyID company)
+{
+	CompanyFundamentals fundamentals = GatherAccounts(Company::Get(company));
+	for (const Vehicle *v : Vehicle::Iterate()) {
+		if (v->owner == company && IsValuedVehicle(v)) fundamentals.vehicle_value += v->value;
+	}
+	return fundamentals;
+}
+
+/**
+ * Value one company from the current game state and store the valuation.
+ * @param company The company; must exist.
+ */
+static void RevalueCompany(CompanyID company)
+{
+	if (!_stock_market.HasCompany(company)) return;
+	_stock_market.Revalue(company, GatherCompanyFundamentals(company), GetMarketPriceEarningsMultiple());
+}
+
+/** Value every company, with a single walk over the vehicles. */
+static void RevalueAllCompanies()
+{
+	TypedIndexContainer<std::array<Money, MAX_COMPANIES>, CompanyID> vehicle_values{};
+	for (const Vehicle *v : Vehicle::Iterate()) {
+		if (v->owner < MAX_COMPANIES && IsValuedVehicle(v)) vehicle_values[v->owner] += v->value;
+	}
+	for (const Company *c : Company::Iterate()) {
+		if (!_stock_market.HasCompany(c->index)) continue;
+		CompanyFundamentals fundamentals = GatherAccounts(c);
+		fundamentals.vehicle_value = vehicle_values[c->index];
+		_stock_market.Revalue(c->index, fundamentals, GetMarketPriceEarningsMultiple());
+	}
+}
+
+/**
+ * Check whether a company may act on the stock exchange at all.
+ * @param company The acting company.
+ * @return StockRefusal::None, or why it may not.
+ */
+StockRefusal CheckStockActor(CompanyID company)
+{
+	if (!IsStockExchangeEnabled()) return StockRefusal::ExchangeDisabled;
+	if (!Company::IsValidID(company) || !_stock_market.HasCompany(company)) return StockRefusal::InvalidCompany;
+	return StockRefusal::None;
+}
+
+/**
+ * Gather a capital action with the company's current fundamentals and cash.
+ * @param company The acting company.
+ * @param action The action.
+ * @param amount Its amount.
+ * @return The request for the model.
+ */
+StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalAction action, int64_t amount)
+{
+	StockCapitalRequest request;
+	request.company = company;
+	request.action = action;
+	request.amount = amount;
+	request.market_multiple = GetMarketPriceEarningsMultiple();
+	if (Company::IsValidID(company)) {
+		request.fundamentals = GatherCompanyFundamentals(company);
+		request.available_cash = GetAvailableMoney(company);
+	}
+	return request;
+}
+
+/**
+ * Gather a trade with the trader's current cash.
+ * @param trader The trading company.
+ * @param action Buy or sell.
+ * @param issuer The company whose shares are traded.
+ * @param shares Number of shares.
+ * @return The request for the model.
+ */
+StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares)
+{
+	StockTradeRequest request;
+	request.trader = trader;
+	request.action = action;
+	request.issuer = issuer;
+	request.shares = shares;
+	if (Company::IsValidID(trader)) request.available_cash = GetAvailableMoney(trader);
+	return request;
+}
+
+/**
+ * Gather a merger with the target's current fundamentals and the acquirer's cash.
+ * @param acquirer The controlling shareholder.
+ * @param target The company to absorb.
+ * @return The request for the model.
+ */
+StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target)
+{
+	StockMergerRequest request;
+	request.acquirer = acquirer;
+	request.target = target;
+	request.market_multiple = GetMarketPriceEarningsMultiple();
+	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
+	if (Company::IsValidID(target)) request.target_fundamentals = GatherCompanyFundamentals(target);
+	return request;
+}
+
+/* Diagnostics. */
+
+/**
+ * Format a share price for debug output.
+ * @param price The price.
+ * @return The price in pounds with four decimals, e.g. "12.3456".
+ */
+std::string FormatSharePrice(SharePrice price)
+{
+	constexpr int64_t SHOWN_DECIMALS_DIVISOR = SHARE_PRICE_SCALE / 10'000;
+	const int64_t shown = price.base() / SHOWN_DECIMALS_DIVISOR;
+	return fmt::format("{}{}.{:04}", shown < 0 ? "-" : "", std::abs(shown) / 10'000, std::abs(shown) % 10'000);
+}
+
+/**
+ * Format a multiple for debug output.
+ * @param multiple The multiple; not negative.
+ * @return The multiple, e.g. "12.40x".
+ */
+static std::string FormatMultiple(BasisPoints multiple)
+{
+	return fmt::format("{}.{:02}x", multiple.base() / BASIS_POINTS_PER_UNIT, multiple.base() % BASIS_POINTS_PER_UNIT / BASIS_POINTS_PER_PERCENT);
+}
+
+/**
+ * Get the name of a refusal, for debug output and the console.
+ * @param refusal The refusal.
+ * @return Its name.
+ */
+std::string_view GetStockRefusalName(StockRefusal refusal)
+{
+	static constexpr std::array<std::string_view, to_underlying(StockRefusal::End)> NAMES{
+		"allowed", "exchange disabled", "invalid company", "invalid action", "invalid amount", "already listed", "not listed",
+		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
+		"too many shares", "not enough float", "daily volume exceeded", "not enough shares", "not enough cash",
+		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
+	};
+	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
+}
+
+/**
+ * Get the name of a stake level, for debug output.
+ * @param level The level.
+ * @return Its name.
+ */
+static std::string_view GetStakeLevelName(StakeLevel level)
+{
+	static constexpr std::array<std::string_view, to_underlying(StakeLevel::End)> NAMES{"none", "disclosure", "insider", "tender", "control"};
+	return to_underlying(level) < NAMES.size() ? NAMES[to_underlying(level)] : "invalid";
+}
+
+/**
+ * Get the name of a capital action, for debug output.
+ * @param action The action.
+ * @return Its name.
+ */
+static std::string_view GetCapitalActionName(StockCapitalAction action)
+{
+	static constexpr std::array<std::string_view, to_underlying(StockCapitalAction::End)> NAMES{"IPO", "issue", "buyback", "fortune injection", "dividend"};
+	return to_underlying(action) < NAMES.size() ? NAMES[to_underlying(action)] : "invalid";
+}
+
+/**
+ * Describe the stock of a company in one line, for debug output.
+ * @param company The company; must be registered.
+ * @return Listing, prices, valuation and the share registry.
+ */
+static std::string DescribeStock(CompanyID company)
+{
+	const StockIssuer &issuer = _stock_market.Get(company);
+	const StockQuoteInfo quote = GetStockQuote(company);
+	return fmt::format("company {} {}, price {}, fair value {}, P/E {}, shares founder/public/companies {}/{}/{} of {}, fortune {}, net worth {}",
+			company, issuer.listed ? "listed" : "unlisted", FormatSharePrice(quote.price), FormatSharePrice(issuer.valuation.fair_value),
+			FormatMultiple(quote.price_earnings), issuer.founder_shares.base(), issuer.public_shares.base(), issuer.GetSharesHeldByCompanies().base(),
+			issuer.total_shares.base(), issuer.fortune, _stock_market.GetFounderNetWorth(company));
+}
+
+/**
+ * Describe every saved field of a company's stock in one line, to compare the state before saving and after loading.
+ * @param company The company; must be registered.
+ * @return The description.
+ */
+static std::string DumpStock(CompanyID company)
+{
+	const StockIssuer &issuer = _stock_market.Get(company);
+	std::string holdings;
+	for (CompanyID holder = CompanyID::Begin(); holder < MAX_COMPANIES; ++holder) {
+		if (issuer.holdings[holder] != 0) holdings += fmt::format(" {}:{}", holder, issuer.holdings[holder].base());
+		if (issuer.traded_today[holder] != 0) holdings += fmt::format(" today {}:{}", holder, issuer.traded_today[holder].base());
+	}
+	int64_t daily_sum = 0;
+	for (SharePrice price : issuer.daily_closes) daily_sum += price.base();
+	int64_t monthly_sum = 0;
+	for (SharePrice price : issuer.monthly_closes) monthly_sum += price.base();
+	Money exchange = 0;
+	for (Money amount : issuer.profit_adjustments) exchange += amount;
+	const Valuation &v = issuer.valuation;
+	const DividendRecord &d = issuer.dividend_record;
+	return fmt::format("company {} listed {} shares {}/{}/{} holdings[{} ] base {} pressure {} close {} valuation {}/{}/{}/{}/{} dividend {} record {}/{}/{} issued {}/{} months {}/{} exchange {} fortune {} history {}:{} {}:{}",
+			company, issuer.listed, issuer.total_shares.base(), issuer.founder_shares.base(), issuer.public_shares.base(), holdings,
+			issuer.base_price.base(), issuer.order_pressure.base(), issuer.previous_close.base(),
+			v.book_value, v.annual_earnings, v.multiple.base(), v.fair_equity, v.fair_value.base(),
+			issuer.dividend_per_share.base(), d.streak, d.penalty_quarters, d.last_paid.base(), issuer.issued_this_year.base(), issuer.issue_allowance_base.base(),
+			issuer.months_since_issue, issuer.months_since_buyback, exchange, issuer.fortune,
+			issuer.daily_closes.size(), daily_sum, issuer.monthly_closes.size(), monthly_sum);
+}
+
+/**
+ * Report a broken invariant of the market; only a bug or a damaged savegame causes one.
+ * @param when What just happened, for the message.
+ */
+static void CheckStockConsistency(std::string_view when)
+{
+	const std::optional<std::string> problem = _stock_market.FindInconsistency();
+	if (problem.has_value()) Debug(corporate, 0, "Stock: inconsistent market {}: {}", when, *problem);
+}
+
+/* Settlements. */
+
+/**
+ * Book the company cash flows of a settlement through the ledger. The flows of the founders were
+ * applied by the model; those of the public and the fees leave the game economy.
+ * @param settlement The settlement.
+ */
+static void BookStockCashFlows(const StockSettlement &settlement)
+{
+	for (const StockCashFlow &flow : settlement.flows) {
+		if (flow.party == StockParty::Company) BookCorporateCashFlow(flow.company, flow.category, flow.amount);
+	}
+}
+
+/**
+ * Value again every company whose cash a settlement changed.
+ * @param settlement The settlement.
+ */
+static void RevalueStockParties(const StockSettlement &settlement)
+{
+	CompanyMask parties{};
+	for (const StockCashFlow &flow : settlement.flows) {
+		if (flow.party == StockParty::Company) parties.Set(flow.company);
+	}
+	for (const Company *c : Company::Iterate()) {
+		if (parties.Test(c->index)) RevalueCompany(c->index);
+	}
+}
+
+/**
+ * Get a company's name for a newspaper item.
+ * @param company The company; must exist.
+ * @return The name in the local language.
+ */
+static std::string GetStockCompanyName(CompanyID company)
+{
+	return GetString(STR_COMPANY_NAME, company);
+}
+
+/**
+ * Get the newspaper text of a threshold crossing: the highest threshold reached, or the lowest given up.
+ * @param change The crossing.
+ * @return The text.
+ */
+static EncodedString GetStakeChangeNews(const StakeChange &change)
+{
+	const std::string holder = GetStockCompanyName(change.holder);
+	const std::string issuer = GetStockCompanyName(change.issuer);
+	if (change.after > change.before) {
+		if (change.after == StakeLevel::Control) return GetEncodedString(STR_STOCK_NEWS_CONTROL_GAINED, holder, issuer);
+		return GetEncodedString(STR_STOCK_NEWS_STAKE_RAISED, holder, GetStakeThreshold(change.after).base() / BASIS_POINTS_PER_PERCENT, issuer);
+	}
+	if (change.before == StakeLevel::Control) return GetEncodedString(STR_STOCK_NEWS_CONTROL_LOST, holder, issuer);
+	const StakeLevel given_up = static_cast<StakeLevel>(to_underlying(change.after) + 1);
+	return GetEncodedString(STR_STOCK_NEWS_STAKE_REDUCED, holder, GetStakeThreshold(given_up).base() / BASIS_POINTS_PER_PERCENT, issuer);
+}
+
+/**
+ * Announce the threshold crossings of a settlement in the newspaper and the debug output.
+ * @param settlement The settlement.
+ */
+static void AnnounceStakeChanges(const StockSettlement &settlement)
+{
+	for (const StakeChange &change : settlement.stake_changes) {
+		Debug(corporate, 1, "Stock: stake of company {} in company {}: {} -> {}", change.holder, change.issuer, GetStakeLevelName(change.before), GetStakeLevelName(change.after));
+		/* No newspaper on the title screen (nor in unit tests, which run as one); news is shown locally, but triggered by game state only. */
+		if (_game_mode == GM_MENU) continue;
+		AddNewsItem(GetStakeChangeNews(change), NewsType::Economy, NewsStyle::Normal, {});
+	}
+}
+
+/**
+ * Apply a settlement of an action: book the cash flows, value the companies involved again and announce the threshold crossings.
+ * @param settlement The settlement.
+ */
+static void ApplyStockSettlement(const StockSettlement &settlement)
+{
+	BookStockCashFlows(settlement);
+	RevalueStockParties(settlement);
+	AnnounceStakeChanges(settlement);
+}
+
+/**
+ * Describe a company's founder for the list of retired founders.
+ * @param company The company; must exist.
+ * @param exit How the company ends.
+ * @return The founder's identity; the model fills in the net worth.
+ */
+static RetiredFounder DescribeFounder(CompanyID company, FounderExit exit)
+{
+	const Company *c = Company::Get(company);
+	RetiredFounder founder;
+	founder.company = company;
+	founder.company_name = c->name;
+	founder.company_name_1 = c->name_1;
+	founder.company_name_2 = c->name_2;
+	founder.president_name = c->president_name;
+	founder.president_name_1 = c->president_name_1;
+	founder.president_name_2 = c->president_name_2;
+	founder.colour = c->colour;
+	founder.year = TimerGameCalendar::year;
+	founder.exit = exit;
+	return founder;
+}
+
+/* Execution of the commands. */
+
+/**
+ * Execute a capital action of a company; the command has checked it.
+ * @param company The acting company.
+ * @param action The action.
+ * @param amount Its amount.
+ */
+void ExecuteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount)
+{
+	const StockCapitalRequest request = MakeStockCapitalRequest(company, action, amount);
+	const StockQuote quote = _stock_market.QuoteCapitalAction(request);
+	ApplyStockSettlement(_stock_market.ExecuteCapitalAction(request));
+
+	Debug(corporate, 1, "Stock: company {} {} {}: price {}, {} shares, value {}, fee {}, company cash {}", company, GetCapitalActionName(action), amount,
+			FormatSharePrice(quote.price), quote.shares.base(), quote.value, quote.fee, quote.cash);
+	if (action == StockCapitalAction::Ipo && _game_mode != GM_MENU) {
+		AddNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetStockCompanyName(company), quote.shares.base(), quote.value), NewsType::Economy, NewsStyle::Normal, {});
+	}
+	CheckStockConsistency("after a capital action");
+}
+
+/**
+ * Execute a trade; the command has checked it.
+ * @param trader The trading company.
+ * @param action Buy or sell.
+ * @param issuer The company whose shares are traded.
+ * @param shares Number of shares.
+ */
+void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares)
+{
+	const StockTradeRequest request = MakeStockTradeRequest(trader, action, issuer, shares);
+	const StockQuote quote = _stock_market.QuoteTrade(request);
+	ApplyStockSettlement(_stock_market.ExecuteTrade(request));
+
+	Debug(corporate, 1, "Stock: company {} {} {} shares of company {} at {} (price now {}), value {}, fee {}", trader, action == StockTradeAction::Buy ? "buys" : "sells",
+			shares.base(), issuer, FormatSharePrice(quote.price), FormatSharePrice(quote.price_after), quote.value, quote.fee);
+	CheckStockConsistency("after a trade");
+}
+
+/**
+ * Absorb a target into the acquirer once the shareholders are bought out: the acquirer takes over
+ * the target's cash (which may be negative) and its loan, then upstream's acquisition moves
+ * everything else and deletes the target.
+ * @param acquirer The acquirer.
+ * @param target The target.
+ */
+static void AbsorbCompany(CompanyID acquirer, CompanyID target)
+{
+	Company *t = Company::Get(target);
+	Company *a = Company::Get(acquirer);
+
+	const Money cash = t->money;
+	BookCorporateCashFlow(target, LedgerCategory::Mergers, -cash);
+	BookCorporateCashFlow(acquirer, LedgerCategory::Mergers, cash);
+	/* Debt changes hands; no money moves. Both loans are multiples of LOAN_INTERVAL, so their sum is too. */
+	a->current_loan += t->current_loan;
+	t->current_loan = 0;
+
+	/* Upstream's acquisition works on behalf of the current company. */
+	AutoRestoreBackup cur_company(_current_company, acquirer);
+	DoAcquireCompany(t, true);
+}
+
+/**
+ * Execute a merger; the command has checked it.
+ * @param acquirer The controlling shareholder.
+ * @param target The company to absorb.
+ */
+void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
+{
+	const StockMergerRequest request = MakeStockMergerRequest(acquirer, target);
+	const StockQuote quote = _stock_market.QuoteMerger(request);
+	const StockSettlement settlement = _stock_market.ExecuteMerger(request, DescribeFounder(target, FounderExit::Merger));
+	BookStockCashFlows(settlement);
+	Debug(corporate, 1, "Stock: company {} merges company {}: {} shares bought out at {}, paid {}", acquirer, target, quote.shares.base(), FormatSharePrice(quote.price), quote.value);
+
+	AbsorbCompany(acquirer, target);
+
+	RevalueStockParties(settlement);
+	AnnounceStakeChanges(settlement);
+	CheckStockConsistency("after a merger");
+}
+
+/* Lifecycle. */
+
+/** Drop the market before a new game or a savegame load. */
+static void ResetStockMarket()
+{
+	_stock_market.Clear();
+}
+
+/**
+ * Register a new company: unlisted, founder shares only.
+ * @param company The new company.
+ */
+static void AddStockCompany(CompanyID company)
+{
+	_stock_market.AddCompany(company);
+	RevalueCompany(company);
+}
+
+/**
+ * A company is being bought through upstream's acquisition. Unless the exchange's own merger settled
+ * it already, this is a bankruptcy sale: its shares are written off and its holdings go to the buyer.
+ * @param absorbed The company bought.
+ * @param acquirer The buyer.
+ */
+static void SettleStockAcquisition(CompanyID absorbed, CompanyID acquirer)
+{
+	if (!_stock_market.HasCompany(absorbed) || !_stock_market.HasCompany(acquirer)) return;
+	const StockSettlement settlement = _stock_market.SettleAcquisition(absorbed, acquirer, DescribeFounder(absorbed, FounderExit::Acquisition));
+	Debug(corporate, 1, "Stock: company {} bought by company {} outside the exchange; its shares are written off", absorbed, acquirer);
+	AnnounceStakeChanges(settlement);
+	CheckStockConsistency("after an acquisition");
+}
+
+/**
+ * A company is being deleted. Unless a merger or acquisition settled it already, its founder
+ * retires with the fortune and its shares are written off.
+ * @param company The company.
+ */
+static void RemoveStockCompany(CompanyID company)
+{
+	if (!_stock_market.HasCompany(company)) return;
+	/* The company is being destroyed, but its names and bankruptcy state are still intact. */
+	const FounderExit exit = Company::Get(company)->months_of_bankruptcy > 0 ? FounderExit::Bankruptcy : FounderExit::Closure;
+	const Money fortune = _stock_market.Get(company).fortune;
+	_stock_market.RemoveCompany(company, DescribeFounder(company, exit));
+	Debug(corporate, 1, "Stock: company {} closed ({}); its founder retires with {}", company, exit == FounderExit::Bankruptcy ? "bankruptcy" : "closure", fortune);
+	CheckStockConsistency("after a company was removed");
+}
+
+/** Give every company the stock data the savegame did not contain, and check what it did contain. */
+static void AfterLoadStockMarket()
+{
+	std::vector<CompanyID> missing;
+	for (const Company *c : Company::Iterate()) {
+		if (!_stock_market.HasCompany(c->index)) missing.push_back(c->index);
+	}
+	const auto result = _stock_market.issuers.Reconcile([](CompanyID company) { return Company::IsValidID(company); });
+	/* Only new entries are valued: a complete savegame must load unchanged, or a joining client would desync. */
+	for (CompanyID company : missing) RevalueCompany(company);
+	if (!missing.empty()) Debug(corporate, 1, "Stock: {} companies without stock data start unlisted, with founder shares only", missing.size());
+	if (result.dropped != 0) Debug(corporate, 0, "Stock: dropped the stock data of {} companies that do not exist", result.dropped);
+
+	const uint repaired = _stock_market.RepairOrphanedHoldings();
+	if (repaired != 0) Debug(corporate, 0, "Stock: moved {} holdings of companies that do not exist to the public", repaired);
+	CheckStockConsistency("after load");
+
+	for (const Company *c : Company::Iterate()) Debug(corporate, 2, "Stock loaded: {}", DumpStock(c->index));
+	for (const RetiredFounder &founder : _stock_market.retired_founders) {
+		Debug(corporate, 2, "Stock loaded: retired founder of company {} ({}), colour {}, net worth {}, {} in {}", founder.company,
+				founder.president_name.empty() ? "generated name" : founder.president_name, founder.colour, founder.net_worth, to_underlying(founder.exit), founder.year);
+	}
+}
+
+/* Periodic work. */
+
+/** Daily: prices step towards fair value with climate-dependent noise; daily volumes reset. */
+static void StockEconomyDay()
+{
+	if (!IsStockExchangeEnabled()) return;
+	const BasisPoints amplitude = GetDailyNoiseAmplitude(GetClimatePhase());
+	for (const Company *c : Company::Iterate()) {
+		if (!_stock_market.HasCompany(c->index) || !_stock_market.Get(c->index).listed) continue;
+		_stock_market.AdvanceDay(c->index, DrawDailyNoise(Random(), amplitude));
+	}
+	_stock_market.ResetDailyVolumes();
+}
+
+/** Monthly: record the monthly closes and value every company (on quarter days the quarterly work does, after the dividends). */
+static void StockEconomyMonth()
+{
+	_stock_market.AdvanceMonth();
+	if (TimerGameEconomy::month % 3 != 0) RevalueAllCompanies();
+}
+
+/** Pay every company's dividend, in company order; each payer's cash is checked when its turn comes. */
+static void PayAllDividends()
+{
+	for (const Company *c : Company::Iterate()) {
+		if (!_stock_market.HasCompany(c->index)) continue;
+		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index));
+		if (!result.declared) continue;
+		BookStockCashFlows(result.settlement);
+		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total", c->index, result.paid ? "pays" : "misses",
+				FormatSharePrice(_stock_market.Get(c->index).dividend_per_share), result.total);
+	}
+}
+
+/** Quarterly: start a new quarter of profit adjustments, pay dividends, value every company on the new results and let prices react. */
+static void StockEconomyQuarter()
+{
+	_stock_market.ShiftQuarter();
+	if (IsStockExchangeEnabled()) PayAllDividends();
+	RevalueAllCompanies();
+	if (!IsStockExchangeEnabled()) return;
+	for (const Company *c : Company::Iterate()) {
+		if (_stock_market.HasCompany(c->index)) _stock_market.ReactToResults(c->index);
+	}
+	CheckStockConsistency("after the quarter");
+}
+
+/** Yearly: renew the issue allowances and log every company. */
+static void StockEconomyYear()
+{
+	_stock_market.StartYear();
+	for (const Company *c : Company::Iterate()) {
+		if (_stock_market.HasCompany(c->index)) Debug(corporate, 1, "Stock {}: {}", TimerGameEconomy::year, DescribeStock(c->index));
+	}
+}
+
+extern const CorporateSubsystem _stock_subsystem{
+	.name = "stock",
+	.reset = ResetStockMarket,
+	.company_created = AddStockCompany,
+	.company_merged = SettleStockAcquisition,
+	.company_removed = RemoveStockCompany,
+	.after_load = AfterLoadStockMarket,
+	.economy_day = StockEconomyDay,
+	.economy_month = StockEconomyMonth,
+	.economy_quarter = StockEconomyQuarter,
+	.economy_year = StockEconomyYear,
+};

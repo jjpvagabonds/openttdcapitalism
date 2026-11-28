@@ -65,6 +65,11 @@ TEST_CASE("Corporate settings - business cycle switch is registered", "[corporat
 	CheckNewgameBoolSetting("corporate.business_cycle", _settings_game.corporate.business_cycle, STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE);
 }
 
+TEST_CASE("Corporate settings - stock exchange switch is registered", "[corporate]")
+{
+	CheckNewgameBoolSetting("corporate.stock_exchange", _settings_game.corporate.stock_exchange, STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE);
+}
+
 TEST_CASE("Corporate settings - settings window page", "[corporate]")
 {
 	SettingsContainer main;
@@ -76,7 +81,7 @@ TEST_CASE("Corporate settings - settings window page", "[corporate]")
 	REQUIRE(page != nullptr);
 	CHECK(page->title == STR_CORPORATE_CONFIG_SETTING_PAGE);
 
-	const std::array<std::string_view, 2> expected{"corporate.enabled", "corporate.business_cycle"};
+	const std::array<std::string_view, 3> expected{"corporate.enabled", "corporate.business_cycle", "corporate.stock_exchange"};
 	REQUIRE(page->entries.size() == expected.size());
 	for (size_t i = 0; i < expected.size(); i++) {
 		const SettingEntry *entry = dynamic_cast<const SettingEntry *>(page->entries[i]);

@@ -196,6 +196,18 @@ constexpr Money ApplyBasisPoints(Money amount, BasisPoints ratio, Rounding round
 }
 
 /**
+ * Map a full-range random number uniformly onto [0, limit), the way RandomRange() does.
+ * Pure formulas receive their random numbers as parameters and scale them with this.
+ * @param random A full-range 32 bit random number.
+ * @param limit The number of possible results.
+ * @return A number in [0, \a limit).
+ */
+constexpr uint32_t ScaleRandomNumber(uint32_t random, uint32_t limit)
+{
+	return static_cast<uint32_t>((static_cast<uint64_t>(random) * limit) >> std::numeric_limits<uint32_t>::digits);
+}
+
+/**
  * Express a part of a whole as a ratio in basis points, e.g. the share of a company held by someone.
  * @param part The part.
  * @param whole The whole; must not be zero.

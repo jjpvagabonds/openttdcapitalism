@@ -55,7 +55,7 @@ TEST_CASE("Ledger categories - classification", "[corporate]")
 	CHECK(GetLedgerCategoryInfo(LedgerCategory::UnderwritingFees).flow_class == LedgerFlowClass::OperatingExpense);
 
 	/* Financing and distributions do not count as earnings. */
-	for (LedgerCategory category : {LedgerCategory::ShareIssue, LedgerCategory::ShareTrading, LedgerCategory::DividendsPaid, LedgerCategory::BondPrincipal}) {
+	for (LedgerCategory category : {LedgerCategory::ShareIssue, LedgerCategory::ShareTrading, LedgerCategory::DividendsPaid, LedgerCategory::BondPrincipal, LedgerCategory::Mergers}) {
 		CHECK_FALSE(IsOperatingLedgerCategory(category));
 	}
 	CHECK(IsOperatingLedgerCategory(LedgerCategory::DividendsReceived));

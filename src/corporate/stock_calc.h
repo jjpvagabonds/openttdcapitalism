@@ -1,0 +1,150 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file stock_calc.h Pure formulas of the stock exchange: valuation, price dynamics, trade execution, issue terms, dividends and stakes.
+ *
+ * Nothing here reads game state or draws random numbers. Rounding always favours the public, the
+ * other shareholders or the fee side over the acting company, so no sequence of actions gains
+ * from rounding.
+ */
+
+#ifndef STOCK_CALC_H
+#define STOCK_CALC_H
+
+#include "stock_balance.h"
+
+/* Conversions between money, shares and prices. */
+
+/**
+ * Value of a number of shares at a price.
+ * @param shares The shares.
+ * @param price The price per share.
+ * @param rounding How to round to whole money.
+ * @return shares * price, saturated.
+ */
+constexpr Money GetSharesValue(ShareCount shares, SharePrice price, Rounding rounding)
+{
+	return MulDivSaturating(shares.base(), price.base(), SHARE_PRICE_SCALE, rounding);
+}
+
+/**
+ * Amount of money per share.
+ * @param amount The amount.
+ * @param shares The number of shares; must be positive.
+ * @param rounding How to round to whole price units.
+ * @return amount / shares as a price, saturated.
+ */
+constexpr SharePrice GetPricePerShare(Money amount, ShareCount shares, Rounding rounding)
+{
+	return SharePrice{MulDivSaturating(static_cast<int64_t>(amount), SHARE_PRICE_SCALE, shares.base(), rounding)};
+}
+
+/**
+ * Apply a ratio to a price.
+ * @param price The price.
+ * @param ratio The ratio; may be negative or above 100 %.
+ * @param rounding How to round.
+ * @return price * ratio, saturated.
+ */
+constexpr SharePrice ScaleSharePrice(SharePrice price, BasisPoints ratio, Rounding rounding)
+{
+	return SharePrice{MulDivSaturating(price.base(), ratio.base(), BASIS_POINTS_PER_UNIT, rounding)};
+}
+
+/**
+ * Bring a price within the bounds of the exchange.
+ * @param price The price.
+ * @return \a price clamped to [#STOCK_MIN_PRICE, #STOCK_MAX_PRICE].
+ */
+constexpr SharePrice ClampSharePrice(SharePrice price)
+{
+	return std::clamp(price, STOCK_MIN_PRICE, STOCK_MAX_PRICE);
+}
+
+/* Valuation. */
+
+/** The earnings a valuation is based on. */
+struct ValuationEarnings {
+	Money annual = 0; ///< Profit of the trailing year, annualised when fewer than four quarters are known.
+	std::optional<Money> previous; ///< Profit of the year before, when two full years are known.
+};
+
+/**
+ * Everything the fair value of a company depends on. Credit rating and reputation come with
+ * later milestones; until then their adjustments stay at the neutral 0.
+ */
+struct ValuationInputs {
+	Money book_value = 0; ///< Vehicles at sale value + cash - loan + shareholdings at fair value.
+	ValuationEarnings earnings{}; ///< Trailing earnings, corrected as GetValuationEarnings() describes.
+	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market (economic climate).
+	DividendRecord dividend_record{}; ///< The company's dividend record.
+	BasisPoints credit_adjustment{0}; ///< Multiple adjustment for the credit rating (M2); 0 is neutral.
+	BasisPoints reputation_adjustment{0}; ///< Multiple adjustment for the reputation (M5); 0 is neutral.
+	ShareCount shares{0}; ///< Shares outstanding; must be positive.
+};
+
+ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
+BasisPoints GetProfitTrendAdjustment(const ValuationEarnings &earnings);
+BasisPoints GetDividendRecordAdjustment(const DividendRecord &record);
+BasisPoints GetEffectiveMultiple(const ValuationInputs &inputs);
+Valuation ValueCompany(const ValuationInputs &inputs);
+SharePrice GetBookValuePerShare(Money book_value, ShareCount shares);
+
+/* Price dynamics. */
+
+SharePrice GetMarketPrice(SharePrice base_price, SharePrice order_pressure);
+SharePrice ClampOrderPressure(SharePrice order_pressure, SharePrice base_price);
+SharePrice DecayOrderPressure(SharePrice order_pressure);
+BasisPoints GetDailyNoiseAmplitude(ClimatePhase phase);
+BasisPoints DrawDailyNoise(uint32_t random, BasisPoints amplitude);
+SharePrice StepBasePrice(SharePrice base_price, SharePrice fair_value, BasisPoints noise);
+SharePrice ReactToResults(SharePrice base_price, SharePrice fair_value);
+
+/* Trading. */
+
+/** Terms of a trade against the public float. */
+struct TradeExecution {
+	SharePrice before{0}; ///< Market price before the trade.
+	SharePrice after{0}; ///< Market price after the trade.
+	SharePrice order_pressure{0}; ///< Order pressure after the trade.
+	SharePrice average_price{0}; ///< Average price per share: the midpoint of the price before and after.
+	Money value = 0; ///< shares * average price.
+	Money fee = 0; ///< Broker fee on the value.
+};
+
+ShareCount GetDailyVolumeCap(ShareCount total_shares);
+TradeExecution ExecuteAgainstFloat(SharePrice base_price, SharePrice order_pressure, ShareCount shares, ShareCount public_float, StockTradeAction side);
+SharePrice GetBuybackPrice(const TradeExecution &execution, SharePrice fair_value);
+
+/* Issues. */
+
+/** Terms of an issue of new shares to the public. */
+struct IssueTerms {
+	SharePrice price{0}; ///< Offer price per share.
+	Money gross = 0; ///< What the public pays.
+	Money fee = 0; ///< Underwriting fee.
+};
+
+ShareCount GetMinIpoShares(ShareCount existing_shares);
+ShareCount GetMaxIpoShares(ShareCount existing_shares);
+BasisPoints GetIssueDiscount(ShareCount new_shares, ShareCount existing_shares);
+ShareCount GetIssueAllowance(ShareCount allowance_base, ShareCount issued_this_year);
+IssueTerms PriceIssue(SharePrice fair_value, BasisPoints discount, ShareCount new_shares);
+
+/* Dividends, stakes and the score. */
+
+Money GetDividendPayout(ShareCount shares, SharePrice dividend);
+DividendRecord UpdateDividendRecord(const DividendRecord &record, SharePrice dividend, bool paid, SharePrice price);
+StakeLevel GetStakeLevel(ShareCount held, ShareCount total_shares);
+bool HasMergerControl(ShareCount held, ShareCount total_shares);
+BasisPoints GetStakeThreshold(StakeLevel level);
+SharePrice GetMergerPrice(SharePrice market_price, SharePrice fair_value);
+Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice price);
+void AppendPriceSample(std::vector<SharePrice> &series, SharePrice sample, size_t capacity);
+
+#endif /* STOCK_CALC_H */

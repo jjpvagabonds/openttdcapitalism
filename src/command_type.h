@@ -375,6 +375,10 @@ enum Commands : uint8_t {
 	CMD_UPDATE_LEAGUE_TABLE_ELEMENT_SCORE, ///< update the score of a league table element
 	CMD_REMOVE_LEAGUE_TABLE_ELEMENT,       ///< remove a league table element
 
+	CMD_STOCK_CAPITAL,                ///< MAGNATE: capital action of a company on its own shares (corporate/stock_cmd.h)
+	CMD_STOCK_TRADE,                  ///< MAGNATE: trade in another company's shares (corporate/stock_cmd.h)
+	CMD_STOCK_CONTROL,                ///< MAGNATE: merger and other control actions (corporate/stock_cmd.h)
+
 	CMD_END,                          ///< Must ALWAYS be on the end of this list!! (period)
 };
 

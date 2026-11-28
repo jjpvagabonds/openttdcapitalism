@@ -14,6 +14,8 @@
 #include "corporate_save_version.h"
 #include "corporate_subsystem.h"
 #include "ledger_base.h"
+#include "stock_base.h"
+#include "stock_func.h"
 
 #include "../debug.h"
 #include "../settings_type.h"
@@ -30,6 +32,7 @@
 static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_ledger_subsystem,
 	&_climate_subsystem,
+	&_stock_subsystem,
 };
 
 /**
@@ -89,6 +92,21 @@ void CorporateOnAfterLoad()
 {
 	Debug(corporate, 1, "After load: corporate save version {} (this build writes {})", to_underlying(_corporate_sl_version), to_underlying(CSV_CURRENT));
 	DispatchToSubsystems(&CorporateSubsystem::after_load);
+}
+
+Money CorporateGetShareholdingsValue(CompanyID company)
+{
+	return GetStockHoldingsMarketValue(company);
+}
+
+bool CorporateBlocksHostileTakeover()
+{
+	return IsStockExchangeEnabled();
+}
+
+void CorporateRegisterConsoleCommands()
+{
+	RegisterStockConsoleCommands();
 }
 
 /**

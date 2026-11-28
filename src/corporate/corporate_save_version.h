@@ -21,6 +21,7 @@ enum CorporateSaveVersion : uint16_t {
 	CSV_NONE = 0, ///< No corporate data: a stock OpenTTD savegame, or the game was not loaded from a savegame.
 	CSV_FOUNDATION, ///< 1  M0: header and ledger chunks.
 	CSV_CLIMATE, ///< 2  M1: economic climate chunk (CPCL); older savegames derive the climate from upstream's recession state.
+	CSV_STOCK_EXCHANGE, ///< 3  M1: stock exchange chunks (CPSM, CPSF); in older savegames every company starts unlisted with founder shares only.
 
 	CSV_END, ///< Highest possible corporate save version + 1.
 	CSV_CURRENT = CSV_END - 1, ///< The version written by this build.

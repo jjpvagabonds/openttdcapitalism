@@ -5986,6 +5986,8 @@ STR_CORPORATE_CONFIG_SETTING_ENABLED                            :Corporate econo
 STR_CORPORATE_CONFIG_SETTING_ENABLED_HELPTEXT                   :Enable the corporate layer: stock exchange, banking, industry ownership and the systems built on them. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE                     :Business cycle: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy go through recovery, expansion, boom, recession and depression, which move interest rates, share prices and demand. While it is on, the cycle decides when recessions happen; the "Recessions" setting still decides whether production drops during a depression. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, a founder's net worth is the company's book value. Can only be changed before a game is started
 
 # Economic climate news
 STR_CLIMATE_NEWS_RECOVERY                                       :{BIG_FONT}{BLACK}Economy on the Mend!{}{}Interest rates are low and share prices are cheap: a good time to borrow and invest
@@ -5994,4 +5996,36 @@ STR_CLIMATE_NEWS_BOOM                                           :{BIG_FONT}{BLAC
 STR_CLIMATE_NEWS_RECESSION                                      :{BIG_FONT}{BLACK}Economy in Recession!{}{}Demand is falling and share prices are slipping. Interest rates will come down, but keep cash at hand
 STR_CLIMATE_NEWS_DEPRESSION                                     :{BIG_FONT}{BLACK}World Depression!{}{}Share prices are depressed and borrowing is getting cheaper: bargains for those with cash to spend
 STR_CLIMATE_NEWS_DEPRESSION_SLUMP                               :{BIG_FONT}{BLACK}World Depression!{}{}Industries and towns produce half as much until it ends. Share prices are depressed: bargains for those with cash
+
+# Stock exchange news
+STR_STOCK_NEWS_IPO                                              :{BIG_FONT}{BLACK}{RAW_STRING} Goes Public!{}{}{COMMA} new shares sold to the public raise {CURRENCY_LONG}
+STR_STOCK_NEWS_STAKE_RAISED                                     :{BIG_FONT}{BLACK}Stake Disclosed!{}{}{RAW_STRING} now holds at least {NUM}% of {RAW_STRING}
+STR_STOCK_NEWS_STAKE_REDUCED                                    :{BIG_FONT}{BLACK}Stake Reduced!{}{}{RAW_STRING} now holds less than {NUM}% of {RAW_STRING}
+STR_STOCK_NEWS_CONTROL_GAINED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Takes Control of {RAW_STRING}!{}{}With more than half of the shares it may now merge the two companies
+STR_STOCK_NEWS_CONTROL_LOST                                     :{BIG_FONT}{BLACK}Control Lost!{}{}{RAW_STRING} no longer holds more than half of {RAW_STRING}
+
+# Stock exchange errors
+STR_ERROR_STOCK_ACTION_FAILED                                   :{WHITE}Stock exchange order failed...
+STR_ERROR_STOCK_TAKEOVER_THROUGH_SHARES                         :{WHITE}... companies are taken over through the stock exchange
+STR_ERROR_STOCK_EXCHANGE_DISABLED                               :{WHITE}... the stock exchange is closed in this game
+STR_ERROR_STOCK_INVALID_COMPANY                                 :{WHITE}... no such company
+STR_ERROR_STOCK_INVALID_ACTION                                  :{WHITE}... unknown stock exchange order
+STR_ERROR_STOCK_INVALID_AMOUNT                                  :{WHITE}... invalid amount
+STR_ERROR_STOCK_ALREADY_LISTED                                  :{WHITE}... the company is already listed
+STR_ERROR_STOCK_NOT_LISTED                                      :{WHITE}... the company is not listed on the stock exchange
+STR_ERROR_STOCK_ACCOUNTS_TOO_SHORT                              :{WHITE}... a listing needs two full years of accounts
+STR_ERROR_STOCK_BOOK_VALUE_NOT_POSITIVE                         :{WHITE}... a listing needs a positive book value
+STR_ERROR_STOCK_IPO_SIZE                                        :{WHITE}... too few or too many new shares for a listing
+STR_ERROR_STOCK_ISSUE_ALLOWANCE                                 :{WHITE}... the company may not issue that many new shares this year
+STR_ERROR_STOCK_COOLING_OFF                                     :{WHITE}... too soon after the last share issue or buyback
+STR_ERROR_STOCK_TOO_MANY_SHARES                                 :{WHITE}... the company would have too many shares
+STR_ERROR_STOCK_NOT_ENOUGH_FLOAT                                :{WHITE}... the public does not hold that many shares
+STR_ERROR_STOCK_DAILY_VOLUME                                    :{WHITE}... today's trading limit in these shares is reached
+STR_ERROR_STOCK_NOT_ENOUGH_SHARES                               :{WHITE}... the company does not hold that many shares
+STR_ERROR_STOCK_NOT_ENOUGH_CASH                                 :{WHITE}... not enough cash
+STR_ERROR_STOCK_NOT_ENOUGH_FORTUNE                              :{WHITE}... the founder's fortune is too small
+STR_ERROR_STOCK_AMOUNT_TOO_SMALL                                :{WHITE}... the amount does not buy a single share
+STR_ERROR_STOCK_OWN_SHARES                                      :{WHITE}... a company cannot trade in or take over itself
+STR_ERROR_STOCK_NO_CONTROL                                      :{WHITE}... a merger needs more than half of the shares
+STR_ERROR_STOCK_DIVIDEND_TOO_HIGH                               :{WHITE}... dividend too high
 ##### MAGNATE END

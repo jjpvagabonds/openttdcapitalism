@@ -151,6 +151,7 @@ static Money CalculateCompanyAssetValue(const Company *c)
 Money CalculateCompanyValue(const Company *c, bool including_loan)
 {
 	Money value = CalculateCompanyAssetValue(c);
+	value += CorporateGetShareholdingsValue(c->index); // MAGNATE: shares held in other companies are assets, at market value
 
 	/* Add real money value */
 	if (including_loan) value -= c->current_loan;
@@ -1985,7 +1986,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_companies_monthly({ TimerG
 	HandleEconomyFluctuations();
 });
 
-static void DoAcquireCompany(Company *c, bool hostile_takeover)
+void DoAcquireCompany(Company *c, bool hostile_takeover) // MAGNATE: not static, so the stock exchange's merger reuses upstream's acquisition (corporate/stock.cpp)
 {
 	CompanyID ci = c->index;
 
@@ -2032,6 +2033,7 @@ CommandCost CmdBuyCompany(DoCommandFlags flags, CompanyID target_company, bool h
 
 	/* Disable takeovers when not asked */
 	if (!hostile_takeover && !c->bankrupt_asked.Test(_current_company)) return CMD_ERROR;
+	if (hostile_takeover && CorporateBlocksHostileTakeover()) return CommandCost(STR_ERROR_STOCK_TAKEOVER_THROUGH_SHARES); // MAGNATE: with the stock exchange open, control is bought through shares (CMD_STOCK_CONTROL)
 
 	/* Only allow hostile takeover of AI companies and when in single player */
 	if (hostile_takeover && !c->is_ai) return CMD_ERROR;

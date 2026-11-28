@@ -16,7 +16,8 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/corporate_settings_gui.cpp` | "Corporate economy" settings page |
 | `src/corporate/ledger_*.h`, `ledger.cpp`, `ledger_calc.cpp` | Corporate ledger and the money gateway |
 | `src/corporate/climate_*.h`, `climate.cpp`, `climate_calc.cpp` | Economic climate: business cycle, base rate, sentiment, demand (see "Climate") |
-| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate) |
+| `src/corporate/stock_*.h`, `stock*.cpp` | Stock exchange (see "Stock exchange") |
+| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
 ## Upstream touchpoints (`git grep -n "MAGNATE:"`)
@@ -30,6 +31,12 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `saveload/afterload.cpp` `AfterLoadGame()` after `AfterLoadStoryBook()` | `CorporateOnAfterLoad()` | All chunks loaded and upstream fix-ups done; before scripts start and before the "create a first company" fallback (which fires the created hook). |
 | `genworld.cpp` `_GenerateWorld()` after `StartupDisasters()` | `CorporateOnNewGame()` (+ include) | Every generated world (new game, scenario editor, title screen); never for savegames. The RNG was seeded from the generation seed at the start of `_GenerateWorld()`, so draws are reproducible; being after the map, they do not change the world a seed gives. `StartupEconomy()` would be too early (before the map). |
 | `economy.cpp` `HandleEconomyFluctuations()` first line | `if (CorporateOwnsEconomyFluctuations()) return;` | While the business cycle runs, upstream neither starts nor ends recessions nor posts its recession news; the climate sets `_economy.fluct` instead. |
+| `economy.cpp` `CalculateCompanyValue()` | `value += CorporateGetShareholdingsValue(c->index);` | Shares a company holds count at market value in upstream's company value, hence in the bankruptcy sale price and the value history. Stored prices: no recursion through cross-holdings. |
+| `economy.cpp` `DoAcquireCompany()` | `static` removed | The stock exchange's merger reuses upstream's acquisition (news, script events, transfer of vehicles, stations, tiles, town ratings, `delete c`). Declared in `stock.cpp`. |
+| `economy.cpp` `CmdBuyCompany()` | `if (hostile_takeover && CorporateBlocksHostileTakeover()) return …;` | With the exchange open, upstream's hostile takeover (buy an AI outright) is refused: control is bought through shares. Bankruptcy sales still work. |
+| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` | The three commands of the exchange. |
+| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
+| `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console command `stock`. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
 | `timer/timer_game_common.h` | `Priority::CORPORATE` | Last priority, see "Timing" below. |
 | `saveload/saveload.cpp` | `_corporate_chunk_handlers` (extern + last table entry) | Last, so `PLYR` (companies) is loaded before fork chunks. |
@@ -72,9 +79,13 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    Designated initialisers must follow member order; unused callbacks stay nullptr.
 3. Declare it in `<sys>_base.h`; add `&_foo_subsystem,` to `_corporate_subsystems[]` in
    `corporate_hooks.cpp` after every subsystem it depends on. Removal runs in reverse order.
-   Table today: ledger, climate.
+   Table today: ledger, climate, stock.
 4. `after_load` must cope with its chunk being absent (stock or older fork save): call
    `table.Reconcile([](CompanyID c) { return Company::IsValidID(c); })` and fill globals with defaults.
+   It must change nothing for a complete savegame of the current version: a client joining a
+   network game loads the server's save, and any recomputation there (e.g. valuations from the
+   current game state) would leave it with other values than the server has in memory, a desync.
+   Initialise only what the savegame lacked (the stock exchange values only the companies it creates).
    A global (not per-company) state cannot tell "absent" from "default": bump the corporate save
    version with the chunk and test `IsCorporateSaveVersionBefore(CSV_X)` (the climate does this).
    Derive defaults deterministically; do not call `Random()` in `after_load`.
@@ -149,19 +160,32 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 5. Never edit upstream `SaveLoad` descriptors or `SaveLoadVersion`. Stock OpenTTD refuses fork saves
    ("Unknown chunk type"), which is intended.
 
-## Recipe: add a command (from reading the code; not yet exercised in the fork)
+## Recipe: add a command (exercised by the stock exchange, `corporate/stock_cmd.*`)
 
 1. `src/corporate/<sys>_cmd.h`: `CommandCost CmdFoo(DoCommandFlags flags, FooAction action, …);` and
    `DEF_CMD_TRAIT(CMD_FOO, CmdFoo, CommandFlags{}, CommandType::MoneyManagement)` (see `misc_cmd.h`).
-   Multiplex actions with an `enum class` parameter — `Commands` is a `uint8_t`.
+   Multiplex actions with an `enum class` parameter — `Commands` is a `uint8_t`. Parameters may be
+   enums, integers, `Money`, `CompanyID` and strong types such as `ShareCount` (anything with
+   `.base()` is serialised). Validate enum values: a client can send any number.
 2. `src/command_type.h`: `CMD_FOO, ///< MAGNATE: …` directly before `CMD_END` (full rebuild).
 3. Include `corporate/<sys>_cmd.h` (tagged) in **both** `src/command.cpp` and
    `src/network/network_command.cpp`: both build tables over every `Commands` value from
-   `CommandTraits`, so a missing include is a compile error about an incomplete `CommandTraits`.
+   `CommandTraits`. Nothing else enumerates commands (the admin port reads names from the table).
 4. A GUI callback (`CcFoo`) must be appended at the end of `_callback_tuple` in `network_command.cpp`.
 5. Body: validate everything (`_settings_game.corporate.enabled`, `Company::IsValidID(_current_company)`,
    ranges, ownership) and return `CommandCost(STR_ERROR_…)`; change state only under
    `if (flags.Test(DoCommandFlag::Execute))`. Money: see "move money". GUI: `Command<CMD_FOO>::Post(STR_ERROR_…, args…)`.
+6. Test run and execution must return **the same** `CommandCost` (cost and failure):
+   `InternalExecuteProcessResult` asserts it (compiled out in the dev build, so nothing tells you).
+   The pattern that guarantees it: one query function computes the quote (validation and terms)
+   from game state; the command calls it in both runs and executes the same request under
+   `Execute`; the GUI calls the same query. Money moved through the ledger means returning
+   `CommandCost(EXPENSES_OTHER)` (zero) from both runs.
+7. Unit-test a command by calling `CmdFoo(DoCommandFlags{}, …)` and then
+   `CmdFoo(DoCommandFlags{DoCommandFlag::Execute}, …)` under an `AutoRestoreBackup` of
+   `_current_company` (see `src/tests/corporate_stock_shell.cpp`).
+8. Game-loop code (the finance director) runs a command with `Command<CMD_FOO>::Do(DoCommandFlag::Execute, …)`
+   under a backup of `_current_company`; players' actions are `Post`ed.
 
 ## Recipe: add a string
 
@@ -224,6 +248,112 @@ nothing jumps at a phase boundary.
 * M4 (leading indicators, crises) can hook into `AdvanceClimate()` in `climate.cpp`; the pure step is
   `AdvanceClimateMonth()` in `climate_calc.cpp`.
 
+## Stock exchange (`stock_func.h`, `stock_cmd.h`)
+
+| File | Role |
+|------|------|
+| `stock_type.h` | `SharePrice` (millionths of a pound), action enums, `StockRefusal`, `StockQuote`, `StockRange`, `StockSettlement`, `CompanyFundamentals`, `Valuation`, `RetiredFounder` |
+| `stock_balance.h` | Every tunable, checked at compile time |
+| `stock_calc.h/.cpp` | Pure formulas: valuation, price step, trade execution, issue terms, dividend record, stakes |
+| `stock_market.h/.cpp` | **The model**: `StockMarket` with the share registry, prices, fortunes, retired founders; Quote/Execute of every action; periodic steps; removal of companies. No game access |
+| `stock.cpp` + `stock_base.h` | **The shell**: gathers inputs, applies settlements through the ledger, lifecycle and timers, news, debug output |
+| `stock_cmd.h/.cpp` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` |
+| `stock_func.h` + `stock_query.cpp` | Queries for the GUI, the finance director and other systems |
+| `stock_console.cpp` | Developer console command `stock` (single player) |
+
+**Model.** Every company is a `StockIssuer`: founded unlisted with 10,000 founder shares; after an
+IPO the public float and other companies hold shares too. Invariant (checked by
+`FindInconsistency()` after every action, at debug level 0 when broken): founder + public + all
+holdings = total, nothing negative, no company holds itself, unlisted ⇒ founder only. Each action is
+a pair: `Quote…(request) const` validates and prices it, `Execute…(request)` applies exactly that
+quote and returns a `StockSettlement`: every cash flow (company, founder, public, fees; they sum to
+zero) and every threshold crossing. The model applies its own part (shares, prices, fortunes); the
+shell books the company flows through the ledger, values the companies involved again and posts the
+news. A request (`StockCapitalRequest`, `StockTradeRequest`, `StockMergerRequest`) carries all game
+inputs: the company's `CompanyFundamentals` (vehicle sale value, cash, loan, eight quarters of
+profit), the cash it may spend (`GetAvailableMoney`: infinite money counts) and the climate's
+multiple. `src/tests/corporate_stock_market.cpp` drives the model with a small test economy.
+
+**Valuation** (`ValueCompany`): book value = vehicles at sale value (not upstream's 1.5×) + cash −
+loan + shareholdings at the issuers' stored *fair values*; fair equity = book value + 60 % ×
+max(trailing earnings, 0) × multiple; per share at least one penny. The multiple is the climate's
+P/E adjusted by the profit trend (±20 %), the dividend record (+1 % per streak quarter up to +8 %,
+−15 % for two quarters after a cut, four after a miss), and `ValuationInputs::credit_adjustment` /
+`reputation_adjustment` (0 until M2/M5). Earnings are upstream's quarterly profit corrected by
+`StockIssuer::profit_adjustments`: minus the exchange's own operating flows (dividends received,
+fees), plus the profits of companies absorbed in a merger. Valuations run monthly (one vehicle walk
+for all companies), quarterly after the dividends, and for every company an action touched; capital
+actions and mergers price off a valuation computed from the game state at that moment.
+
+**Prices.** Market price = base price + order pressure. Daily (O(companies)): the base closes 5 % of
+the gap to fair value plus noise (±0.5 % in an expansion … ±2 % in a depression; one `Random()` per
+listed company); pressure fades by 20 %. A trade moves the price by 50 % × shares / (float incl. the
+trade) and executes at the midpoint; pressure stays within −50 %/+100 % of the base. Quarterly
+results close 25 % of the gap at once. History: daily closes of 60 days and monthly closes of 240
+months (`GetStockPriceHistory`).
+
+**Rules and why they deviate from the plan.**
+* IPO: 8 complete quarters of accounts, positive book value, 5–40 % of the post-issue total, fair
+  value −10 %, 3 % fee; the IPO uses up the year's issue allowance. Follow-on: up to 20 % of the
+  shares at the start of the economy year (IPO included), discount 5 % + 25 % × size, 3 % fee.
+* Buyback at the market with impact but **never below fair value**; issues and buybacks must be
+  **12 months apart** (plan: no such rule) — otherwise issue-then-buyback after a dip is a pump.
+* Founder injection: listed → new founder shares at **max(market, fair value)** (plan: market) so
+  dumping the price first gains nothing; unlisted → cash only (the founder owns it all already).
+* Trades: 1 % broker fee, 5 % of total shares per trader per issuer per day (buys and sells count).
+* Dividends: paid at the quarter in company order; founder → fortune, public → out, companies →
+  `DividendsReceived`; unaffordable → missed (record penalty). A token dividend (< 1 % yield)
+  builds no streak.
+* Merger: holder of > 50 % pays every other share at **max(market, fair value) + 15 %** (plan:
+  market + 15 %); the founder's payout goes into the fortune. The target's holdings pass to the
+  acquirer (shares of the acquirer itself are cancelled), its cash (even negative) and its loan
+  move to the acquirer, then upstream's `DoAcquireCompany()` absorbs it. Upstream's hostile
+  takeover is blocked while the exchange is open; a bankruptcy sale writes the shares off and gives
+  the target's holdings to the buyer. A deleted company's holdings return to the public float.
+* Fair value = book + 60 % × earnings value (plan: 40 % book + 60 % earnings value): with only 40 %
+  of book value, cash counts 40 pence in the pound, so paying a dividend *raised* the founder's net
+  worth and an issue followed by a buyback made money from the public.
+* Score: `GetFounderNetWorth` = fortune + founder shares × market price (book value per share while
+  unlisted, floored at zero). A company that ends leaves a `RetiredFounder` (names, colour, net
+  worth = fortune incl. any payout, calendar year, `FounderExit`); 64 are kept, the poorest drops.
+
+**Commands** (validated by the same quote the queries return; test run = execution):
+
+| Command | Parameters | Actions |
+|---------|------------|---------|
+| `CMD_STOCK_CAPITAL` | `StockCapitalAction action, int64_t amount` | `Ipo`, `Issue`, `Buyback` (amount = shares), `InjectFortune` (money), `SetDividend` (`SharePrice` units per share) |
+| `CMD_STOCK_TRADE` | `StockTradeAction action, CompanyID issuer, ShareCount shares` | `Buy`, `Sell` against the public float |
+| `CMD_STOCK_CONTROL` | `StockControlAction action, CompanyID target` | `Merge`; tender offers belong here (a new action, plus parameters) |
+
+Errors: `GetStockRefusalMessage(refusal)`; short cash gives upstream's "not enough cash, requires …".
+
+**Queries** (`stock_func.h`): `IsStockExchangeEnabled()`, `GetStockQuote()` (price, previous close,
+day change, fair value, book value per share, market cap, P/E, dividend and yield, record),
+`GetStockShareholders()`, `GetStockPortfolio()`, `GetStockStakeLevel()`, `GetStockPriceHistory()`,
+`QuoteStockCapitalAction()` / `QuoteStockTrade()` / `QuoteStockMerger()` (refusal reason or exact
+terms), `GetStockCapitalActionRange()` / `GetStockTradeRange()` (the amounts accepted now, including
+what the cash pays for), `GetFounderFortune()`, `GetFounderNetWorth()`, `GetStockHoldingsMarketValue()`,
+`GetRetiredFounders()`, `GetRetiredFounderName()`, `GetRetiredCompanyName()`. Capital and merger
+quotes walk the vehicles: call them on demand, not every frame.
+
+**Off** (`corporate.stock_exchange`, new-game only, default on): every action is refused with
+`ExchangeDisabled`, prices stand still, valuations still run monthly so the net worth is the book
+value. **Saves**: `CPSM` (one entry per company: registry, prices, valuation, dividend record,
+allowances, daily volumes, profit adjustments, fortune, histories), `CPSF` (retired founders);
+`CSV_STOCK_EXCHANGE`. Savegames without them (stock, M0, M1-A) start every company unlisted with
+founder shares only, valued from the game state; a complete save loads unchanged.
+
+**How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_stock_calc.cpp` (formulas),
+`corporate_stock_market.cpp` (scenarios on the model, with exact conservation of money and the
+round-trip and manipulation tests), `corporate_stock_shell.cpp` (commands with real companies, the
+ledger, upstream's company value). In a real game: fetch WrightAI (see Traps) into
+`build/stock_scenario/ai`, then `sh dev/stock_scenario.sh` (prints `STOCK SCENARIO OK`; ~10 s): eight
+headless years with IPOs, monthly stake building, issues, an injection, dividends and a merger through
+`DoAcquireCompany()`, then save → load → save must give an identical level-2 dump. Logs and saves
+are in `build/stock_scenario/runs/`. By hand: `stock` in the console (`stock` alone prints the usage;
+company ids as in the company list; `max` takes the largest amount allowed now). An M1-A save prints
+`Stock: N companies without stock data start unlisted` at debug level 1.
+
 ## Traps
 
 * **Asserts are compiled out** in the dev build (configure prints `Option Use assert - OFF`). Never rely
@@ -244,13 +374,33 @@ nothing jumps at a phase boundary.
   console window and rebinds stderr to it (so `SMOKE_ARGS=-d…` output is lost too). To capture debug
   output, put `debug_level corporate=N` in `scripts/autoexec.scr` under the *working directory*, run
   from there without `-d`, and redirect stderr (see "Verification").
-* Debug levels used: 0 = data damage, 1 = lifecycle (company founded/removed/merged, after load) and
-  the climate (phase changes, one line per year), 2 = loaded ledger summary per company, 4 = every
+* Debug levels used: 0 = data damage (also a broken invariant of the stock market), 1 = lifecycle
+  (company founded/removed/merged, after load), the climate (phase changes, one line per year) and
+  the stock exchange (every action, threshold crossing, missed dividend, one line per company per
+  year), 2 = loaded ledger summary and full stock dump per company, paid dividends, 4 = every
   ledger flow, 5 = periodic dispatch, 6 = per subsystem.
 * With `-c <cfg>` the personal directory is the config file's directory (the smoke run relies on it).
 * Rebuild triggers (full or near-full): `english.txt`, `settings_type.h` and anything it includes
   (`corporate_settings_type.h`), `command_type.h`, `timer_game_common.h`, `debug.h`, `company_type.h`,
   any CMake compile definition (e.g. `PERSONAL_DIR`).
+* Strong types (`ShareCount`, `SharePrice`, `BasisPoints`) delete unary minus and `*`, `/` with their
+  base type: write `BasisPoints{-x.base()}`, `shares.base() * 2`.
+* `printf`/`fprintf` are banned by `safeguards.h`; use `Debug(corporate, 0, …)` for temporary prints.
+* **Unit tests cannot run code that formats company names** (`GetString(STR_COMPANY_NAME, …)`):
+  without a language pack it does not return. Upstream's `DoAcquireCompany()` (its
+  `CompanyNewsInformation`) does that, so a merger is verified headless, not in `openttd_test`. Fork
+  code that formats names for news checks `_game_mode == GM_MENU` first (the test binary runs as the
+  title screen).
+* Headless console scripts: `scripts/game_start.scr` runs while a loaded game is still paused
+  (`PauseMode::SaveLoad`), so MoneyManagement commands posted from it fail; `schedule
+  on-next-calendar-month <file>` runs a script at the next month (one scheduled script at a time; a
+  script may schedule itself). Console output (`IConsolePrint`) is invisible with `-vnull`; the
+  console command `script <file>` logs it to a file.
+* AIs for headless games: the default names of `dev/fetch_ais.py` (SimpleAI, AdmiralAI) import
+  library versions the content service no longer offers and die at once. WrightAI has no
+  dependencies and earns money (`python dev/fetch_ais.py --dest <dir>/ai WrightAI`; with `-c
+  <dir>/openttd.cfg` the game finds `<dir>/ai`). It cannot continue after a savegame load (its own
+  bug, "the index doesn't exist"), but its vehicles keep earning.
 
 ## Verification commands
 

@@ -17,6 +17,7 @@
 #define CORPORATE_HOOKS_H
 
 #include "../company_type.h"
+#include "../economy_type.h"
 
 struct SettingsContainer;
 
@@ -60,6 +61,25 @@ void CorporateOnCompanyRemoved(CompanyID company);
 
 /** All chunks of a savegame have been loaded. Called from AfterLoadGame() before scripts start and before a first company may be created. */
 void CorporateOnAfterLoad();
+
+/**
+ * Get the value of the shares a company holds in other companies, at market prices. Called from
+ * CalculateCompanyValue(), so upstream's company value (and with it the bankruptcy sale price)
+ * counts them as assets. Market prices are stored state, so cross-holdings do not recurse.
+ * @param company The company.
+ * @return The value; zero when the company holds no shares.
+ */
+Money CorporateGetShareholdingsValue(CompanyID company);
+
+/**
+ * Check whether upstream's hostile takeover (buying an AI company outright) is blocked. Called from
+ * CmdBuyCompany(); bankruptcy sales stay possible.
+ * @return True while the stock exchange is open: control is then bought through shares.
+ */
+bool CorporateBlocksHostileTakeover();
+
+/** Register the developer console commands of the corporate layer. Called from IConsoleStdLibRegister(). */
+void CorporateRegisterConsoleCommands();
 
 /**
  * Add the "Corporate economy" page to the settings tree. Called from GetSettingsTree().
