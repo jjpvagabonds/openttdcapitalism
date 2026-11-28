@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "$comment": "Developer manifest used by dev/build.cmd. Identical to the root vcpkg.json for Windows, minus breakpad (crash reporting), which needs the Visual Studio ATL component. Keep the baseline in sync with the root manifest.",
+  "dependencies": [
+    {
+      "name": "liblzma"
+    },
+    {
+      "name": "libpng"
+    },
+    {
+      "name": "lzo"
+    },
+    {
+      "name": "opusfile"
+    },
+    {
+      "name": "zlib"
+    }
+  ],
+  "builtin-baseline": "b2cb0da531c2f1f740045bfe7c4dac59f0b2b69c"
+}
