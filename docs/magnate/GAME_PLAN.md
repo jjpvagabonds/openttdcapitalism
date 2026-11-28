@@ -29,7 +29,9 @@ industry ownership, the state, crime and corporate conflict.
 ### Non-goals
 
 * Replacing or rebalancing OpenTTD's construction, vehicle and pathfinding gameplay.
-* A tactical combat game. "Private armies" are an abstract corporate instrument, not units on the map.
+* A real-time-strategy game. Private armies are **real units on the map** (§5.7), but they are
+  vehicles in the OpenTTD sense — bought, given orders and paid for like any other — and combat
+  resolves automatically. There is no unit micro-management and no base building.
 * Realistic simulation for its own sake. Whenever realism and a clear decision conflict, the clear decision wins.
 
 ---
@@ -41,7 +43,7 @@ industry ownership, the state, crime and corporate conflict.
 | I | **Hauler** | 0 – 3 | building first profitable routes on bank credit | Banks, credit rating, security basics, insurance |
 | II | **Public company** | 3 – 10 | listing on the exchange, raising capital, paying dividends | Stock exchange, bonds, tenders |
 | III | **Industrialist** | 8 – 25 | buying the industries they serve, integrating supply chains, riding the business cycle | Industry ownership, commodity prices, liens, lobbying |
-| IV | **Magnate** | 20+ | fighting for control: takeovers, cartels, courts, covert operations, international trade | Takeovers, antitrust, lawsuits, diplomacy, corporate wars |
+| IV | **Magnate** | 20+ | fighting for control: takeovers, cartels, courts, covert operations, private armies in the field, international trade | Takeovers, antitrust, lawsuits, diplomacy, corporate wars and offensive units |
 
 Unlocks are **prerequisites that make sense in the fiction** (e.g. "two audited financial years
 before a listing", "credit rating BB or better to issue bonds"), never arbitrary level gates. Each
@@ -340,10 +342,13 @@ ways to hurt each other — with consequences.
 * **Background crime.** Each station and industry inherits a local crime level from its town and
   the climate (crime rises in a depression). A monthly roll may cause **cargo theft** (a few
   percent of that station's income) or petty vandalism.
-* **Security.** A company-wide security tier (None / Basic / Professional / Elite), with cost
-  scaling with the asset count, plus a limited number of **protected sites** (guard posts) for
-  strategic stations, depots and industries. Security lowers incident chance *and* raises the
-  chance of catching perpetrators, which produces evidence for court.
+* **Security is physical** (units: §5.7). Protection is a matter of *coverage on the map*:
+  a **guard post** protects the station, depot or industry it is built at; a **patrol unit**
+  protects every site and vehicle within its radius as it drives its route. A company-wide
+  **security doctrine** (Basic / Professional / Elite) sets the quality of all its units, at a
+  cost per unit. Coverage lowers incident chance *and* raises the chance of catching
+  perpetrators, which produces evidence for court. An overlay shows covered and exposed assets —
+  yours, and your rivals'.
 * **Insurance.** Policies for cargo (theft), property (sabotage, disasters), fleet (crashes) and
   liability (damages). Premium = rate × insured value × risk modifiers (security tier, claims
   history). Deductibles; no-claims bonus; an insurer may cancel after excessive claims.
@@ -375,11 +380,57 @@ griefed.
 * **Corporate war**: a declared state of hostility. Covert operations against the enemy become
   cheaper and carry no public reputation penalty; both sides suffer a share-sentiment discount
   while it lasts. Ends with a negotiated peace (reparations, asset transfer, standstill).
-* **Private security forces**: security tier plus hired contractors give a company a *force
-  strength*. In a corporate war a company may mount a **raid** — a timed operation to blockade a
-  rival's station or industry for some months. Resolved by force strength, guard posts and luck;
-  the state fines open violence unless influence is high. Abstract: shown as status markers and
-  newspaper reports, not as units.
+  War is also what unlocks the offensive use of private armies (below).
+
+#### Private armies: units on the map
+
+Private armies are **actual units that exist, move and fight on the game map.** They are built on
+OpenTTD's vehicle machinery, so they are bought in depots, follow orders, use the road network (or
+fly), cost upkeep, show up in vehicle lists and are visible to every player. A raid is something
+you can *watch approaching* — and intercept.
+
+**Unit types**
+
+| Unit | Moves | Role |
+|------|-------|------|
+| **Guard post** | static (built at a site) | Garrison of one station, depot or industry. Cheap, strong on defence, cannot move. |
+| **Patrol** | road | Armoured vehicle on a patrol route. Protects sites and vehicles within its radius; first responder to a raid nearby. |
+| **Strike team** | road | Offensive ground unit: raids, blockades, roadblocks. Cheap and strong, but needs a road to the target. |
+| **Helicopter** | air | Fast, expensive, goes anywhere: reinforces a site under attack, or raids sites no road reaches. |
+
+Armoured trains and patrol boats (rail and sea interdiction) are possible later additions on the
+same framework.
+
+**Orders.** The ordinary order list, plus: *guard* (stay and garrison), *patrol* (cycle a route),
+*raid* a site, *blockade* a site, set a *roadblock* on a tile, *return to base*. That is the whole
+control surface — the player decides where forces go, not how they fight.
+
+**Combat.** Automatic and deterministic. Each unit has strength, armour (hit points), speed and
+coverage radius, scaled by the company's security doctrine and the unit's veterancy. When hostile
+units meet, or a raid reaches a garrisoned site, the engagement resolves in daily rounds
+(formula + game RNG), with smoke, explosions and a newspaper report. A beaten unit is disabled and
+must be recovered to a depot for costly repair; at zero armour it is lost.
+
+**What force can achieve** — always temporary, never destruction of track, stations or civilian
+vehicles:
+
+* **Blockade**: an occupied station or industry handles no cargo for its owner.
+* **Seizure**: cargo waiting at an occupied site is looted and sold.
+* **Roadblock**: enemy vehicles are held at a tile until the block is cleared.
+* **Occupation as leverage**: a site held when peace is negotiated is a bargaining chip
+  (reparations or transfer of the asset in the treaty).
+
+**Rules of engagement.** In peacetime units are defensive: they guard, patrol and detain thieves
+and saboteurs. Offensive orders are only available against a company you are at **corporate war**
+with. Fighting inside a town's zone draws the **state police** (NPC units) and fines for the
+aggressor, softened by influence; out in the countryside nobody intervenes — geography matters.
+
+**Limits and cost.** Force size is capped by company size and headquarters level. Every unit has a
+purchase price and monthly upkeep, so a standing army is a permanent drain that must be justified
+by what it protects or wins. War also depresses both sides' share prices (above).
+
+**Fairness.** A setting disables offensive units ("peaceful competition") for servers that want
+the economy without the fighting. AI companies run their forces through the same orders.
 
 ### 5.8 International trade
 
@@ -435,6 +486,7 @@ API is extended later so script AIs can take these decisions themselves.
 | Size → attack surface → security and legal cost | balancing | — | This is the intended late-game drag |
 | Slump → cheap assets → buyers with cash recover first | balancing | — | Rewards prudence; creates comeback moments |
 | Covert ops → retaliation → corporate war | escalating | griefing | Effects are temporary; exposure has heavy cost; war depresses both share prices |
+| Army → blockades → rival's income falls → bigger army | reinforcing | military snowball | Upkeep per unit; force cap; police in towns; units are visible, so defence can be positioned; nothing is destroyed permanently |
 
 ---
 
@@ -456,7 +508,7 @@ API is extended later so script AIs can take these decisions themselves.
 | Credit ratings | §5.3 | Transparent component breakdown |
 | Loans to other players; liens on assets | §5.3 | Collateral auctions make defaults a multiplayer event |
 | Insolvency and restructuring | §5.3 | Three-step ladder instead of silent bankruptcy |
-| Hiring private security; protecting strategic sites | §5.6 | Company tier + limited protected sites |
+| Hiring private security; protecting strategic sites | §5.6, §5.7 | Guard posts and patrol units give visible coverage on the map; doctrine sets their quality |
 | Theft of cargo; sabotage of infrastructure | §5.6 | Temporary, reported effects; never permanent track destruction |
 | Insurance against damage | §5.6 | Premiums respond to security and claims |
 | Taxes | §5.5 | Annual, bracketed, planned-for |
@@ -465,7 +517,7 @@ API is extended later so script AIs can take these decisions themselves.
 | Building permits | §5.5 | Only large projects, never routine building |
 | Antitrust authority | §5.5 | Announced thresholds, staged remedies |
 | Lawsuits between companies | §5.5 | Event-based grounds, settlements, injunctions |
-| Private armies; corporate wars | §5.7 | Abstract force strength, raids as timed blockades |
+| Private armies; corporate wars | §5.7 | Real units on the map (guard posts, patrols, strike teams, helicopters) with automatic combat; effects are temporary |
 | Diplomacy | §5.7 | Treaties incl. an unstable cartel pact |
 | State regulation | §5.5 | Antitrust, permits, tariffs |
 | Economic crises | §5.1 | Business cycle with leading indicators + named crises |
@@ -508,6 +560,7 @@ src/corporate/
   state_*, tender_*, court_*  §5.5
   security_*, insurance_*, covert_*  §5.6
   diplomacy_*              §5.7
+  forces_*                 §5.7 units: roles, orders, coverage, combat resolution
   trade_*                  §5.8
   finance_director_*       §5.10
 src/saveload/corporate_sl.cpp   fork-owned savegame chunks
@@ -533,6 +586,7 @@ File-suffix conventions follow upstream (`_type.h`, `_base.h`, `_func.h`, `_cmd.
 | **Settings** | `_settings_game.corporate.*`, with a master switch per system; exposed in a new "Corporate economy" settings page. |
 | **Timers** | `IntervalTimer<TimerGameEconomy>` with explicit priorities; daily work must be O(companies), never O(map). |
 | **Networking** | The fork reports its own revision string and uses its own personal directory, so it never mixes saves, configs or servers with stock OpenTTD. |
+| **Units** | Private-army units reuse upstream vehicle types (road vehicles, aircraft) with a fork-owned *role*, so pathfinding, orders, depots and vehicle lists come for free; guard posts are site-bound state. Combat is a pure, unit-tested resolution function. Unit graphics are the one exception to "no new assets": a bundled sprite set, starting from base-set sprites (armoured truck, helicopter). A technical spike at the start of M6 must prove the approach before the design depends on it. |
 
 ### 8.4 Verification
 
@@ -558,9 +612,10 @@ milestone is done when its acceptance criteria hold on a clean build.
 | **M3** | Industrialist | Industry ownership, valuation, purchase and sale; commodity prices; industry profit statements; capacity and modernisation investment; haulage terms; pricing power; liens on industries and collateral auctions | Owning a served chain is clearly more profitable than hauling alone, and clearly riskier in a slump |
 | **M4** | Boom and Bust | Full climate: leading indicators, named crises, newspaper coverage; climate effects wired into every earlier system | Three consecutive cycles in a soak test show plausible, readable swings and no system breaks |
 | **M5** | The State | Taxes; reputation; influence and lobbying; corruption and Heat; antitrust authority; tenders; permits; courts and injunctions | A dominant company is measurably slowed by the state; each remedy has a legal and an illegal answer |
-| **M6** | Shadow War | Background crime; security tiers and protected sites; insurance; covert operations; evidence → lawsuits | Attacks are profitable only against an unprepared target; no permanent map damage |
-| **M7** | Alliances and Wars | Relations, treaties, cartel pact with informer mechanic, corporate war, raids and force strength | AI rivals form and break pacts; a war has a visible start, cost and negotiated end |
-| **M8** | World Stage | Trade terminals, world prices, tariffs; scenario goals and end-of-game summary; script API for the corporate layer; onboarding tips; balance pass | A new player can learn the layer from the in-game tips alone |
+| **M6** | Shadow War | Unit framework spike; **defensive units on the map** (guard posts, patrols), coverage overlay, security doctrine; background crime; insurance; covert operations; evidence → lawsuits | Attacks are profitable only against an uncovered target; coverage gaps are visible on the map; no permanent map damage |
+| **M7** | Alliances and Wars | Relations, treaties, cartel pact with informer mechanic, corporate war state and peace negotiation | AI rivals form and break pacts; a war has a visible start, cost and negotiated end |
+| **M8** | Private Armies | **Offensive units** (strike teams, helicopters), raid / blockade / roadblock orders, automatic combat with veterancy, state police, occupation as treaty leverage, unit sprite set, AI force management | A raid can be watched crossing the map and stopped by well-placed defence; a war is winnable by force but never cheap |
+| **M9** | World Stage | Trade terminals, world prices, tariffs; scenario goals and end-of-game summary; script API for the corporate layer; onboarding tips; balance pass | A new player can learn the layer from the in-game tips alone |
 
 Order rationale: M1 gives the fastest complete loop (earnings → price → capital → growth) on top
 of data vanilla already tracks. M2 adds the risk side of capital. M3 gives capital something
@@ -629,9 +684,14 @@ Decisions taken by default (cheap to change now, expensive later — say so if y
 3. **The company is the only actor.** There is no separate tradeable personal portfolio; the
    founder's *fortune* is score that can only be reinvested into the founder's own company.
 4. **Being taken over eliminates the company** (as vanilla's buy-out does), with a payout to score.
-5. **Private armies are abstract** — no combat units on the map.
-6. **English only**; translations fall back to English strings.
+5. **English only**; translations fall back to English strings.
 
-Open questions for later milestones: fractional industry stakes; visible raid/security markers on
-the map; whether script AIs or the built-in director should have priority when both want to act;
-multiplayer etiquette settings (e.g. disabling covert operations on public servers).
+Decided by the project owner:
+
+* **Private armies are actual units on the game map**, not an abstraction (2026-11-28). See §5.7.
+
+Open questions for later milestones: fractional industry stakes; the source of the unit artwork
+(base-set sprites first; whether the sprite file of the earlier "Corporate Warfare" build may be
+reused); armoured trains and patrol boats; whether script AIs or the built-in director should have
+priority when both want to act; multiplayer etiquette settings (e.g. disabling covert operations
+or offensive units on public servers).

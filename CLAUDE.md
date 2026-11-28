@@ -76,7 +76,7 @@ ownership, the state, crime, diplomacy). Design and roadmap: `docs/magnate/GAME_
   per system. When a system is disabled its commands fail cleanly and its periodic work is skipped.
 * Windows follow upstream patterns (`NWidgetPart` tree, `WindowDesc`, `Window` subclass, widget
   enum in `src/widgets/`). Reuse existing widgets, sprites and the graph base classes; no new
-  graphics assets.
+  graphics assets (sole exception: the private-army unit sprite set, plan §5.7 and §8.3).
 
 ## Code style
 
