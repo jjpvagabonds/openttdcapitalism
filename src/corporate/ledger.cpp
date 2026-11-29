@@ -113,8 +113,28 @@ static void RemoveLedger(CompanyID company)
 }
 
 /**
+ * Describe every company's ledger, one line per company and year with every category, for the
+ * comparisons of the determinism and multiplayer checks.
+ * @param lines The lines to append to.
+ */
+static void DumpLedgers(std::vector<std::string> &lines)
+{
+	for (const Company *c : Company::Iterate()) {
+		if (!_corporate_ledgers.Has(c->index)) continue;
+		const LedgerBook &book = _corporate_ledgers.Get(c->index);
+		for (size_t year = 0; year < LEDGER_YEARS; year++) {
+			const LedgerYearSummary summary = SummariseLedgerYear(book.years[year]);
+			std::string amounts;
+			for (Money amount : book.years[year].amounts) amounts += fmt::format(" {}", amount);
+			lines.push_back(fmt::format("Ledger: company {} year -{}: operating income {}, operating expenses {}, capital {}; by category{}", c->index, year,
+					summary.operating_income, summary.operating_expenses, summary.capital, amounts));
+		}
+	}
+}
+
+/**
  * Give every company an (empty) ledger that the savegame did not provide, and drop orphaned ones.
- * At debug level 2 the loaded ledgers are summarised, which makes save/load round trips checkable.
+ * At debug level 2 the loaded ledgers are dumped, which makes save/load round trips checkable.
  */
 static void AfterLoadLedgers()
 {
@@ -122,13 +142,10 @@ static void AfterLoadLedgers()
 	if (result.created != 0) Debug(corporate, 1, "Ledger: opened empty ledgers for {} companies without corporate data", result.created);
 	if (result.dropped != 0) Debug(corporate, 0, "Ledger: dropped {} ledgers of companies that do not exist", result.dropped);
 
-	for (const Company *c : Company::Iterate()) {
-		const LedgerBook &book = _corporate_ledgers.Get(c->index);
-		for (size_t year = 0; year < LEDGER_YEARS; year++) {
-			const LedgerYearSummary summary = SummariseLedgerYear(book.years[year]);
-			Debug(corporate, 2, "Ledger: company {} year -{}: operating income {}, operating expenses {}, capital {}", c->index, year, summary.operating_income, summary.operating_expenses, summary.capital);
-		}
-	}
+	if (_debug_corporate_level < 2) return;
+	std::vector<std::string> lines;
+	DumpLedgers(lines);
+	for (const std::string &line : lines) Debug(corporate, 2, "{}", line);
 }
 
 /** Start a new economy year in every ledger. */
@@ -146,4 +163,5 @@ extern const CorporateSubsystem _ledger_subsystem{
 	.company_removed = RemoveLedger,
 	.after_load = AfterLoadLedgers,
 	.economy_year = ShiftLedgerYears,
+	.dump = DumpLedgers,
 };

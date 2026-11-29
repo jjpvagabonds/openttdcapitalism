@@ -8,8 +8,10 @@
 /**
  * @file finance_director_calc.h The decisions of the finance director: pure functions of a #DirectorSnapshot.
  *
- * Nothing here reads game state or draws random numbers. DecideDirectorActions() is the whole
- * decision of one monthly review; the rules it applies are, in order, in finance_director_calc.cpp.
+ * Nothing here reads game state or draws random numbers, and nothing here prices an action: every
+ * price, cost and proceeds comes from the #DirectorExchange passed in. DecideDirectorActions() is
+ * the whole decision of one monthly review; the rules it applies are, in order, in
+ * finance_director_calc.cpp. What a decision is called in the log is in finance_director_log.h.
  */
 
 #ifndef FINANCE_DIRECTOR_CALC_H
@@ -44,12 +46,8 @@ DirectorPersonality DeriveDirectorPersonality(uint32_t seed);
 
 DirectorFinances AssessDirectorFinances(const DirectorOwnCompany &own);
 DirectorThreatAssessment AssessDirectorThreat(const DirectorOwnCompany &own);
-Money EstimatePurchaseCost(SharePrice price, ShareCount shares, ShareCount public_float);
-Money EstimateSaleProceeds(SharePrice price, ShareCount shares, ShareCount public_float);
-Money EstimateStakeCost(const DirectorRival &target, BasisPoints stake);
+BasisPoints GetDirectorExpectedReturn(const DirectorRival &rival);
 
-DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot);
-std::string DescribeDirectorAction(const DirectorAction &action, const DirectorSnapshot &snapshot);
-std::string FormatDirectorMoney(Money amount);
+DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot, const DirectorExchange &exchange);
 
 #endif /* FINANCE_DIRECTOR_CALC_H */

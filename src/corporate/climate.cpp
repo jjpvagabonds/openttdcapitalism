@@ -237,6 +237,17 @@ static void AdvanceClimate()
 	AnnounceClimatePhase();
 }
 
+/**
+ * Describe the saved state of the climate in one line, and upstream's recession counter it sets,
+ * for the comparisons of the determinism and multiplayer checks.
+ * @param lines The lines to append to.
+ */
+static void DumpClimate(std::vector<std::string> &lines)
+{
+	lines.push_back(fmt::format("Climate: phase {} month {} of {}, base rate {}, multiple {}, demand {}, upstream fluctuation {}", to_underlying(_climate.phase),
+			_climate.months_in_phase, _climate.phase_length, _climate.base_rate.base(), _climate.price_earnings.base(), _climate.demand.base(), _economy.fluct));
+}
+
 /** Log the climate once a year, to judge the simulation in headless runs. */
 static void LogClimateYear()
 {
@@ -250,4 +261,5 @@ extern const CorporateSubsystem _climate_subsystem{
 	.after_load = AfterLoadClimate,
 	.economy_month = AdvanceClimate,
 	.economy_year = LogClimateYear,
+	.dump = DumpClimate,
 };

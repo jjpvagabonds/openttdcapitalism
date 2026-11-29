@@ -7,20 +7,24 @@
 
 /**
  * @file stock_console.cpp Developer console command "stock": read the stock exchange through its
- * queries and post its real commands on behalf of any company.
+ * queries and post its real commands on behalf of a company.
  *
- * Single player only: it posts the commands as the given company, as the "switch company" cheat
- * would let a player do, and does nothing the commands do not do themselves. Headless test games
- * drive the exchange with it from console scripts (see docs/magnate/DEV_NOTES.md).
+ * In single player it posts the commands as any company, as the "switch company" cheat would let a
+ * player do. In a network game only as the local company (company "me"), exactly as the player's
+ * windows post them: the server checks every command again. It does nothing the commands do not do
+ * themselves. Headless test games drive the exchange with it from console scripts, the multiplayer
+ * check from a client (see docs/magnate/DEV_NOTES.md).
  */
 
 #include "../stdafx.h"
+#include "corporate_text.h"
 #include "stock_base.h"
 #include "stock_cmd.h"
 #include "stock_func.h"
 
 #include "../command_func.h"
 #include "../company_base.h"
+#include "../company_func.h"
 #include "../console_func.h"
 #include "../console_internal.h"
 #include "../core/backup_type.hpp"
@@ -33,15 +37,16 @@
 #include "../safeguards.h"
 
 /** Decimal digits of a #SharePrice below one pound. */
-static constexpr size_t SHARE_PRICE_DECIMALS = 6;
+static constexpr int SHARE_PRICE_DECIMALS = 6;
 
 /**
- * Parse a company id as the console shows them (company 1 is CompanyID 0).
+ * Parse a company id as the console shows them (company 1 is CompanyID 0), or "me" for the local company.
  * @param arg The argument.
  * @return The company, if it exists.
  */
 static std::optional<CompanyID> ParseConsoleCompany(std::string_view arg)
 {
+	if (arg == "me") return Company::IsValidID(_local_company) ? std::optional<CompanyID>{_local_company} : std::nullopt;
 	const std::optional<uint32_t> number = ParseInteger(arg);
 	if (!number.has_value() || *number < 1 || *number > MAX_COMPANIES) return std::nullopt;
 	const CompanyID company{static_cast<CompanyID::BaseType>(*number - 1)};
@@ -56,20 +61,9 @@ static std::optional<CompanyID> ParseConsoleCompany(std::string_view arg)
  */
 static std::optional<SharePrice> ParseConsoleSharePrice(std::string_view arg)
 {
-	const size_t point = arg.find('.');
-	const std::optional<int64_t> whole = ParseInteger<int64_t>(arg.substr(0, point));
-	if (!whole.has_value() || *whole < 0 || *whole > STOCK_MAX_PRICE.base() / SHARE_PRICE_SCALE) return std::nullopt;
-
-	int64_t fraction = 0;
-	if (point != std::string_view::npos) {
-		std::string digits{arg.substr(point + 1)};
-		if (digits.empty() || digits.size() > SHARE_PRICE_DECIMALS) return std::nullopt;
-		digits.resize(SHARE_PRICE_DECIMALS, '0');
-		const std::optional<int64_t> parsed = ParseInteger<int64_t>(digits);
-		if (!parsed.has_value()) return std::nullopt;
-		fraction = *parsed;
-	}
-	return SharePrice{*whole * SHARE_PRICE_SCALE + fraction};
+	const std::optional<int64_t> units = ParseDecimal(arg, SHARE_PRICE_DECIMALS);
+	if (!units.has_value() || *units > STOCK_MAX_PRICE.base()) return std::nullopt;
+	return SharePrice{*units};
 }
 
 /**
@@ -98,7 +92,7 @@ static void PrintQuote(const StockQuote &quote)
 		return;
 	}
 	IConsolePrint(CC_INFO, "Quote: {} shares at {}, value {}, fee {}, company cash {:+}, price after {}.",
-			quote.shares.base(), FormatSharePrice(quote.price), quote.value, quote.fee, static_cast<int64_t>(quote.cash), FormatSharePrice(quote.price_after));
+			quote.shares.base(), FormatLogPrice(quote.price), quote.value, quote.fee, static_cast<int64_t>(quote.cash), FormatLogPrice(quote.price_after));
 }
 
 /**
@@ -109,10 +103,10 @@ static void PrintCompanyStock(CompanyID company)
 {
 	const StockQuoteInfo quote = GetStockQuote(company);
 	const StockShareholders holders = GetStockShareholders(company);
-	IConsolePrint(CC_DEFAULT, "Company {}: {}, price {} (fair {}, day {:+}bp), market cap {}, P/E {}.{:02}x, dividend {} (yield {}bp, streak {}).",
-			company.base() + 1, quote.listed ? "listed" : "unlisted", FormatSharePrice(quote.price), FormatSharePrice(quote.fair_value), quote.day_change.base(),
-			quote.market_cap, quote.price_earnings.base() / BASIS_POINTS_PER_UNIT, quote.price_earnings.base() % BASIS_POINTS_PER_UNIT / BASIS_POINTS_PER_PERCENT,
-			FormatSharePrice(quote.dividend_per_share), quote.dividend_yield.base(), quote.dividend_record.streak);
+	IConsolePrint(CC_DEFAULT, "Company {}: {}, price {} (fair {}, sentiment {:+}bp, day {:+}bp), market cap {}, P/E {}, dividend {} (yield {}bp, streak {}), retained earnings {}.",
+			company.base() + 1, quote.listed ? "listed" : "unlisted", FormatLogPrice(quote.price), FormatLogPrice(quote.fair_value), quote.sentiment.base(), quote.day_change.base(),
+			quote.market_cap, FormatLogMultiple(quote.price_earnings), FormatLogPrice(quote.dividend_per_share), quote.dividend_yield.base(), quote.dividend_record.streak,
+			quote.retained_earnings);
 
 	std::string companies;
 	for (size_t holder = 0; holder < holders.companies.size(); holder++) {
@@ -146,7 +140,7 @@ static void PostAs(CompanyID company, const StockQuote &quote, TPost &&post)
 	AutoRestoreBackup cur_company(_current_company, company);
 	const bool succeeded = post();
 	if (succeeded) {
-		IConsolePrint(CC_INFO, "Command executed.");
+		IConsolePrint(CC_INFO, _networking ? "Command sent to the server." : "Command executed.");
 	} else if (_pause_mode.Any()) {
 		/* A loaded game is still paused while scripts/game_start.scr runs; schedule actions for the next month instead. */
 		IConsolePrint(CC_ERROR, "Command failed: the game is paused.");
@@ -158,7 +152,8 @@ static void PostAs(CompanyID company, const StockQuote &quote, TPost &&post)
 /** Print the usage of the stock console command. */
 static void PrintStockHelp()
 {
-	IConsolePrint(CC_HELP, "Developer access to the stock exchange (single player). Company ids as in the company list (company 1 is 1).");
+	IConsolePrint(CC_HELP, "Developer access to the stock exchange. Company ids as in the company list (company 1 is 1), 'me' for your own.");
+	IConsolePrint(CC_HELP, "Single player: acts for any company. Network game: only for your own company, which the server checks.");
 	IConsolePrint(CC_HELP, "  stock info [<company>]                      show quotes, shareholders, fortunes and retired founders");
 	IConsolePrint(CC_HELP, "  stock ipo|issue|buyback <company> <shares>  capital actions; 'max' for the largest amount allowed now");
 	IConsolePrint(CC_HELP, "  stock inject <company> <money>              founder capital injection from the fortune");
@@ -181,13 +176,13 @@ static bool RunCapitalAction(CompanyID company, StockCapitalAction action, std::
 		const std::optional<SharePrice> dividend = ParseConsoleSharePrice(arg);
 		if (dividend.has_value()) amount = dividend->base();
 	} else {
-		amount = ParseConsoleAmount(arg, GetStockCapitalActionRange(company, action));
+		amount = ParseConsoleAmount(arg, GetStockCapitalActionRange(company, action, StockQueryBasis::Now));
 	}
 	if (!amount.has_value()) {
-		IConsolePrint(CC_ERROR, "Invalid amount '{}' (or no amount is possible now: {}).", arg, GetStockRefusalName(QuoteStockCapitalAction(company, action, 1).refusal));
+		IConsolePrint(CC_ERROR, "Invalid amount '{}' (or no amount is possible now: {}).", arg, GetStockRefusalName(QuoteStockCapitalAction(company, action, 1, StockQueryBasis::Now).refusal));
 		return true;
 	}
-	PostAs(company, QuoteStockCapitalAction(company, action, *amount), [&]() { return Command<CMD_STOCK_CAPITAL>::Post(STR_ERROR_STOCK_ACTION_FAILED, action, *amount); });
+	PostAs(company, QuoteStockCapitalAction(company, action, *amount, StockQueryBasis::Now), [&]() { return Command<CMD_STOCK_CAPITAL>::Post(STR_ERROR_STOCK_ACTION_FAILED, action, *amount); });
 	return true;
 }
 
@@ -215,10 +210,6 @@ static bool ConStock(std::span<std::string_view> argv)
 		return true;
 	}
 
-	if (_networking) {
-		IConsolePrint(CC_ERROR, "The stock developer commands act for any company and are available in single player only.");
-		return true;
-	}
 	if (argv.size() < 4) {
 		PrintStockHelp();
 		return true;
@@ -226,6 +217,10 @@ static bool ConStock(std::span<std::string_view> argv)
 	const std::optional<CompanyID> company = ParseConsoleCompany(argv[2]);
 	if (!company.has_value()) {
 		IConsolePrint(CC_ERROR, "Company '{}' does not exist.", argv[2]);
+		return true;
+	}
+	if (_networking && *company != _local_company) {
+		IConsolePrint(CC_ERROR, "In a network game the stock developer commands act for your own company only ('me').");
 		return true;
 	}
 
@@ -242,7 +237,7 @@ static bool ConStock(std::span<std::string_view> argv)
 	}
 
 	if (verb == "merge") {
-		PostAs(*company, QuoteStockMerger(*company, *other), [&]() { return Command<CMD_STOCK_CONTROL>::Post(STR_ERROR_STOCK_ACTION_FAILED, StockControlAction::Merge, *other); });
+		PostAs(*company, QuoteStockMerger(*company, *other, StockQueryBasis::Now), [&]() { return Command<CMD_STOCK_CONTROL>::Post(STR_ERROR_STOCK_ACTION_FAILED, StockControlAction::Merge, *other); });
 		return true;
 	}
 

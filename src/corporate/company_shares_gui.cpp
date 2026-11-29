@@ -7,12 +7,13 @@
 
 /**
  * @file company_shares_gui.cpp The shares window of one company: its quote and key figures, a price
- * chart, who holds its shares, and the orders the viewer may place (capital actions for one's own
- * company; buying, selling and merging for another).
+ * chart, who holds its shares, how the market feels about it and why, and the orders the viewer may
+ * place (capital actions for one's own company; buying, selling and merging for another).
  *
  * Everything shown is queried once per invalidation and kept; painting only draws. Whether an order
- * is possible, and why not, comes from the stock exchange's ranges and quotes (stock_func.h): a
- * button is disabled when the exchange refuses every amount, and its tooltip says why.
+ * is possible, and why not, comes from the stock exchange's ranges and quotes (stock_func.h), priced
+ * on the company's last valuation (StockQueryBasis::LastValuation), so the daily refresh walks no
+ * vehicles: a button is disabled when the exchange refuses every amount, and its tooltip says why.
  */
 
 #include "../stdafx.h"
@@ -54,25 +55,8 @@ struct ShareholderRow {
 	bool viewer = false; ///< Whether this is the viewer's company.
 };
 
-/**
- * Get the description of an order, as its button's tooltip and the order dialog explain it.
- * @param order The order.
- * @return The description.
- */
-static StringID GetStockOrderDescription(StockOrder order)
-{
-	switch (order) {
-		case StockOrder::Ipo: return STR_STOCK_ORDER_IPO_DESCRIPTION;
-		case StockOrder::Issue: return STR_STOCK_ORDER_ISSUE_DESCRIPTION;
-		case StockOrder::Buyback: return STR_STOCK_ORDER_BUYBACK_DESCRIPTION;
-		case StockOrder::Inject: return STR_STOCK_ORDER_INJECT_DESCRIPTION;
-		case StockOrder::Dividend: return STR_STOCK_ORDER_DIVIDEND_DESCRIPTION;
-		case StockOrder::Buy: return STR_STOCK_ORDER_BUY_DESCRIPTION;
-		case StockOrder::Sell: return STR_STOCK_ORDER_SELL_DESCRIPTION;
-		case StockOrder::Merge: return STR_STOCK_ORDER_MERGE_DESCRIPTION;
-		default: NOT_REACHED();
-	}
-}
+/** Lines of text the sentiment panel has room for. */
+static constexpr uint SENTIMENT_TEXT_LINES = 4;
 
 /** The shares window of one company; the window number is the company. */
 struct CompanySharesWindow : Window {
@@ -86,6 +70,7 @@ struct CompanySharesWindow : Window {
 	ShareCount total_shares{0}; ///< Shares outstanding.
 	std::array<StockRefusal, SHARES_ORDER_COUNT> refusals{}; ///< Why each order is not possible now; StockRefusal::None when it is.
 	std::string status{}; ///< What the viewer's position means.
+	std::string sentiment{}; ///< How the market feels about the company and why.
 	size_t laid_out_holders = 0; ///< Number of shareholders the window was laid out for.
 
 	/**
@@ -142,6 +127,19 @@ struct CompanySharesWindow : Window {
 		this->BuildHolders();
 		this->BuildRefusals();
 		this->BuildStatus();
+		this->sentiment = GetSentimentText(company);
+	}
+
+	/**
+	 * Get the dividend record as the key figures show it: its length and payout, and what it adds
+	 * to the multiple.
+	 * @return The text.
+	 */
+	std::string GetDividendRecordText() const
+	{
+		const DividendRecord &record = this->quote.dividend_record;
+		if (record.streak == 0) return GetString(STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE);
+		return GetString(STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK, record.streak, GetCorporatePercentString(record.payout), GetCorporateChangeString(this->quote.dividend_record_bonus));
 	}
 
 	/** Build the key figures. */
@@ -159,6 +157,10 @@ struct CompanySharesWindow : Window {
 		add(q.listed ? STR_COMPANY_SHARES_PRICE : STR_COMPANY_SHARES_PRICE_PRIVATE, GetStockPriceString(q.price));
 		if (q.listed) add(STR_COMPANY_SHARES_CHANGE, GetCorporateChangeString(q.day_change), q.day_change == 0 ? TC_WHITE : GetCorporateChangeColour(q.day_change));
 		add(STR_COMPANY_SHARES_FAIR_VALUE, GetStockPriceString(q.fair_value));
+		if (q.listed) {
+			add(STR_COMPANY_SHARES_SENTIMENT, GetString(STR_COMPANY_SHARES_SENTIMENT_VALUE, GetSentimentLevelName(q.sentiment_level), GetCorporateChangeString(q.sentiment)),
+					q.sentiment == 0 ? TC_WHITE : GetCorporateChangeColour(q.sentiment));
+		}
 		/* A private company has no market: its shares count at the fair value less the private discount on the earnings part. */
 		add(q.listed ? STR_COMPANY_SHARES_MARKET_VALUE : STR_COMPANY_SHARES_PRIVATE_VALUE, GetCorporateMoneyString(q.market_cap));
 		add(STR_COMPANY_SHARES_SHARES, GetCorporateSharesString(q.total_shares));
@@ -170,11 +172,8 @@ struct CompanySharesWindow : Window {
 		add(STR_COMPANY_SHARES_EARNINGS_MULTIPLE, GetCorporateMultipleString(q.earnings_multiple));
 		add(STR_COMPANY_SHARES_DIVIDEND, q.dividend_per_share > 0 ? GetString(STR_COMPANY_SHARES_DIVIDEND_VALUE, GetStockPriceString(q.dividend_per_share)) : GetString(STR_COMPANY_SHARES_NO_DIVIDEND));
 		add(STR_COMPANY_SHARES_DIVIDEND_YIELD, q.dividend_per_share > 0 ? GetCorporatePercentString(q.dividend_yield) : na);
-		if (q.dividend_record.penalty_quarters > 0) {
-			add(STR_COMPANY_SHARES_DIVIDEND_RECORD, GetString(STR_COMPANY_SHARES_DIVIDEND_RECORD_PENALTY, q.dividend_record.penalty_quarters), TC_RED);
-		} else {
-			add(STR_COMPANY_SHARES_DIVIDEND_RECORD, q.dividend_record.streak > 0 ? GetString(STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK, q.dividend_record.streak) : GetString(STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE));
-		}
+		add(STR_COMPANY_SHARES_DIVIDEND_RECORD, this->GetDividendRecordText());
+		add(STR_COMPANY_SHARES_RETAINED, GetCorporateMoneyString(q.retained_earnings), q.retained_earnings < 0 ? TC_RED : TC_WHITE);
 		add(STR_COMPANY_SHARES_FORTUNE, GetCorporateMoneyString(GetFounderFortune(company)));
 	}
 
@@ -222,7 +221,7 @@ struct CompanySharesWindow : Window {
 		if (this->IsOwnCompany()) {
 			static constexpr std::array<StockCapitalAction, 5> ACTIONS{StockCapitalAction::Ipo, StockCapitalAction::Issue, StockCapitalAction::Buyback, StockCapitalAction::InjectFortune, StockCapitalAction::SetDividend};
 			for (size_t i = 0; i < ACTIONS.size(); i++) {
-				const StockRange range = GetStockCapitalActionRange(company, ACTIONS[i]);
+				const StockRange range = GetStockCapitalActionRange(company, ACTIONS[i], StockQueryBasis::LastValuation);
 				if (range.IsEmpty()) this->refusals[i] = range.refusal;
 			}
 			return;
@@ -233,7 +232,7 @@ struct CompanySharesWindow : Window {
 		const StockRange sell = GetStockTradeRange(this->viewer, StockTradeAction::Sell, company);
 		if (sell.IsEmpty()) this->refusals[to_underlying(StockOrder::Sell)] = sell.refusal;
 		/* A merger the viewer cannot pay for still opens the dialog, which shows what it would cost. */
-		const StockRefusal merge = QuoteStockMerger(this->viewer, company).refusal;
+		const StockRefusal merge = QuoteStockMerger(this->viewer, company, StockQueryBasis::LastValuation).refusal;
 		if (merge != StockRefusal::NotEnoughCash) this->refusals[to_underlying(StockOrder::Merge)] = merge;
 	}
 
@@ -332,6 +331,10 @@ struct CompanySharesWindow : Window {
 			case WID_CS_STATUS:
 				size.height = std::max<uint>(size.height, 2 * GetCharacterHeight(FS_NORMAL));
 				break;
+
+			case WID_CS_SENTIMENT:
+				size.height = std::max<uint>(size.height, SENTIMENT_TEXT_LINES * GetCharacterHeight(FS_NORMAL));
+				break;
 		}
 	}
 
@@ -356,6 +359,10 @@ struct CompanySharesWindow : Window {
 
 			case WID_CS_STATUS:
 				DrawStringMultiLine(r, this->status, TC_BLACK);
+				break;
+
+			case WID_CS_SENTIMENT:
+				DrawStringMultiLine(r, this->sentiment, TC_BLACK);
 				break;
 		}
 	}
@@ -498,6 +505,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_company_shares_widge
 				EndContainer(),
 			EndContainer(),
 			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CS_HOLDERS), SetFill(1, 0), SetResize(1, 0), SetToolTip(STR_COMPANY_SHARES_HOLDERS_TOOLTIP),
+			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CS_SENTIMENT), SetFill(1, 0), SetResize(1, 0), SetToolTip(STR_COMPANY_SHARES_SENTIMENT_TOOLTIP),
 		EndContainer(),
 	EndContainer(),
 	NWidget(NWID_SELECTION, INVALID_COLOUR, WID_CS_SEL_ACTIONS),

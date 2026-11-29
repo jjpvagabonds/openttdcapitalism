@@ -174,7 +174,7 @@ static CompanyID FindTourRival()
 static CompanyID FindListableCompany()
 {
 	for (const Company *c : Company::Iterate()) {
-		if (!GetStockQuote(c->index).listed && !GetStockCapitalActionRange(c->index, StockCapitalAction::Ipo).IsEmpty()) return c->index;
+		if (!GetStockQuote(c->index).listed && !GetStockCapitalActionRange(c->index, StockCapitalAction::Ipo, StockQueryBasis::LastValuation).IsEmpty()) return c->index;
 	}
 	return CompanyID::Invalid();
 }
@@ -290,6 +290,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>    one company gives money to another, as players can (single player)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
+	IConsolePrint(CC_HELP, "  corporate speed <percent>                     game speed, as fast forward sets it (also on a network server; 0 = as fast as it goes)");
 }
 
 /**
@@ -349,6 +350,26 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		_tour = {};
 		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"});
 		IConsolePrint(CC_INFO, "Screenshot tour of {} steps started; the game quits when it is done.", _tour.steps.size());
+		return true;
+	}
+
+	if (verb == "speed" && argv.size() >= 3) {
+		/* The server sets the pace of a network game and the clients follow its frames: the speed is no game state, so it cannot desync. */
+		if (_networking && !_network_server) {
+			IConsolePrint(CC_ERROR, "Only the server sets the speed of a network game.");
+			return true;
+		}
+		const std::optional<uint32_t> percent = ParseInteger<uint32_t>(argv[2]);
+		if (!percent.has_value() || *percent > UINT16_MAX) {
+			IConsolePrint(CC_ERROR, "Usage: corporate speed <percent>, 100 is normal speed, 0 as fast as the computer can.");
+			return true;
+		}
+		_game_speed = static_cast<uint16_t>(*percent);
+		if (*percent == 0) {
+			IConsolePrint(CC_INFO, "Game speed: as fast as the computer can.");
+		} else {
+			IConsolePrint(CC_INFO, "Game speed {}%.", *percent);
+		}
 		return true;
 	}
 

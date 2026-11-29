@@ -18,6 +18,7 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/climate_*.h`, `climate.cpp`, `climate_calc.cpp` | Economic climate: business cycle, base rate, sentiment, demand (see "Climate") |
 | `src/corporate/stock_*.h`, `stock*.cpp` | Stock exchange (see "Stock exchange") |
 | `src/corporate/finance_director*.h/.cpp` | Finance directors of the AI companies (see "Finance director") |
+| `src/corporate/corporate_text.h/.cpp` | Plain-text numbers for logs and the console (`FormatLogPrice/Money/Percent/Multiple`) and `ParseDecimal()` (console and order dialog) |
 | `src/corporate/corporate_gui*.h/.cpp`, `*_gui.cpp` | Windows of the corporate layer and the Corporate menu (see "GUI recipes") |
 | `src/widgets/stock_widget.h`, `climate_widget.h` | Widget enums of the fork's windows |
 | `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors) |
@@ -42,7 +43,8 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` | The three commands of the exchange. |
 | `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
 | `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console command `stock`. |
-| `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. |
+| `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. It also writes the daily digest of the corporate state at desync debug level ≥ 1 (see "Multiplayer check"). |
+| `network/network_server.cpp` `NetworkServer_Tick()` | the sync packet is sent **before** the frame packet | Upstream sent the frame first. A client that polls faster than the two packets arrive (the headless client of `dev/multiplayer_check.sh`, whose null video driver never sleeps) played the checked frame before it learnt of the check, missed every check ("Missed frame for sync-test" at `net` level 1), never sent its first ack and was dropped after `max_join_time` ("processing map took too long"). Only the order changed; a GUI client, which reads the network once per tick, gets both packets before it plays the frame either way. `dev/multiplayer_check.sh` is the regression check: without the change its client never joins. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
 | `window_type.h` before `WC_INVALID` | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_STOCK_ORDER`, `WC_ECONOMIC_CLIMATE`, `WC_FOUNDERS_LEAGUE` | Window classes of the fork's windows (full rebuild). |
 | `widgets/toolbar_widget.h` after `WID_TN_SWITCH_BAR` | `WID_TN_CORPORATE` | The Corporate button. After the switch bar, so upstream's widget numbers (which index two proc tables and the consecutive tooltip strings) do not move. |
@@ -114,7 +116,10 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    generation seed is applied (and before every load), so draws there are not reproducible.
 6. Own state other systems need: expose queries in `<sys>_func.h`; check the system's setting in
    the query layer so consumers see a documented neutral value while the system is off.
-5. A new upstream event: add `CorporateOnX()` to `corporate_hooks.h/.cpp`, a callback member to
+7. Give it a `.dump` callback that writes every piece of its game state as text lines (all values
+   that must be equal on every client). The multiplayer check hashes the dumps of all subsystems
+   every day; state missing from the dump can desync unseen.
+8. A new upstream event: add `CorporateOnX()` to `corporate_hooks.h/.cpp`, a callback member to
    `CorporateSubsystem`, and call it from upstream on one line ending in `// MAGNATE: why`. Include
    `corporate/corporate_hooks.h` on its own tagged line.
 
@@ -311,27 +316,72 @@ company is worth the same less `STOCK_PRIVATE_COMPANY_DISCOUNT` (5 %) of the ear
 in full, so a dividend out of a private company or an injection into it leaves the founder's net
 worth unchanged, and a listing gains the founder at most the discount while its IPO discount and fee
 dilute: listing is a trade-off, not a jump of the score. The multiple is the climate's
-P/E adjusted by the profit trend (±20 %), the dividend record (+1 % per streak quarter up to +8 %,
-−15 % for two quarters after a cut, four after a miss), and `ValuationInputs::credit_adjustment` /
-`reputation_adjustment` (0 until M2/M5). Earnings are upstream's quarterly profit corrected by
+P/E adjusted by the profit trend (±20 %), the dividend record and `ValuationInputs::credit_adjustment` /
+`reputation_adjustment` (0 until M2/M5). The **dividend record** bonus is 8 % × min(streak, 12) / 12 ×
+min(average payout ratio, 50 %) / 50 % (`GetDividendRecordAdjustment()`): three years of paying out
+half the earnings earn it in full; a token dividend (payout ≈ 0) earns ≈ 0. A cut or a miss ends the
+record (bonus gone) and is market news (below); there is no separate penalty any more, whose
+predictable expiry was a sure gain. Earnings are upstream's quarterly profit corrected by
 `StockIssuer::profit_adjustments`: minus the exchange's own operating flows (dividends received,
 fees), plus the profits of companies absorbed in a merger. Valuations run monthly (one vehicle walk
 for all companies), quarterly after the dividends, and for every company an action touched; capital
 actions and mergers price off a valuation computed from the game state at that moment.
 
-**Prices.** Market price = base price + order pressure. Daily (O(companies)): the base closes 5 % of
-the gap to fair value plus noise (±0.5 % in an expansion … ±2 % in a depression; one `Random()` per
-listed company); pressure fades by 20 %. A trade moves the price by 50 % × shares / (float incl. the
-trade) and executes at the midpoint; pressure stays within −50 %/+100 % of the base. Quarterly
-results close 25 % of the gap at once. History: daily closes of 60 days and monthly closes of 240
-months (`GetStockPriceHistory`).
+**Prices** (M1-F; the one definition is `StockIssuer::GetSettledPrice()`). *Settled price* = fair
+value × (1 + sentiment); that is the quoted price, the close, the score price and what every
+valuation of holdings uses. Order pressure is no part of it: a trade's **price impact** (50 % ×
+shares / (float incl. the trade), executed at the midpoint) is the trader's own
+(`StockIssuer::pressure[trader]`, within −50 %/+100 %), moves only that trader's next trade in the
+same shares and is reset with the monthly volumes. So nobody can lift a score by buying (a buyback,
+a friendly purchase), and a large sale leaves no dip for others to buy.
+*Market sentiment* (`MarketSentiment`, per company, saved): **mood** + **news**, together within
+±25 %. The mood moves daily by noise (±0.2 % in an expansion … ±0.5 % in a depression; one
+`Random()` per listed company) and fades by 0.6 % a month, within ±20 %: nearly a random walk, so a
+share below fair value is not a bargain for being below fair value. The news part (±10 %) fades by
+3 % a month and comes from readable events (`SentimentNewsKind`): a dividend raised (+yield added,
+≤ 3 %, only if the earnings cover it) or cut (−1 % − yield removed, ≤ 5 %), missed (−5 %); earnings
+against the trend (latest quarter versus the mean of the four before, beyond ±5 %: ×10 %, ≤ 2.5 %);
+a disclosed stake whose holder could win control (±1 % per threshold, so in and out nets nothing);
+a merger (−3 % for the acquirer). The last three items (24 months) are kept to explain it.
+`GetExpectedSentiment(s, 12)` (the *outlook*) is where it goes in a year if nothing new happens.
+History: daily closes of 60 days and monthly closes of 240 months (`GetStockPriceHistory`).
+
+*Why so slow.* Any reversion of the price towards fair value that is faster than the fees makes
+"buy below fair, sell at fair" a sure gain. `corporate_stock_market.cpp` plays it over 200 seeded
+ten-year runs (buy every month while below fair, sell everything at fair): it loses 3.9 % of what
+it spent after fees, and 151 of the 200 runs lose. The best remaining edge is deep discounts: buying
+once ≥ 10 % below fair and holding until fair gains +1.6 % after fees over ten years (money tied up
+for years, less than the lowest base rate pays in one); the fastest readable
+recovery, the worst news (−10 %) fading 3 % a month, gains about 3.4 % in a year, ≈ +1.4 % after a
+round trip's 2 % fees, and the mood's noise makes it a gamble, not a sure thing.
+
+*Market feel* (M1-F soaks: `dev/smoke.cmd 45` with seeds 4242, 1234 and 777, four AIs each, 495
+listed company-years; yearly `Stock YYYY:` lines). Price against fair value: mean |gap| 8–10 %,
+a third of the samples within 5 %, 56–72 % within 10 %, the ±25 % bound reached rarely. Prices sit
+above fair value on average (+2 % to +8.5 %): the news part is mostly good news in a growing
+economy (+4.4 % on average in seed 4242; 11 of 164 samples negative), because a growing company
+beats its trailing mean of earnings quarter after quarter and directors raise dividends as
+earnings grow. Mispricings beyond 5 % last 5–7 years on average and up to 23–38 years (one
+company's mood stayed +10 … +19 % for decades: the mood is nearly a random walk, by design).
+Directors trade 0.6–1.2 times per listed company-year (buys on outlook and dividend, sells mostly
+"overvalued", some for cash); none missed a dividend, ten cut one because the earnings no longer
+covered it; raiders built stakes but no game saw a merger in 45 years; no refused director action,
+no broken invariant.
 
 **Rules and why they deviate from the plan.**
 * IPO: 8 complete quarters of accounts, positive book value, 5–40 % of the post-issue total, fair
-  value −10 %, 3 % fee; the IPO uses up the year's issue allowance. Follow-on: up to 20 % of the
-  shares at the start of the economy year (IPO included), discount 5 % + 25 % × size, 3 % fee.
-* Buyback at the market with impact but **never below fair value**; issues and buybacks must be
-  **12 months apart** (plan: no such rule) — otherwise issue-then-buyback after a dip is a pump.
+  value −10 %, 3 % fee; the IPO uses up the year's issue allowance. The new listing **opens at the
+  fair value after the IPO** (its proceeds included; sentiment neutral, no impact): the public that
+  subscribed gains the discount, a rival buying afterwards pays the market value. Follow-on: up to
+  20 % of the shares at the start of the economy year (IPO included), discount 5 % + 25 % × size off
+  min(fair value, settled price) (`GetIssueReferencePrice()`: a cool market prices the issue lower,
+  a warm one does not lift it above fair), 3 % fee; the settled price afterwards is the new fair
+  value × the unchanged sentiment, so nothing rebounds.
+* Buyback at the settled price plus the company's own impact but **never below fair value**; issues
+  and buybacks must be **12 months apart** (plan: no such rule) — otherwise issue-then-buyback after
+  a dip is a pump. A buyback does not move the score: the founder's shares count at the settled
+  price, which the buyback leaves as it was (fewer shares, less cash, the same fair value per share
+  up to the fee).
 * Founder injection: listed → new founder shares at **max(market, fair value)** (plan: market) so
   dumping the price first gains nothing; unlisted → cash only (the founder owns it all already).
 * Trades: 1 % broker fee, 5 % of total shares per trader per issuer per **month** (buys and sells
@@ -341,8 +391,18 @@ months (`GetStockPriceHistory`).
   months apart. The volumes renew in the stock exchange's `economy_month`, before the finance
   directors trade.
 * Dividends: paid at the quarter in company order; founder → fortune, public → out, companies →
-  `DividendsReceived`; unaffordable → missed (record penalty). A token dividend (< 1 % yield)
-  builds no streak.
+  `DividendsReceived`; unaffordable → missed (record ends, −5 % sentiment). **Only out of profits**:
+  `StockIssuer::retained_earnings` = operating profit retained each quarter (upstream's quarterly
+  profit with the exchange's profit adjustments, `RetainQuarterProfit()` at the start of the
+  quarter month) − dividends paid; share issues, injections and loans never enter it. Setting a
+  dividend whose quarter's payout exceeds the retained earnings is refused
+  (`DividendNotCovered`, "the retained profits pay at most …"); at the quarter a dividend the
+  retained earnings no longer cover is missed like an unaffordable one (the advice says which). The
+  order dialog shows the retained profits, the largest dividend they pay, and whether the cash
+  covers it. Borrowing to pay out is thus impossible: the loan adds cash, not retained earnings.
+  Old saves estimate the retained earnings as the recorded operating profit (`old_economy`, up to
+  24 quarters) − the dividends paid since listing (`EstimateRetainedEarnings()`): the best a save
+  without the figure allows, never more than the company earned.
 * Merger: holder of > 50 % pays every other share at **max(market, fair value) + 15 %** (plan:
   market + 15 %); the founder's payout goes into the fortune. The target's holdings pass to the
   acquirer (shares of the acquirer itself are cancelled), its cash (even negative) and its loan
@@ -364,8 +424,11 @@ months (`GetStockPriceHistory`).
 * Fair value = book + 60 % × earnings value (plan: 40 % book + 60 % earnings value): with only 40 %
   of book value, cash counts 40 pence in the pound, so paying a dividend *raised* the founder's net
   worth and an issue followed by a buyback made money from the public.
-* Score: `GetFounderNetWorth` = fortune + founder shares × market price (the private value per share
-  while unlisted, `StockIssuer::GetScorePrice()`). Before the review a private company counted at
+* Score: `GetFounderNetWorth` = fortune + founder shares × settled price (the private value per
+  share while unlisted), both from `StockIssuer::GetSettledPrice()`, the only function that prices a
+  score: the league, the footer, the retired founders' payouts and the directors all read it through
+  the queries. Order pressure never enters it (M1-F; before, a buyback or a friend's purchase lifted
+  the score for weeks). Before the M1-D review a private company counted at
   book value, so a profitable founder's net worth jumped by the whole earnings value on the day of
   the listing and every player would list at once. The exchange list, the shares window
   ("Value per share (private)", "Value (private)"), the league, the dividend yield of a private
@@ -388,8 +451,18 @@ day change, fair value, book value per share, market cap, P/E, dividend and yiel
 `QuoteStockCapitalAction()` / `QuoteStockTrade()` / `QuoteStockMerger()` (refusal reason or exact
 terms), `GetStockCapitalActionRange()` / `GetStockTradeRange()` (the amounts accepted now, including
 what the cash pays for), `GetFounderFortune()`, `GetFounderNetWorth()`, `GetStockHoldingsMarketValue()`,
-`GetRetiredFounders()`, `GetRetiredFounderName()`, `GetRetiredCompanyName()`. Capital and merger
-quotes walk the vehicles: call them on demand, not every frame.
+`GetRetiredFounders()`, `GetRetiredFounderName()`, `GetRetiredCompanyName()`.
+
+Capital and merger queries take a `StockQueryBasis`: `Now` gathers the company's fundamentals from
+the game (a vehicle walk) and is what commands and the finance directors use; `LastValuation` uses
+the vehicle values of the last valuation (monthly, or the last action) with today's cash and loan,
+which is what the windows use (no vehicle walk per repaint or per keystroke; the command re-quotes
+with `Now`, so a stale preview can at worst be refused, never executed on other terms).
+`StockCapitalQuotes` gathers once and serves several previews and ranges (the directors' review).
+Added in M1-F: `GetStockSentimentNews()`, `GetStockDividendCoverage()` (retained earnings, the
+largest dividend they and the cash pay), `GetStockStakeCost()` (a stake bought a monthly volume at a
+time), `StockQuoteInfo` fields `sentiment`, `sentiment_news`, `sentiment_level`, `outlook`,
+`dividend_record_bonus`, `retained_earnings`; `StockOrderPreview::settled_price_after`.
 
 Added for the windows (M1-D), all pure on the model and unit-tested:
 * `StockRange::refusal`: an empty range says **why** (the refusal of the smallest candidate amount),
@@ -437,7 +510,14 @@ allowances, monthly volumes, profit adjustments, fortune, histories), `CPSF` (re
 `CSV_STOCK_EXCHANGE`. Savegames without them (stock, M0, M1-A) start every company unlisted with
 founder shares only, valued from the game state; a complete save loads unchanged. M1-B saves kept
 the volume of the current day as `traded_today`; it is skipped on load (`CSV_FINANCE_DIRECTOR`), so
-such a save starts its month with the whole volume.
+such a save starts its month with the whole volume. `CSV_MARKET_SENTIMENT` (M1-F) adds the sentiment
+(mood, news, the value a month ago, the recent news), the traders' price impacts (`pressure`), the
+record's payout ratio and the retained earnings, and drops `base_price`, `order_pressure` and
+`dividend_penalty_quarters` (skipped on load). An older save starts with a neutral sentiment (its
+price gap came from the removed daily convergence, not from an opinion of the market), no impacts,
+the estimated retained earnings (above) and the record's payout ratio from the dividend declared
+now against the last valuation's earnings (`MigrateStockData()`); loaded values are clamped to the
+bounds.
 
 **How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_stock_calc.cpp` (formulas),
 `corporate_stock_market.cpp` (scenarios on the model, with exact conservation of money and the
@@ -462,8 +542,9 @@ that acts on the exchange through the same commands a player posts.
 |------|------|
 | `finance_director_type.h` | Personalities, aggression levels, `DirectorSnapshot` (what a director sees), `DirectorAction` (kind, amount, reason, the figure behind it), `DirectorMemory`, `DirectorState` |
 | `finance_director_balance.h` | Every tunable: one row per personality (`_director_profiles`), one per aggression level (`_director_aggression_profiles`), the reserve, dividend, raid and defence constants |
-| `finance_director_calc.h/.cpp` | **The rules.** `DecideDirectorActions(snapshot)` is a pure function; `DirectorReview` applies the rules in order, one method each, each with a comment saying why. Also the spare-cash and threat assessments, the cost estimates and the log text |
-| `finance_director.cpp` + `_base.h` | **The shell.** Personalities at founding, the monthly review of every AI company, execution of the actions as commands, diagnostics, lifecycle |
+| `finance_director_calc.h/.cpp` | **The rules.** `DecideDirectorActions(snapshot, exchange)` is a pure function of the snapshot and of the exchange's quotes; `DirectorReview` applies the rules in order, one method each, each with a comment saying why. Also the spare-cash and threat assessments |
+| `finance_director_log.h/.cpp` | **The wording**: `DescribeDirectorAction()`, the log line of an action and its reason |
+| `finance_director.cpp` + `_base.h` | **The shell.** Personalities at founding, the monthly review of every AI company, `GameDirectorExchange` (the queries behind `DirectorExchange`), execution of the actions as commands, diagnostics, lifecycle |
 
 **Decide → act.** Once a month (`economy_month`, after the stock exchange renewed the monthly
 volumes and valued the companies) the shell builds a `DirectorSnapshot` for each AI company in
@@ -477,12 +558,36 @@ recipe, item 8) and logs it. Each director sees what the directors before it did
 rules keep every action within the snapshot's ranges, so a refusal (logged as `refused (reason)`)
 is a bug in the rules.
 
+**One source of prices.** The rules compute no price, cost or proceeds themselves: every amount
+of money comes from `DirectorExchange` (`QuoteTrade()`, `PreviewCapital()`), which the shell
+answers from the exchange's own quotes and previews (`StockCapitalQuotes`, fundamentals gathered
+once per review) and the tests answer from a fake built on the same `stock_calc` formulas
+(`TestExchange`; a test with a price factor checks that every figure follows the exchange). The
+snapshot carries what the queries say about the market: each company's sentiment, its change over
+the month, the outlook, the cost of a toehold (`GetStockStakeCost()`), the own company's retained
+earnings and dividend range.
+
 **Rules, in order** (`DirectorReview::Run()`): 1 liquidity (a dividend whose payout exceeds the spare
-cash plus half the reserve is cut; investments are sold when the business needs cash), 2 defence
-(by threat level: injection, buyback, dividend rise), 3 board meeting (quarterly, staggered by
-company index: listing, follow-on issue, dividend policy), 4 buyback of cheap shares (at the board
-meeting), 5 raid (toehold, stake towards control, merger), 6 investments (sell dear holdings, buy
-the cheapest rival).
+cash plus half the reserve, or that the retained earnings no longer cover, is cut; investments are
+sold when the business needs cash, whatever the holding period), 2 defence (by threat level:
+injection, buyback, dividend rise), 3 board meeting (quarterly, staggered by company index: listing,
+follow-on issue, dividend policy), 4 raid (toehold, stake towards control, merger), 5 investments.
+The old rule 4 (buy back shares below fair value) is gone: below fair value is no bargain any more
+(see "Prices"), so it only paid fees.
+
+**Investing** reasons about the market, not about the gap to fair value. The expected return of a
+rival over a year = its dividend yield + the outlook of its sentiment (`GetDirectorExpectedReturn()`,
+where the news part is expected to fade; the mood is expected to stay). A director buys only when
+that is at least its `buy_return` (3 % / 2.5 % / 3.5 %, all above a round trip's 2 % fees), not
+while the sentiment fell by ≥ 1 % last month (the market is still turning), and not what it
+traded this month. It sells after holding at least 12 months (`months_held` in the memory, saved)
+when the expected return is at most −2 % (`DIRECTOR_SELL_RETURN`: far below every buying threshold,
+so no flip-flop around one line), when the price is `sell_premium` (15 % / 8 % / 10 %) above fair
+value, or (conservatives) when the issuer stops paying or makes losses; earlier only when the
+business needs the cash. Dividends: started or raised
+only when the retained earnings cover four quarters of it (`DIRECTOR_DIVIDEND_COVER_QUARTERS`) and
+the yield is at least 1 % (a token dividend earns no record). Issues: not while the sentiment is more
+than 5 % below neutral (the issue would be priced off the cool settled price).
 
 **Spare cash** = cash − loan − reserve, the reserve being half the maximum loan or two quarters of
 operating costs, whichever is more. Borrowed money is never spare: script AIs sit on large loans
@@ -498,9 +603,9 @@ each; older saves derive one from the founder's saved name, `president_name_2`, 
 |-|--------------|-------------|--------|
 | Listing | when calm, after 6 months; 15 % | when shares are dear (≥ 13×); 30 % | at once; 40 % |
 | Issues | for capital only; founder ≥ 60 % | also the yearly allowance in a dear market (≥ 15×); founder ≥ 45 % | for capital only; founder ≥ 55 % |
-| Dividends | 50 % of earnings, kept through dips | 25 %, trimmed with earnings | 10 % |
-| Buybacks | in defence | also when ≥ 5 % below fair value | in defence |
-| Investing | dividend payers at or below fair value, < 5 %, sold at +15 % | ≥ 3 % below fair value, ≤ 15 %, sold at +4 % | ≥ 5 % below, ≤ 10 %, sold at +8 % |
+| Dividends (out of retained earnings) | 50 % of earnings, kept through dips | 25 %, trimmed with earnings | 10 % |
+| Buybacks | in defence | in defence | in defence |
+| Investing (expected return = yield + outlook) | dividend payers (≥ 2 % yield) returning ≥ 3 %, < 5 %, sold at +15 % over fair | returning ≥ 2.5 %, ≤ 15 %, sold at +8 % | returning ≥ 3.5 %, ≤ 10 %, sold at +10 % |
 | Raids | never | bargains (≥ 10 % below fair value) when aggressive | founder and other companies < 50 %: towards 51 %; < 60 %: a toehold of 25 % |
 | Defence from | contest (≥ 10 % that could win): injection, buyback, dividend | serious (≥ 25 %): injection, buyback | disclosure: buyback; contest: injection |
 
@@ -535,18 +640,22 @@ gathered in `finance_director.cpp` from `*_func.h` queries only.
 ```
 Director 3: personality Raider                          (at founding)
 Director 3 (Raider): buys 480 of company 1 at 212.50 - raid: stake 31% after the purchase, spare cash 1.2M
-Director 1 (Opportunist): sets the dividend to 1.24 (was 0.99) - earnings 285k allow 25% payout, spare cash 499k
-Director 1957: company 3 (Raider, NoNoCAB): cash 2.1M, loan 0, reserve 150k, spare 1.9M, listed founder 60.00%, fortune 0, net worth 2.3M, holdings 1.7M, raid target 1
+Director 2 (Opportunist): sets the dividend to 0.60 (was 0.00) - pays out 25% of earnings 161k, retained earnings 784k, spare cash 301k
+Director 4 (Opportunist): buys 120 of company 2 at 98.10 - outlook and dividend 3.1% a year, spare cash 4.6M
+Director 1951: company 3 (Raider, NoNoCAB): cash 2.1M, loan 0, reserve 150k, spare 1.9M, listed founder 60.00%, fortune 0, net worth 2.3M, holdings 1.7M, raid target none
 ```
 
 One line per executed action: what (with the exchange's price) and why (the rule and its figure:
-gap to fair value, stake, payout ratio, spare cash). Once a year one line per company with the
-director's view of it (`raid target 255` = none). The exchange's own lines (`Stock: …`) show the
+expected return, gap to fair value, stake, payout ratio, retained earnings, spare cash; the wording
+is `finance_director_log.cpp`). Once a year one line per company with the director's view of it.
+A client of a network game names the AI `unknown script` (only the server knows the scripts). The exchange's own lines (`Stock: …`) show the
 executions, threshold crossings and mergers. `grep -a "Director [0-9]* (" newgame.log` lists the
 actions; `grep -a "Director 19"` the yearly lines. Debug level 2 dumps the loaded director states.
 
 **Saves**: `CPFD` (per company: personality, raid target, months eligible, months since the last
-dividend cut and defence), `CSV_FINANCE_DIRECTOR`.
+dividend cut and defence, months each holding has been held), `CSV_FINANCE_DIRECTOR`. A save from
+before `CSV_MARKET_SENTIMENT` has no holding periods: its holdings count as held long ago
+(`UINT8_MAX`), so the directors may sell them at once if a rule says so, as they could before.
 
 **Multiplayer.** The review runs in the game loop on every client from game state only (company
 order, `is_ai`, the game RNG, the game settings) and executes with `Command<>::Do()`, so every
@@ -559,7 +668,7 @@ local player.
 | File | Role |
 |------|------|
 | `corporate_gui.h` | Entry points: `Show…Window()`, the Corporate menu, `StockOrder` |
-| `corporate_gui_common.h/.cpp` | **Shared helpers**: number formats, tables of figures, colour icons, the price chart, the shareholder bar |
+| `corporate_gui_common.h/.cpp` | **Shared helpers**: number formats, tables of figures, colour icons, the price chart, the shareholder bar, the order descriptions (`GetStockOrderDescription()`), the sentiment's words (`GetSentimentLevelName()`, `GetSentimentText()`) |
 | `corporate_toolbar_gui.cpp` | The Corporate menu |
 | `stock_exchange_gui.cpp` | Stock exchange: sortable list (`WC_STOCK_EXCHANGE`, number 0) |
 | `company_shares_gui.cpp` | Shares of one company: figures, chart, shareholders, order buttons (`WC_COMPANY_SHARES`, number = company) |
@@ -600,8 +709,15 @@ sortable list, `company_shares_gui.cpp` for a window per company with buttons.
 * Read through `*_func.h` only; change state only by posting commands
   (`Command<CMD_STOCK_TRADE>::Post(STR_ERROR_STOCK_ACTION_FAILED, …)`). No rule or number is derived
   in a window: what is missing becomes a query (pure, tested) in the system's query layer.
-* Query once per invalidation and keep the result; capital quotes, ranges and previews walk the
-  vehicles. Never refresh from `OnGameTick()` or a timer.
+* Query once per invalidation and keep the result, and query capital and merger terms with
+  `StockQueryBasis::LastValuation` (no vehicle walk; the command re-quotes with `Now`). Never
+  refresh from `OnGameTick()` or a timer.
+* The shares window explains the price in words: a sentiment row ("Warm (+5.2%)") and a panel
+  with the level's sentence, the latest news with their effect and age, and the outlook when it
+  differs by 0.5 % or more; the dividend record with its streak, payout and bonus; the retained
+  profits. The dividend order shows the retained profits, the largest dividend they pay and whether
+  the cash covers the quarter; a dividend above the profits is refused in words
+  (`STR_STOCK_ORDER_VERDICT_NOT_COVERED`).
 * The local company can change (cheat, network, takeover): a window remembers the `viewer` it queried
   for and refreshes in `OnPaint()` when `_local_company` differs, as upstream's finances window does.
 * A window per company has the `CompanyID` as window number and `owner` (caption in the company's
@@ -643,13 +759,15 @@ any series of prices.
 **Order dialog pattern** (`stock_order_gui.cpp`): (1) the range the exchange accepts now
 (`GetStock…Range()`; empty → its refusal); (2) the amount: a default (the middle of the range, the
 current dividend), typed (`QueryString`; money in the player's currency, divided by the rate as
-upstream's "give money" does; prices with two decimals) or chosen with a slider over the range;
+upstream's "give money" does, `GetLocalCurrencyRate()`; prices with two decimals,
+`ParseDecimal()`) or chosen with a slider over the range;
 (3) every change and every invalidation quotes again with `Preview…()` and shows a table of terms
 and consequences and a verdict: the refusal in red, a warning in orange (the founder giving up the
 majority, a dividend today's cash does not cover), a note otherwise; an action refused before it is
 priced shows its labels with "-"; (4) confirm is enabled only for an allowed quote, posts the command
 with exactly that amount and closes the dialog. A new order: a `StockOrder` value, a row in
-`_stock_order_texts` and `_stock_order_descriptions`, and a case in `GetRange()`, `Requote()`,
+`_stock_order_texts`, its description in `GetStockOrderDescription()` (`corporate_gui_common.cpp`;
+the shares window's tooltips use it too), and a case in `GetRange()`, `Requote()`,
 `BuildTerms()`, `BuildTermLabels()` and `PostOrder()`.
 
 **Visual verification** (GUI code that was never rendered is wrong in ways the source does not show):
@@ -674,6 +792,54 @@ next; news items slide in, so their steps wait longer (`TOUR_NEWS_WAITS`); upstr
 opens by itself at a new year and is closed too. AI scripts rename their companies after a load, so
 the long-name check renames the human company.
 
+## Multiplayer check (`dev/multiplayer_check.sh`)
+
+`sh dev/multiplayer_check.sh [seed]` (Git Bash; about 4 minutes; prints `MULTIPLAYER CHECK OK`): a
+dedicated server and a headless client on this machine play two network games.
+1. *directors*: a new game with four script AIs and their finance directors; the client founds a
+   company of its own and, from a monthly console script, trades shares (`stock buy me …`), tries a
+   dividend (refused: no profits yet) and an injection, all through the network. 4 years
+   (`MP_YEARS`).
+2. *human*: the server loads `build/gui_scenario/gui.sav` (one made by an older build is migrated
+   on the server's load, and the client gets the migrated map); the client joins as a spectator and the
+   server moves it into the listed human company (`move 2 1`: upstream admits a client to a company
+   only with its key on the company's allow list, and a single-player company's list is empty),
+   which then posts its capital actions and trades; the directors are switched on. 2 years.
+
+**Verdict.** Both processes run at desync debug level 1 (upstream's `commands-out.log`, see
+`docs/debugging_desyncs.md`). Upstream's client disconnects on a random-state mismatch (`sync_err`).
+The corporate layer adds `msg: <date>; <fract>; corporate state <hash>`, written once per economy
+day by every process (`LogCorporateStateDigest()` in `CorporateOnStateGameLoopEnd()`): an FNV-1a
+hash of `DescribeCorporateState()`, the dump of every subsystem (`CorporateSubsystem::dump`:
+ledger, climate, stock market, directors). A difference that leaves the random generator alone (a
+trade on other terms, another valuation) shows there too. The check passes when the client played
+to the server's last day, without a sync error, with the same digest every day. `MP_DESYNC_LEVEL=2`
+also writes the full dump on the first day of every month (`corporate …` lines): diff them to find
+the field. The `msg:` prefix keeps the lines out of upstream's command replay. A new subsystem's
+state belongs in its `dump`, or the check cannot see it.
+
+**Isolation.** The server binds to `127.0.0.1:<MP_PORT>` only (`-D 127.0.0.1:3999`: TCP and UDP),
+and the check fails if netstat shows either process listening anywhere else; loopback sockets do
+not trigger the firewall prompt. `server_game_type = local` (no game coordinator, invisible),
+`use_relay_service = never`, `participate_survey = no`; nothing opens the content service. The
+dedicated server allocates a console window on Windows (`CreateConsole()`): it is started hidden
+through `dev/multiplayer_process.ps1 -Start` and closes with the server, which quits by itself after
+the last month (a chain of `schedule on-next-calendar-month` scripts). The client runs `-vnull` and
+is stopped when the server has gone. A trap stops both on any exit; a watchdog
+(`multiplayer_process.ps1 -Watch`) stops them should the shell itself be killed.
+
+**What it found.** (1) The headless client never finished joining: upstream sent a frame's sync
+packet after its frame packet, and a client that never sleeps played the frame before it knew of
+the check (fixed, see "Upstream touchpoints"). (2) A hidden process on Windows 11 sleeps in steps of
+15.6 ms (the timer resolution it asked for is ignored while no window of it is visible), and the
+dedicated server's console poll waits 1 ms per tick, so it ran at about 70 ticks a second whatever
+the speed; `-Start` exempts the process (`SetProcessInformation(ProcessPowerThrottling,
+IGNORE_TIMER_RESOLUTION)`), and the server then runs the 2000 % the check asks for (`corporate speed
+2000` on the server). (3) No desync of the corporate layer: 1461 and 717 days with identical
+digests. **Not covered**: a GUI client, several clients, a client joining in the middle of a game
+it has not seen from the start of a phase, a merger of the client's own company, a server save and
+reload during the game.
+
 ## Traps
 
 * **Assertions are on** in the dev build (`-DOPTION_USE_ASSERTS=ON` in `dev/build.cmd`), but release
@@ -697,6 +863,18 @@ the long-name check renames the human company.
   console window and rebinds stderr to it (so `SMOKE_ARGS=-d…` output is lost too). To capture debug
   output, put `debug_level corporate=N` in `scripts/autoexec.scr` under the *working directory*, run
   from there without `-d`, and redirect stderr (see "Verification").
+* **Hidden or headless processes on Windows** (the multiplayer check): a process without a visible
+  window sleeps in 15.6 ms steps on Windows 11 (start it through `dev/multiplayer_process.ps1
+  -Start`); a `-vnull` client never sleeps, which upstream's sync handshake did not expect (fixed,
+  see the touchpoints); `fmt::print` to a redirected stderr or to a `script` log is buffered, so a
+  process stopped with `taskkill /F` loses its last lines (close and reopen the `script` log to
+  write it out; let a server quit by itself).
+* Network games of single-player saves: a company's allow list is empty, so a joining client is
+  made a spectator by the server while it may still think it plays the company it asked for; its
+  first command as that company gets it kicked ("wrong company-id"). Join as a spectator and
+  `move <client> <company>` on the server.
+* Background jobs of a non-interactive shell ignore SIGINT, so `kill -INT` of a check started with
+  `&` does nothing (and its trap cannot be set); test Ctrl-C with `set -m`.
 * Debug levels used: 0 = data damage (also a broken invariant of the stock market, a director's
   command failing after its quote was accepted), 1 = lifecycle (company founded/removed/merged,
   after load, a director's personality), the climate (phase changes, one line per year), the stock
@@ -765,6 +943,9 @@ sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~
                                                        # versus save -> load in the middle, must end in identical states
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK
 sh dev/gui_screens.sh                                  # GUI SCREENS OK; look at build/gui_screens/screenshot/*.png
+sh dev/multiplayer_check.sh [seed]                     # MULTIPLAYER CHECK OK (~4 min, 127.0.0.1 only): server + client,
+                                                       # identical corporate state every day (see "Multiplayer check")
+./build/openttd_test.exe "Stock market - buying every share below fair value*"   # the strategy statistics (INFO lines with -s)
 grep -a "Stock news:" build/smoke/newgame.log          # what the newspaper made of every stake change
 ```
 

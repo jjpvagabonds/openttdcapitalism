@@ -9,8 +9,10 @@
 
 #include "../stdafx.h"
 #include "corporate_gui_common.h"
+#include "stock_calc.h"
 #include "stock_func.h"
 
+#include "../company_base.h"
 #include "../core/geometry_func.hpp"
 #include "../gfx_func.h"
 #include "../palette_func.h"
@@ -167,6 +169,112 @@ StringID GetStakeLevelName(StakeLevel level)
 		case StakeLevel::Control: return STR_STOCK_LEVEL_CONTROL;
 		default: return STR_EMPTY;
 	}
+}
+
+/**
+ * Get the name of a level of market sentiment, as the windows show it.
+ * @param level The level.
+ * @return The name, e.g. "Cool".
+ */
+StringID GetSentimentLevelName(SentimentLevel level)
+{
+	switch (level) {
+		case SentimentLevel::Gloomy: return STR_STOCK_SENTIMENT_GLOOMY;
+		case SentimentLevel::Cool: return STR_STOCK_SENTIMENT_COOL;
+		case SentimentLevel::Warm: return STR_STOCK_SENTIMENT_WARM;
+		case SentimentLevel::Enthusiastic: return STR_STOCK_SENTIMENT_ENTHUSIASTIC;
+		default: return STR_STOCK_SENTIMENT_NEUTRAL;
+	}
+}
+
+/**
+ * Get the description of an order, as its button's tooltip and the order dialog explain it.
+ * @param order The order.
+ * @return The description.
+ */
+StringID GetStockOrderDescription(StockOrder order)
+{
+	switch (order) {
+		case StockOrder::Ipo: return STR_STOCK_ORDER_IPO_DESCRIPTION;
+		case StockOrder::Issue: return STR_STOCK_ORDER_ISSUE_DESCRIPTION;
+		case StockOrder::Buyback: return STR_STOCK_ORDER_BUYBACK_DESCRIPTION;
+		case StockOrder::Inject: return STR_STOCK_ORDER_INJECT_DESCRIPTION;
+		case StockOrder::Dividend: return STR_STOCK_ORDER_DIVIDEND_DESCRIPTION;
+		case StockOrder::Buy: return STR_STOCK_ORDER_BUY_DESCRIPTION;
+		case StockOrder::Sell: return STR_STOCK_ORDER_SELL_DESCRIPTION;
+		case StockOrder::Merge: return STR_STOCK_ORDER_MERGE_DESCRIPTION;
+		default: NOT_REACHED();
+	}
+}
+
+/** Smallest outlook the shares window mentions (0.5 %): below it the fading of the news moves the price less than a day of the market's mood. */
+static constexpr BasisPoints SENTIMENT_OUTLOOK_SHOWN{50};
+
+/**
+ * Get the name of the other company of a piece of sentiment news, which may have ceased to exist.
+ * @param company The company.
+ * @return Its name, or a phrase for a company that is gone.
+ */
+static std::string GetSentimentNewsCompanyName(CompanyID company)
+{
+	if (!Company::IsValidID(company)) return GetString(STR_STOCK_SENTIMENT_NEWS_FORMER_COMPANY);
+	return GetString(STR_COMPANY_NAME, company);
+}
+
+/**
+ * Get what a piece of sentiment news was about, in words.
+ * @param news The news.
+ * @return The text, e.g. "dividend cut".
+ */
+static std::string GetSentimentNewsName(const SentimentNews &news)
+{
+	switch (news.kind) {
+		case SentimentNewsKind::DividendRaised: return GetString(STR_STOCK_SENTIMENT_NEWS_DIVIDEND_RAISED);
+		case SentimentNewsKind::DividendCut: return GetString(STR_STOCK_SENTIMENT_NEWS_DIVIDEND_CUT);
+		case SentimentNewsKind::DividendMissed: return GetString(STR_STOCK_SENTIMENT_NEWS_DIVIDEND_MISSED);
+		case SentimentNewsKind::EarningsAboveTrend: return GetString(STR_STOCK_SENTIMENT_NEWS_EARNINGS_ABOVE);
+		case SentimentNewsKind::EarningsBelowTrend: return GetString(STR_STOCK_SENTIMENT_NEWS_EARNINGS_BELOW);
+		case SentimentNewsKind::TakeoverSpeculation: return GetString(STR_STOCK_SENTIMENT_NEWS_SPECULATION, GetSentimentNewsCompanyName(news.other));
+		case SentimentNewsKind::SpeculationFades: return GetString(STR_STOCK_SENTIMENT_NEWS_SPECULATION_FADES, GetSentimentNewsCompanyName(news.other));
+		case SentimentNewsKind::Takeover: return GetString(STR_STOCK_SENTIMENT_NEWS_TAKEOVER);
+		default: return {};
+	}
+}
+
+/**
+ * Get the shares window's text on the market sentiment: how the market feels about a listed
+ * company, how far that puts its price from the fair value, the news that moved it lately, and
+ * where the fading of that news leaves the price in a year if nothing else changes.
+ * @param company The company.
+ * @return The text.
+ */
+std::string GetSentimentText(CompanyID company)
+{
+	const StockQuoteInfo quote = GetStockQuote(company);
+	if (!quote.listed) return GetString(STR_COMPANY_SHARES_SENTIMENT_PRIVATE);
+
+	const BasisPoints gap = GetPriceGap(quote.price, quote.fair_value);
+	StringID level_text;
+	switch (quote.sentiment_level) {
+		case SentimentLevel::Gloomy: level_text = STR_COMPANY_SHARES_SENTIMENT_TEXT_GLOOMY; break;
+		case SentimentLevel::Cool: level_text = STR_COMPANY_SHARES_SENTIMENT_TEXT_COOL; break;
+		case SentimentLevel::Warm: level_text = STR_COMPANY_SHARES_SENTIMENT_TEXT_WARM; break;
+		case SentimentLevel::Enthusiastic: level_text = STR_COMPANY_SHARES_SENTIMENT_TEXT_ENTHUSIASTIC; break;
+		default: level_text = STR_COMPANY_SHARES_SENTIMENT_TEXT_NEUTRAL; break;
+	}
+	std::string text = GetString(level_text, GetCorporatePercentString(BasisPoints{std::abs(gap.base())}));
+
+	std::string items;
+	for (const SentimentNews &news : GetStockSentimentNews(company)) {
+		const std::string age = news.age_months == 0 ? GetString(STR_STOCK_SENTIMENT_NEWS_THIS_MONTH) : GetString(STR_STOCK_SENTIMENT_NEWS_MONTHS_AGO, news.age_months);
+		const std::string item = GetString(STR_STOCK_SENTIMENT_NEWS_ITEM, GetSentimentNewsName(news), GetCorporateChangeString(news.impact), age);
+		items = items.empty() ? item : GetString(STR_STOCK_SENTIMENT_NEWS_LIST, items, item);
+	}
+	text = GetString(STR_COMPANY_SHARES_SENTIMENT_JOIN, text, items.empty() ? GetString(STR_COMPANY_SHARES_SENTIMENT_NO_NEWS) : GetString(STR_COMPANY_SHARES_SENTIMENT_NEWS, items));
+	if (std::abs(quote.outlook.base()) >= SENTIMENT_OUTLOOK_SHOWN.base()) {
+		text = GetString(STR_COMPANY_SHARES_SENTIMENT_JOIN, text, GetString(STR_COMPANY_SHARES_SENTIMENT_OUTLOOK, GetCorporateChangeString(quote.outlook)));
+	}
+	return text;
 }
 
 /* Tables of figures. */

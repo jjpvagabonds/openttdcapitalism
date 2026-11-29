@@ -28,6 +28,12 @@
 /** Shares of one issuer held by each company, indexed by the holder. */
 using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
 
+/** A price per company, indexed by the company. */
+using CompanyPrices = TypedIndexContainer<std::array<SharePrice, MAX_COMPANIES>, CompanyID>;
+
+/** Stake level of every company in one issuer, indexed by the holder. */
+using StakeLevels = TypedIndexContainer<std::array<StakeLevel, MAX_COMPANIES>, CompanyID>;
+
 /**
  * One company as the stock exchange sees it. Every company is an issuer: founded with founder
  * shares only and unlisted; an IPO lists it, after which the public and other companies hold
@@ -41,13 +47,19 @@ struct StockIssuer {
 	ShareCount public_shares{0}; ///< Shares held by the public: the float.
 	CompanyShares holdings{}; ///< Shares held by other companies, by holder.
 
-	SharePrice base_price{0}; ///< Listed only: price without order pressure; follows the fair value daily, with noise.
-	SharePrice order_pressure{0}; ///< Listed only: price offset left by recent trades; fades daily.
-	SharePrice previous_close{0}; ///< Listed only: market price at the end of the previous economy day.
+	MarketSentiment sentiment{}; ///< Listed only: the market's opinion on top of the fair value; neutral at the IPO.
+	CompanyPrices pressure{}; ///< Listed only: each trader's price impact in these shares this month (the issuer's own entry: its buybacks); renewed monthly.
+	SharePrice previous_close{0}; ///< Listed only: settled price at the end of the previous economy day; zero before the first one.
 	Valuation valuation{}; ///< Valuation of the last revaluation (monthly, quarterly and after every action of the exchange).
 
 	SharePrice dividend_per_share{0}; ///< Dividend per share the company declared; paid every quarter.
 	DividendRecord dividend_record{}; ///< Record of paying dividends.
+	/**
+	 * Retained earnings: every complete quarter's profit since the company was founded, less every
+	 * dividend it paid; negative after losses. Dividends are paid out of it only, so capital raised
+	 * (issues, injections) and borrowed money can never be paid out as dividends.
+	 */
+	Money retained_earnings = 0;
 
 	ShareCount issued_this_year{0}; ///< New shares issued this economy year (IPO and follow-on issues).
 	ShareCount issue_allowance_base = STOCK_FOUNDER_SHARES; ///< Shares outstanding at the start of the economy year (or at the IPO); the issue allowance is a share of it.
@@ -64,20 +76,22 @@ struct StockIssuer {
 
 	Money fortune = 0; ///< The founder's banked fortune.
 
-	std::vector<SharePrice> daily_closes{}; ///< Market price at the end of each of the last #STOCK_HISTORY_DAYS days, oldest first.
-	std::vector<SharePrice> monthly_closes{}; ///< Market price at the end of each of the last #STOCK_HISTORY_MONTHS months, oldest first.
+	std::vector<SharePrice> daily_closes{}; ///< Settled price at the end of each of the last #STOCK_HISTORY_DAYS days, oldest first.
+	std::vector<SharePrice> monthly_closes{}; ///< Settled price at the end of each of the last #STOCK_HISTORY_MONTHS months, oldest first.
 
 	/**
-	 * Get the market price.
-	 * @return Base price plus order pressure; meaningful for listed companies only.
+	 * Get the market sentiment.
+	 * @return The whole sentiment; neutral while unlisted.
 	 */
-	SharePrice GetMarketPrice() const { return ::GetMarketPrice(this->base_price, this->order_pressure); }
+	BasisPoints GetSentiment() const { return this->listed ? GetTotalSentiment(this->sentiment) : BASIS_POINTS_NONE; }
 
 	/**
-	 * Get the price the founder's shares are valued at for the score.
-	 * @return The market price when listed, the private value per share (GetPrivateValuePerShare()) otherwise.
+	 * Get the settled price: the one price of the company's shares the exchange shows and the score
+	 * counts. Nothing else defines a price the score uses. Trades do not move it (a trader's impact
+	 * is that trader's own), so neither a buyback nor a friend's purchase lifts the founder's score.
+	 * @return The fair value times the sentiment when listed (GetSettledPrice()), the private value per share (GetPrivateValuePerShare()) otherwise.
 	 */
-	SharePrice GetScorePrice() const { return this->listed ? this->GetMarketPrice() : GetPrivateValuePerShare(this->valuation, this->total_shares); }
+	SharePrice GetSettledPrice() const { return this->listed ? ::GetSettledPrice(this->valuation.fair_value, this->GetSentiment()) : GetPrivateValuePerShare(this->valuation, this->total_shares); }
 
 	ShareCount GetSharesHeldByCompanies() const;
 };
@@ -114,6 +128,7 @@ struct StockMergerRequest {
 struct DividendResult {
 	bool declared = false; ///< Whether the company declared a dividend.
 	bool paid = false; ///< Whether it was paid; false for a missed dividend.
+	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash.
 	Money total = 0; ///< Total payout, paid or not.
 	StockSettlement settlement{}; ///< The payments, when paid.
 };
@@ -149,12 +164,14 @@ public:
 	StockQuote QuoteMerger(const StockMergerRequest &request) const;
 	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
 	StockOrderPreview PreviewMerger(const StockMergerRequest &request) const;
+	Money EstimateStakeCost(CompanyID trader, CompanyID issuer, ShareCount shares) const;
 
 	void AdvanceDay(CompanyID company, BasisPoints noise);
 	void AdvanceMonth();
 	void ShiftQuarter();
+	void RetainQuarterProfit(CompanyID company, Money profit);
 	DividendResult PayDividend(CompanyID company, Money available_cash);
-	void ReactToResults(CompanyID company);
+	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();
 
 	StockSettlement SettleAcquisition(CompanyID absorbed, CompanyID acquirer, const RetiredFounder &identity);
@@ -162,6 +179,7 @@ public:
 
 	uint RepairOrphanedHoldings();
 	std::optional<std::string> FindInconsistency() const;
+	void SetRetainedEarnings(CompanyID company, Money retained_earnings);
 
 private:
 	/** A payment to one party when a company buys out its shareholders or pays a dividend. */
@@ -174,6 +192,9 @@ private:
 
 	StockIssuer &GetMutable(CompanyID company);
 	void BookCompanyFlow(StockSettlement &settlement, CompanyID company, LedgerCategory category, Money amount);
+	void ReportStakeChanges(CompanyID issuer_id, const StakeLevels &before, StockSettlement &settlement, CompanyID ignored_holder = CompanyID::Invalid());
+	SharePrice GetFreshSettledPrice(const StockIssuer &issuer, const Valuation &valuation) const;
+	void DescribeCapitalActionAfter(const StockCapitalRequest &request, const StockQuote &quote, StockMarket &after, StockOrderPreview &preview) const;
 
 	StockQuote QuoteIpo(const StockCapitalRequest &request) const;
 	StockQuote QuoteIssue(const StockCapitalRequest &request) const;

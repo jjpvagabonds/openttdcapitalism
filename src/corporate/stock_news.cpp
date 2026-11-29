@@ -21,7 +21,7 @@
  *   can do now and how to defend (later crossings of that level get the short item), and a
  *   contender or controller falls back;
  * - it may list for the first time: what a listing gives and what it costs;
- * - its dividend was missed for lack of cash;
+ * - its dividend was missed, for lack of cash or because its retained profits no longer covered it;
  * - it was taken over (the player becomes a spectator).
  *
  * Everything here is display: news items are local and nothing is saved. The memory of reported
@@ -118,7 +118,7 @@ void SeedStockNews()
 		for (CompanyID holder = CompanyID::Begin(); holder < MAX_COMPANIES; ++holder) {
 			ReportedStake(issuer, holder) = GetStakeLevel(state.holdings[holder], state.total_shares);
 		}
-		if (state.listed || !GetStockCapitalActionRange(issuer, StockCapitalAction::Ipo).IsEmpty()) _listing_advice_given.Set(issuer);
+		if (state.listed || !GetStockCapitalActionRange(issuer, StockCapitalAction::Ipo, StockQueryBasis::LastValuation).IsEmpty()) _listing_advice_given.Set(issuer);
 	}
 }
 
@@ -269,7 +269,7 @@ void AdviseStockListing()
 {
 	const CompanyID company = _local_company;
 	if (!_stock_market.HasCompany(company) || _listing_advice_given.Test(company)) return;
-	if (_stock_market.Get(company).listed || GetStockCapitalActionRange(company, StockCapitalAction::Ipo).IsEmpty()) return;
+	if (_stock_market.Get(company).listed || GetStockCapitalActionRange(company, StockCapitalAction::Ipo, StockQueryBasis::LastValuation).IsEmpty()) return;
 
 	_listing_advice_given.Set(company);
 	Debug(corporate, 1, "Stock news: advice to the local company: it may list now");
@@ -278,17 +278,19 @@ void AdviseStockListing()
 }
 
 /**
- * Tell the local company that its dividend was missed for lack of cash.
+ * Tell the local company that its dividend was missed, for lack of cash or because its retained
+ * profits no longer covered it.
  * @param company The company whose dividend was missed; nothing is posted unless it is the local company.
- * @param total The payout it could not afford.
+ * @param total The payout it could not make.
  * @param dividend The dividend per share.
+ * @param covered_by_profits Whether the retained earnings covered it, so that only the cash was short.
  */
-void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend)
+void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits)
 {
 	if (company != _local_company || !CanPostStockNews()) return;
 	Debug(corporate, 1, "Stock news: advice to the local company: its dividend was missed");
-	AddNewsItem(GetEncodedString(STR_STOCK_ADVICE_DIVIDEND_MISSED, GetNewsCompanyName(company), total, GetStockPriceString(dividend), STOCK_DIVIDEND_MISS_PENALTY_QUARTERS),
-			NewsType::Advice, NewsStyle::Normal, {});
+	const StringID text = covered_by_profits ? STR_STOCK_ADVICE_DIVIDEND_MISSED : STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED;
+	AddNewsItem(GetEncodedString(text, GetNewsCompanyName(company), total, GetStockPriceString(dividend)), NewsType::Advice, NewsStyle::Normal, {});
 }
 
 /**
@@ -320,7 +322,8 @@ void PostStockNewsSample(uint sample, CompanyID rival)
 		case 0: AddNewsItem(GetRivalStakeAdvice(rival, StakeLevel::None, StakeLevel::Disclosure), NewsType::Advice, NewsStyle::Normal, {}); break;
 		case 1: AddNewsItem(GetRivalStakeAdvice(rival, StakeLevel::Tender, StakeLevel::Control), NewsType::Advice, NewsStyle::Normal, {}); break;
 		case 2: AddNewsItem(GetListingAdvice(local), NewsType::Advice, NewsStyle::Normal, {}); break;
-		case 3: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}); break;
+		case 3: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, true); break;
+		case 4: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, false); break;
 		default: AddNewsItem(GetStakeNews(local, rival, StakeLevel::Insider, StakeLevel::Tender), NewsType::Economy, NewsStyle::Normal, {}); break;
 	}
 }

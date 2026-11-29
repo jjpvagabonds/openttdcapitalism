@@ -18,6 +18,7 @@
 #define STOCK_BASE_H
 
 #include "corporate_subsystem.h"
+#include "stock_func.h"
 #include "stock_market.h"
 
 /** The stock exchange of the game. */
@@ -26,12 +27,12 @@ extern StockMarket _stock_market;
 /** Lifecycle and periodic callbacks of the stock exchange. */
 extern const CorporateSubsystem _stock_subsystem;
 
-CompanyFundamentals GatherCompanyFundamentals(CompanyID company);
+CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
 StockRefusal CheckStockActor(CompanyID company);
 
-StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalAction action, int64_t amount);
+StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis);
 StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
-StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target);
+StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, StockQueryBasis basis);
 
 void ExecuteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount);
 void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
@@ -42,8 +43,6 @@ bool IsLocalFounderRetired();
 void SetLocalFounderRetired(bool retired);
 bool IsLocalPlayerRetiredSpectator();
 
-std::string FormatSharePrice(SharePrice price);
-
 void RegisterStockConsoleCommands();
 
 /* The newspaper (stock_news.cpp): local display, nothing of it is saved. */
@@ -53,11 +52,11 @@ void ForgetStockNewsOfCompany(CompanyID company);
 void AnnounceStockStakes();
 void AnnounceStockListing(CompanyID company, ShareCount shares, Money value);
 void AdviseStockListing();
-void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend);
+void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits);
 void AnnounceLocalCompanyTakenOver(CompanyID acquirer, Money payout, Money net_worth);
 
 /** Number of sample news items PostStockNewsSample() knows, for checking their layout. */
-static constexpr uint STOCK_NEWS_SAMPLES = 5;
+static constexpr uint STOCK_NEWS_SAMPLES = 6;
 void PostStockNewsSample(uint sample, CompanyID rival);
 
 #endif /* STOCK_BASE_H */

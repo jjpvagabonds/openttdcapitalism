@@ -18,6 +18,7 @@
 
 #include "../3rdparty/catch2/catch.hpp"
 
+#include "../corporate/climate_balance.h"
 #include "../corporate/stock_market.h"
 
 #include "../safeguards.h"
@@ -52,20 +53,26 @@ private:
 	uint64_t state; ///< State of the generator.
 };
 
+/** Quarters of accounts every company of the test economy has. */
+static constexpr int64_t ACCOUNT_QUARTERS = 12;
+
 /** The game, as far as the stock exchange model sees it. */
 class TestEconomy {
 public:
 	StockMarket market; ///< The model under test.
 	CompanyMoney cash{}; ///< Every company's cash.
 	CompanyMoney vehicles{}; ///< Every company's vehicle value.
-	CompanyMoney quarterly_profit{}; ///< Every company's profit per quarter.
+	CompanyMoney quarterly_profit{}; ///< Every company's profit per quarter: of the quarter in progress, which CloseQuarter() books.
+	TypedIndexContainer<std::array<std::array<Money, STOCK_PROFIT_QUARTERS>, MAX_COMPANIES>, CompanyID> profit_history{}; ///< Every company's profit of its last complete quarters, the most recent first.
+	CompanyMoney loans{}; ///< Every company's loan; its cash includes what it borrowed.
 	Money public_money = 0; ///< Net money the public received.
 	Money fees = 0; ///< Fees collected.
 	BasisPoints multiple{120'000}; ///< Market multiple.
 	std::vector<StakeChange> stake_changes; ///< Every threshold crossing so far.
 
 	/**
-	 * Found a company.
+	 * Found a company. Its accounts have twelve quarters at its profit (Fundamentals()), and its
+	 * retained earnings are those twelve quarters' profits: as if it had earned them since it was founded.
 	 * @param company The company.
 	 * @param initial_cash Its cash.
 	 * @param vehicle_value Value of its vehicles.
@@ -77,6 +84,8 @@ public:
 		this->cash[company] = initial_cash;
 		this->vehicles[company] = vehicle_value;
 		this->quarterly_profit[company] = profit;
+		this->profit_history[company].fill(profit);
+		this->market.SetRetainedEarnings(company, MulDivSaturating(static_cast<int64_t>(profit), ACCOUNT_QUARTERS, 1, Rounding::Down));
 		this->RevalueAll();
 	}
 
@@ -90,8 +99,9 @@ public:
 		CompanyFundamentals fundamentals;
 		fundamentals.vehicle_value = this->vehicles[company];
 		fundamentals.cash = this->cash[company];
-		fundamentals.quarterly_profit.fill(this->quarterly_profit[company]);
-		fundamentals.quarters = 12;
+		fundamentals.loan = this->loans[company];
+		fundamentals.quarterly_profit = this->profit_history[company];
+		fundamentals.quarters = ACCOUNT_QUARTERS;
 		return fundamentals;
 	}
 
@@ -264,6 +274,39 @@ public:
 	}
 
 	/**
+	 * Close a quarter, as the shell does: every company's profit of the quarter is retained, the
+	 * quarters of profit adjustments shift, the companies are valued and the market reacts.
+	 * @param keep_cash Whether the profit stays in the company as cash; otherwise it is spent (on
+	 *                  track, say), so the book value stays as it was.
+	 */
+	void CloseQuarter(bool keep_cash = true)
+	{
+		this->market.ShiftQuarter();
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (!this->market.HasCompany(company)) continue;
+			auto &history = this->profit_history[company];
+			std::copy_backward(history.begin(), history.end() - 1, history.end());
+			history[0] = this->quarterly_profit[company];
+			this->market.RetainQuarterProfit(company, this->quarterly_profit[company]);
+			if (keep_cash) this->cash[company] += this->quarterly_profit[company];
+		}
+		this->RevalueAll();
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (this->market.HasCompany(company)) this->market.ReactToResults(company, this->Fundamentals(company));
+		}
+	}
+
+	/**
+	 * Get the net worth of a company's founder: the score.
+	 * @param company The company.
+	 * @return The net worth.
+	 */
+	Money Score(CompanyID company) const
+	{
+		return this->market.GetFounderNetWorth(company);
+	}
+
+	/**
 	 * Buy shares of an issuer month by month, as much as allowed, until a stake is reached.
 	 * @param trader The buyer.
 	 * @param issuer The issuer.
@@ -358,9 +401,13 @@ TEST_CASE("Stock market - IPO eligibility and terms", "[corporate]")
 	CHECK(issuer.listed);
 	CHECK(issuer.total_shares == 14'000);
 	CHECK(issuer.public_shares == 4'000);
-	CHECK(issuer.GetMarketPrice() == quote.price);
-	/* The public's new shares are worth more than it paid: the IPO is priced to sell. */
-	CHECK(issuer.valuation.fair_value > quote.price);
+	/* The shares open at the market value of the listed company: its fair value with the proceeds. The
+	 * public's new shares are worth more than it paid (the IPO is priced to sell), but nobody else can
+	 * buy at the offer price. */
+	CHECK(quote.price_after == GetPricePerShare(2'940'000 + quote.cash, ShareCount{14'000}, Rounding::Down));
+	CHECK(issuer.GetSettledPrice() == quote.price_after);
+	CHECK(issuer.valuation.fair_value == quote.price_after);
+	CHECK(issuer.GetSettledPrice() > quote.price);
 	CHECK(economy.Capital(ALPHA, StockCapitalAction::Ipo, 1'000).refusal == StockRefusal::AlreadyListed);
 	/* An IPO of 4000 of 14'000 leaves no follow-on allowance this year. */
 	CHECK(economy.Capital(ALPHA, StockCapitalAction::Issue, 1).refusal == StockRefusal::IssueAllowanceExceeded);
@@ -405,7 +452,7 @@ TEST_CASE("Stock market - lifecycle: IPO, trading, dividends, stake building and
 
 	/* Merger: everyone else is bought out at the market (or fair value) plus 15 %, the founder into the fortune. */
 	const StockIssuer target = economy.market.Get(ALPHA);
-	const SharePrice merger_price = GetMergerPrice(target.GetMarketPrice(), economy.market.Value(ALPHA, economy.Fundamentals(ALPHA), economy.multiple).fair_value);
+	const SharePrice merger_price = GetMergerPrice(target.GetSettledPrice(), economy.market.Value(ALPHA, economy.Fundamentals(ALPHA), economy.multiple).fair_value);
 	const Money fortune_before = target.fortune;
 	const Money alpha_cash = economy.cash[ALPHA];
 	const StockQuote merger = economy.Merge(BETA, ALPHA);
@@ -586,9 +633,10 @@ TEST_CASE("Stock market - issue then buyback: no round trip through the public",
 	CHECK(economy.Capital(ALPHA, StockCapitalAction::Buyback, 100).refusal == StockRefusal::CapitalCoolingOff);
 	economy.Months(1);
 
-	/* Even with the market pushed far down, buying the shares back costs more than the issue raised. */
+	/* Even with the market as cool on the company as it gets, buying the shares back costs more than the issue raised. */
 	StockIssuer &issuer = economy.market.issuers.Get(ALPHA);
-	issuer.order_pressure = ClampOrderPressure(SharePrice{-issuer.base_price.base()}, issuer.base_price);
+	issuer.sentiment.mood = BasisPoints{-STOCK_SENTIMENT_MOOD_MAX.base()};
+	issuer.sentiment.news = BasisPoints{-STOCK_SENTIMENT_NEWS_MAX.base()};
 	const SharePrice net_issue_price = GetPricePerShare(ipo.cash, ipo.shares, Rounding::Down);
 	Money spent = 0;
 	ShareCount bought{0};
@@ -618,11 +666,13 @@ TEST_CASE("Stock market - pumping the price before an issue does not pay", "[cor
 
 	const StockQuote calm = economy.market.QuoteCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Issue, 1'000));
 	REQUIRE(calm.IsAllowed());
-	/* A colluding company pushes the market price up as far as it can for a day. */
-	const SharePrice price_before = economy.market.Get(ALPHA).GetMarketPrice();
+	/* A colluding company buys as much as it can: only its own next purchase gets dearer, the price everybody sees does not move. */
+	const SharePrice price_before = economy.market.Get(ALPHA).GetSettledPrice();
 	const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]});
-	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, range.max).IsAllowed());
-	CHECK(economy.market.Get(ALPHA).GetMarketPrice() > price_before);
+	const StockQuote pump = economy.Trade(BETA, StockTradeAction::Buy, ALPHA, range.max);
+	REQUIRE(pump.IsAllowed());
+	CHECK(pump.price_after > price_before);
+	CHECK(economy.market.Get(ALPHA).GetSettledPrice() == price_before);
 	/* The issue is priced off fundamentals: the pump changed nothing. */
 	const StockQuote pumped = economy.market.QuoteCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Issue, 1'000));
 	CHECK(pumped.price == calm.price);
@@ -642,10 +692,13 @@ TEST_CASE("Stock market - dumping before a buyback or injection does not pay", "
 	REQUIRE(economy.Dividend(ALPHA).paid);
 
 	const SharePrice fair_value = economy.market.Get(ALPHA).valuation.fair_value;
-	/* Beta dumps its holding for a day. */
+	/* Beta dumps its holding: its own sales get cheaper, the price everybody sees does not move; and with the market cool on Alpha the price is below fair value. */
+	economy.market.issuers.Get(ALPHA).sentiment.mood = BasisPoints{-1'500};
+	const SharePrice settled = economy.market.Get(ALPHA).GetSettledPrice();
 	const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Sell, ALPHA, ShareCount{0}, economy.cash[BETA]});
 	REQUIRE(economy.Trade(BETA, StockTradeAction::Sell, ALPHA, range.max).IsAllowed());
-	CHECK(economy.market.Get(ALPHA).GetMarketPrice() < fair_value);
+	CHECK(economy.market.Get(ALPHA).GetSettledPrice() == settled);
+	CHECK(settled < fair_value);
 
 	const StockQuote buyback = economy.market.QuoteCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Buyback, 100));
 	REQUIRE(buyback.IsAllowed());
@@ -727,13 +780,19 @@ TEST_CASE("Stock market - dividends: split, misses and unlisted companies", "[co
 	/* The dividend received and the broker fee are the exchange's own flows, which valuations leave out. */
 	CHECK(economy.market.Get(BETA).profit_adjustments[0] == beta_buy.fee - 83);
 
-	/* Not enough cash: the dividend is missed, nothing moves, the record suffers. */
+	/* Not enough cash: the dividend is missed, nothing moves, the record ends and the market cools. */
+	economy.market.SetRetainedEarnings(ALPHA, 100'000'000);
 	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, 1'000 * SHARE_PRICE_SCALE).IsAllowed());
+	const BasisPoints sentiment_before = economy.market.Get(ALPHA).GetSentiment();
 	result = economy.Dividend(ALPHA);
 	CHECK(result.declared);
 	CHECK_FALSE(result.paid);
+	CHECK(result.covered_by_profits);
 	CHECK(result.settlement.flows.empty());
-	CHECK(economy.market.Get(ALPHA).dividend_record.penalty_quarters == STOCK_DIVIDEND_MISS_PENALTY_QUARTERS);
+	CHECK(economy.market.Get(ALPHA).dividend_record.streak == 0);
+	CHECK(economy.market.Get(ALPHA).GetSentiment().base() == sentiment_before.base() - STOCK_SENTIMENT_DIVIDEND_MISS.base());
+	CHECK(economy.market.Get(ALPHA).sentiment.recent.front().kind == SentimentNewsKind::DividendMissed);
+	CHECK(economy.market.Get(ALPHA).retained_earnings == 100'000'000);
 	CHECK(economy.TotalMoney() == total);
 }
 
@@ -744,32 +803,42 @@ TEST_CASE("Stock market - a listing does not create net worth out of nothing", "
 	TestEconomy economy;
 	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
 	const Money private_worth = economy.market.GetFounderNetWorth(ALPHA);
+	const Money earnings_value_before = economy.market.Get(ALPHA).valuation.fair_equity - economy.market.Get(ALPHA).valuation.book_value;
 	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE / 2).IsAllowed());
 	REQUIRE(economy.Dividend(ALPHA).paid);
-	REQUIRE(economy.market.Get(ALPHA).dividend_record.streak == 0);
 	CHECK(economy.market.Get(ALPHA).fortune == 5'000);
-	CHECK(economy.market.GetFounderNetWorth(ALPHA) == private_worth);
+	/* The money moved changes nothing; the first quarter of a dividend record adds a sliver to the multiple (a tenth of the earnings paid out, a twelfth of the full length). */
+	const BasisPoints bonus = GetDividendRecordAdjustment(economy.market.Get(ALPHA).dividend_record);
+	CHECK(bonus == BasisPoints{STOCK_DIVIDEND_RECORD_MAX_BONUS.base() * 1'000 / STOCK_DIVIDEND_RECORD_FULL_PAYOUT.base() / STOCK_DIVIDEND_RECORD_FULL_QUARTERS});
+	const Money gain = economy.market.GetFounderNetWorth(ALPHA) - private_worth;
+	CHECK(gain >= 0);
+	CHECK(gain <= ApplyBasisPoints(earnings_value_before, bonus, Rounding::Up));
+	const Money with_record = economy.market.GetFounderNetWorth(ALPHA);
 	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::InjectFortune, 5'000).IsAllowed());
-	CHECK(economy.market.GetFounderNetWorth(ALPHA) == private_worth);
+	CHECK(economy.market.GetFounderNetWorth(ALPHA) == with_record);
 
 	/* The private value is the fair value less the discount on the earnings value only. */
-	const Valuation &valuation = economy.market.Get(ALPHA).valuation;
+	TestEconomy fresh;
+	fresh.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	const Valuation &valuation = fresh.market.Get(ALPHA).valuation;
 	const Money earnings_value = valuation.fair_equity - valuation.book_value;
 	REQUIRE(earnings_value > 0);
 	CHECK(private_worth == valuation.fair_equity - ApplyBasisPoints(earnings_value, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
 
-	/* Listing: on the first day the price is the offer price, below the private value; once it has
-	 * settled at the new fair value the founder has gained at most the private discount, less the
-	 * IPO's discount and fee on the new shares. The largest IPO dilutes more than the discount gives. */
+	/* Listing: the shares open at the new fair value, so the founder has gained at once at most the
+	 * private discount, less the IPO's discount and fee on the new shares, and the price does not drift
+	 * afterwards. The largest IPO dilutes more than the discount gives. */
 	for (const bool largest : {false, true}) {
 		TestEconomy listing;
 		listing.Found(ALPHA, 1'000'000, 500'000, 50'000);
 		const Money before = listing.market.GetFounderNetWorth(ALPHA);
 		const StockRange range = listing.market.GetCapitalActionRange(listing.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 0));
 		REQUIRE(listing.Capital(ALPHA, StockCapitalAction::Ipo, largest ? range.max : range.min).IsAllowed());
-		CHECK(listing.market.GetFounderNetWorth(ALPHA) < before);
+		const Money opened = listing.market.GetFounderNetWorth(ALPHA);
 		listing.Days(365);
+		listing.Months(12);
 		const Money settled = listing.market.GetFounderNetWorth(ALPHA);
+		CHECK(settled == opened);
 		CHECK(settled - before <= ApplyBasisPoints(earnings_value, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
 		if (largest) {
 			CHECK(settled < before);
@@ -800,7 +869,7 @@ TEST_CASE("Stock market - founder capital injection", "[corporate]")
 	/* Listed: new founder shares at the higher of market price and fair value; whole shares only. */
 	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 2'000).IsAllowed());
 	const StockIssuer &issuer = economy.market.Get(ALPHA);
-	const SharePrice price = std::max(issuer.GetMarketPrice(), economy.market.Value(ALPHA, economy.Fundamentals(ALPHA), economy.multiple).fair_value);
+	const SharePrice price = std::max(issuer.GetSettledPrice(), economy.market.Value(ALPHA, economy.Fundamentals(ALPHA), economy.multiple).fair_value);
 	const Money net_worth = economy.market.GetFounderNetWorth(ALPHA);
 	quote = economy.Capital(ALPHA, StockCapitalAction::InjectFortune, 100'000);
 	REQUIRE(quote.IsAllowed());
@@ -824,12 +893,12 @@ TEST_CASE("Stock market - holdings are valued at fair value, so trades cannot in
 
 	const SharePrice fair_value = economy.market.Get(ALPHA).valuation.fair_value;
 	CHECK(economy.market.GetHoldingsFairValue(BETA) == GetSharesValue(ShareCount{800}, fair_value, Rounding::Down));
-	/* Buying more pushes the market price up, but neither the issuer's fair value nor what the shares count for. */
+	/* Buying more moves neither the issuer's fair value, nor its settled price, nor what the shares count for. */
 	economy.Months(1);
 	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 800).IsAllowed());
 	CHECK(economy.market.Get(ALPHA).valuation.fair_value == fair_value);
 	CHECK(economy.market.GetHoldingsFairValue(BETA) == GetSharesValue(ShareCount{1'600}, fair_value, Rounding::Down));
-	CHECK(economy.market.GetHoldingsMarketValue(BETA) > economy.market.GetHoldingsFairValue(BETA));
+	CHECK(economy.market.GetHoldingsMarketValue(BETA) == economy.market.GetHoldingsFairValue(BETA));
 }
 
 TEST_CASE("Stock market - removal of companies", "[corporate]")
@@ -882,7 +951,7 @@ TEST_CASE("Stock market - retired founders keep the richest when full", "[corpor
 	CHECK(poorest > 0);
 }
 
-TEST_CASE("Stock market - a long random walk stays positive and tracks fair value", "[corporate]")
+TEST_CASE("Stock market - a long random walk stays within its bounds around the fair value", "[corporate]")
 {
 	TestEconomy economy;
 	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
@@ -893,30 +962,32 @@ TEST_CASE("Stock market - a long random walk stays positive and tracks fair valu
 	int64_t deviation_sum = 0;
 	int64_t worst = 0;
 	int samples = 0;
-	for (int day = 0; day < 20 * 360; day++) {
+	for (int day = 0; day < 40 * 360; day++) {
 		if (day % 90 == 0) {
 			/* Quarterly results swing between losses and strong profits. */
 			economy.quarterly_profit[ALPHA] = static_cast<int64_t>(random.Next() % 400'000) - 100'000;
-			economy.RevalueAll();
-			economy.market.ReactToResults(ALPHA);
+			economy.CloseQuarter();
 		}
+		if (day % 30 == 29) economy.Months(1);
 		economy.market.AdvanceDay(ALPHA, DrawDailyNoise(random.Next(), amplitude));
 		const StockIssuer &issuer = economy.market.Get(ALPHA);
-		const SharePrice price = issuer.GetMarketPrice();
+		const SharePrice price = issuer.GetSettledPrice();
 		REQUIRE(price >= STOCK_MIN_PRICE);
 		REQUIRE(price <= STOCK_MAX_PRICE);
-		if (day % 90 >= 60) {
-			/* Two months after the results the price has caught up with fair value, give or take the noise. */
-			const int64_t deviation = std::abs(MulDivSaturating((price - issuer.valuation.fair_value).base(), BASIS_POINTS_PER_UNIT, issuer.valuation.fair_value.base(), Rounding::Nearest));
-			deviation_sum += deviation;
-			worst = std::max(worst, deviation);
-			samples++;
-		}
+		/* The price is the fair value times the sentiment, and the sentiment stays within its bounds. */
+		REQUIRE(price == GetSettledPrice(issuer.valuation.fair_value, issuer.GetSentiment()));
+		const int64_t deviation = std::abs(GetPriceGap(price, issuer.valuation.fair_value).base());
+		REQUIRE(deviation <= STOCK_SENTIMENT_MAX.base() + 1);
+		deviation_sum += deviation;
+		worst = std::max(worst, deviation);
+		samples++;
 	}
+	/* Mispriced, often by many percent, for years: but never further than the bounds. */
 	INFO("mean deviation " << deviation_sum / samples << " bp, worst " << worst << " bp");
-	CHECK(deviation_sum / samples < 600);
-	CHECK(worst < 3'000);
+	CHECK(deviation_sum / samples > 200);
+	CHECK(worst > 1'000);
 	CHECK(economy.market.Get(ALPHA).daily_closes.size() == STOCK_HISTORY_DAYS);
+	economy.CheckInvariants();
 }
 
 TEST_CASE("Stock market - an empty range says why no amount is possible", "[corporate]")
@@ -1000,10 +1071,13 @@ TEST_CASE("Stock market - a preview is exactly what the execution does, and chan
 	economy.Found(BETA, 50'000'000, 2'000'000, 300'000);
 	auto founder_stake = [&](CompanyID company) { return GetStakeShare(economy.market.Get(company).founder_shares, economy.market.Get(company).total_shares); };
 
-	/* IPO. */
+	/* IPO; the price before is the private value per share on the same accounts. */
+	const SharePrice private_price = economy.market.Get(ALPHA).GetSettledPrice();
 	const StockOrderPreview ipo_preview = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 4'000));
 	CHECK(economy.market.Get(ALPHA).total_shares == STOCK_FOUNDER_SHARES);
 	CHECK_FALSE(economy.market.Get(ALPHA).listed);
+	CHECK(ipo_preview.settled_price_before == private_price);
+	CHECK(ipo_preview.settled_price_after > SharePrice{0});
 	CheckPreviewQuote(ipo_preview, economy.Capital(ALPHA, StockCapitalAction::Ipo, 4'000));
 	CHECK(ipo_preview.total_shares_after == economy.market.Get(ALPHA).total_shares);
 	CHECK(ipo_preview.founder_stake_after == founder_stake(ALPHA));
@@ -1036,7 +1110,7 @@ TEST_CASE("Stock market - a preview is exactly what the execution does, and chan
 	const StockOrderPreview dividend_preview = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::SetDividend, dividend.base()));
 	CHECK(economy.market.Get(ALPHA).dividend_per_share == 0);
 	CHECK(dividend_preview.founder_income == GetDividendPayout(STOCK_FOUNDER_SHARES, dividend));
-	CHECK(dividend_preview.dividend_yield == GetDividendYield(dividend, economy.market.Get(ALPHA).GetMarketPrice()));
+	CHECK(dividend_preview.dividend_yield == GetDividendYield(dividend, economy.market.Get(ALPHA).GetSettledPrice()));
 	CheckPreviewQuote(dividend_preview, economy.Capital(ALPHA, StockCapitalAction::SetDividend, dividend.base()));
 	REQUIRE(economy.Dividend(ALPHA).paid);
 	CHECK(economy.market.Get(ALPHA).fortune == dividend_preview.founder_income);
@@ -1067,4 +1141,303 @@ TEST_CASE("Stock market - a preview is exactly what the execution does, and chan
 	REQUIRE(economy.market.retired_founders.size() == 1);
 	CHECK(merger_preview.fortune_after == economy.market.retired_founders[0].net_worth);
 	CHECK(merger_preview.founder_income == economy.market.retired_founders[0].net_worth - fortune_before);
+}
+
+TEST_CASE("Stock market - the score cannot be pumped: a buyback or a friend's purchase leaves it as it is", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 50'000'000, 0, 0);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 6'000).IsAllowed());
+	economy.Months(STOCK_CAPITAL_COOLING_OFF_MONTHS);
+	const Money score = economy.Score(ALPHA);
+
+	/* A friend buys as many shares as the month allows: the score does not move, now or in the weeks after. */
+	const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]});
+	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, range.max).IsAllowed());
+	CHECK(economy.Score(ALPHA) == score);
+	economy.Days(20);
+	CHECK(economy.Score(ALPHA) == score);
+
+	/* The company buys back as much as it may, at fair value or above: the score does not rise. */
+	economy.NextMonth();
+	const StockRange buyback = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::Buyback, 0));
+	REQUIRE_FALSE(buyback.IsEmpty());
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Buyback, buyback.max).IsAllowed());
+	CHECK(economy.Score(ALPHA) <= score);
+	economy.Days(20);
+	CHECK(economy.Score(ALPHA) <= score);
+
+	/* Not even with the market warm on the company: buying back above fair value costs the founder. */
+	economy.market.issuers.Get(ALPHA).sentiment.mood = BasisPoints{1'500};
+	economy.NextMonth();
+	const Money warm = economy.Score(ALPHA);
+	const StockRange again = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::Buyback, 0));
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Buyback, again.max).IsAllowed());
+	CHECK(economy.Score(ALPHA) < warm);
+}
+
+TEST_CASE("Stock market - dividends are paid out of profits: borrowing to pay them out is refused", "[corporate]")
+{
+	/* A company that has earned 100'000 borrows 5 million. */
+	TestEconomy economy;
+	economy.Found(ALPHA, 5'200'000, 500'000, 0);
+	economy.loans[ALPHA] = 5'000'000;
+	economy.market.SetRetainedEarnings(ALPHA, 100'000);
+	economy.RevalueAll();
+	const Money total = economy.TotalMoney();
+
+	/* A dividend of 50 a share would pay out half the loan this quarter: refused, whatever the cash. */
+	const StockQuote greedy = economy.Capital(ALPHA, StockCapitalAction::SetDividend, 50 * SHARE_PRICE_SCALE);
+	CHECK(greedy.refusal == StockRefusal::DividendNotCovered);
+	/* The exchange accepts up to what the profits pay for one quarter. */
+	const StockRange range = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::SetDividend, 0));
+	CHECK(range.max == 10 * SHARE_PRICE_SCALE);
+	CHECK(economy.Capital(ALPHA, StockCapitalAction::SetDividend, range.max + SHARE_PRICE_SCALE / 100).refusal == StockRefusal::DividendNotCovered);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, range.max).IsAllowed());
+
+	/* It is paid once; then the profits are used up and, with no new profit, the next one is missed. */
+	DividendResult result = economy.Dividend(ALPHA);
+	REQUIRE(result.paid);
+	CHECK(result.total == 100'000);
+	CHECK(economy.market.Get(ALPHA).retained_earnings == 0);
+	CHECK(economy.market.Get(ALPHA).fortune == 100'000);
+	economy.CloseQuarter();
+	result = economy.Dividend(ALPHA);
+	CHECK(result.declared);
+	CHECK_FALSE(result.paid);
+	CHECK_FALSE(result.covered_by_profits);
+	CHECK(economy.market.Get(ALPHA).fortune == 100'000);
+	CHECK(economy.TotalMoney() == total);
+
+	/* Capital raised is no profit: neither a listing nor a founder injection adds to what may be paid out. */
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 3'000).IsAllowed());
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::InjectFortune, 50'000).IsAllowed());
+	CHECK(economy.market.Get(ALPHA).retained_earnings == 0);
+	CHECK(economy.Capital(ALPHA, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE / 100).refusal == StockRefusal::DividendNotCovered);
+	/* A loss makes the retained earnings negative; profits must make it good before anything is paid out. */
+	economy.quarterly_profit[ALPHA] = -30'000;
+	economy.CloseQuarter();
+	CHECK(economy.market.Get(ALPHA).retained_earnings == -30'000);
+	economy.quarterly_profit[ALPHA] = 40'000;
+	economy.CloseQuarter();
+	CHECK(economy.market.Get(ALPHA).retained_earnings == 10'000);
+	const StockRange after = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::SetDividend, 0));
+	CHECK(GetDividendPayout(economy.market.Get(ALPHA).total_shares, SharePrice{after.max}) <= 10'000);
+	CHECK(economy.TotalMoney() == total + 10'000);
+}
+
+TEST_CASE("Stock market - a new listing opens at its market value: buying it is no sure gain", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 50'000'000, 0, 0);
+	const StockQuote ipo = economy.Capital(ALPHA, StockCapitalAction::Ipo, 4'000);
+	REQUIRE(ipo.IsAllowed());
+	/* The public bought at the offer price; the shares trade at the fair value of the listed company. */
+	CHECK(economy.market.Get(ALPHA).GetSettledPrice() == economy.market.Get(ALPHA).valuation.fair_value);
+	CHECK(economy.market.Get(ALPHA).GetSettledPrice() > ipo.price);
+
+	/* A rival that buys on the first day and sells a year later, with nothing new happening, loses the fees. */
+	const Money cash = economy.cash[BETA];
+	const StockQuote buy = economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 600);
+	REQUIRE(buy.IsAllowed());
+	for (int month = 0; month < 12; month++) economy.NextMonth();
+	const StockQuote sell = economy.Trade(BETA, StockTradeAction::Sell, ALPHA, 600);
+	REQUIRE(sell.IsAllowed());
+	CHECK(economy.cash[BETA] - cash <= -(buy.fee + sell.fee));
+}
+
+TEST_CASE("Stock market - after an issue or a large trade the price does not rebound", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 50'000'000, 0, 0);
+	economy.Found(GAMMA, 50'000'000, 0, 0);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 2'000).IsAllowed());
+	economy.BuildStake(BETA, ALPHA, 1'000);
+	economy.market.StartYear();
+
+	/* An issue below fair value dilutes at once: the price moves to the new fair value the same day and stays there. */
+	const SharePrice before = economy.market.Get(ALPHA).GetSettledPrice();
+	const StockQuote issue = economy.Capital(ALPHA, StockCapitalAction::Issue, 1'000);
+	REQUIRE(issue.IsAllowed());
+	const SharePrice after = economy.market.Get(ALPHA).GetSettledPrice();
+	CHECK(after < before);
+	CHECK(after == issue.price_after);
+	economy.Days(60);
+	CHECK(economy.market.Get(ALPHA).GetSettledPrice() == after);
+	/* A holder cannot sell at the price before the issue: its sale is quoted at the diluted price. */
+	CHECK(economy.market.QuoteTrade({BETA, StockTradeAction::Sell, ALPHA, ShareCount{1}, economy.cash[BETA]}).price <= after);
+
+	/* A large sale leaves no dip: whoever buys next pays the settled price, and the seller's own next sale is cheaper. */
+	economy.NextMonth();
+	const SharePrice settled = economy.market.Get(ALPHA).GetSettledPrice();
+	const StockRange dump_range = economy.market.GetTradeRange({BETA, StockTradeAction::Sell, ALPHA, ShareCount{0}, economy.cash[BETA]});
+	REQUIRE_FALSE(dump_range.IsEmpty());
+	const StockQuote dump = economy.Trade(BETA, StockTradeAction::Sell, ALPHA, dump_range.max);
+	REQUIRE(dump.IsAllowed());
+	CHECK(dump.price_after < settled);
+	const StockQuote dip = economy.market.QuoteTrade({GAMMA, StockTradeAction::Buy, ALPHA, ShareCount{1}, economy.cash[GAMMA]});
+	CHECK(dip.price >= settled);
+	/* And a rebound trade (buy right after the dump, sell a month later) loses the fees. */
+	const Money cash = economy.cash[GAMMA];
+	REQUIRE(economy.Trade(GAMMA, StockTradeAction::Buy, ALPHA, 500).IsAllowed());
+	economy.NextMonth();
+	REQUIRE(economy.Trade(GAMMA, StockTradeAction::Sell, ALPHA, 500).IsAllowed());
+	CHECK(economy.cash[GAMMA] < cash);
+}
+
+TEST_CASE("Stock market - readable news moves the sentiment: dividends, earnings, speculation, takeovers", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 2'000'000, 500'000, 50'000);
+	economy.Found(BETA, 80'000'000, 0, 100'000);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 6'666).IsAllowed());
+	REQUIRE(economy.Capital(BETA, StockCapitalAction::Ipo, 2'000).IsAllowed());
+	auto sentiment = [&](CompanyID company) { return economy.market.Get(company).GetSentiment(); };
+	auto latest = [&](CompanyID company) { return economy.market.Get(company).sentiment.recent.front().kind; };
+
+	/* A dividend raise the earnings cover warms the market. */
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, 2 * SHARE_PRICE_SCALE).IsAllowed());
+	BasisPoints before = sentiment(ALPHA);
+	REQUIRE(economy.Dividend(ALPHA).paid);
+	CHECK(sentiment(ALPHA) > before);
+	CHECK(latest(ALPHA) == SentimentNewsKind::DividendRaised);
+	/* A cut cools it. */
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE).IsAllowed());
+	before = sentiment(ALPHA);
+	REQUIRE(economy.Dividend(ALPHA).paid);
+	CHECK(sentiment(ALPHA) < before);
+	CHECK(latest(ALPHA) == SentimentNewsKind::DividendCut);
+
+	/* A quarter well above the trend warms it, one well below cools it. */
+	economy.quarterly_profit[ALPHA] = 100'000;
+	before = sentiment(ALPHA);
+	economy.CloseQuarter();
+	CHECK(sentiment(ALPHA) > before);
+	CHECK(latest(ALPHA) == SentimentNewsKind::EarningsAboveTrend);
+
+	/* A stake in a company whose founder keeps more than half is a mere investment: no speculation. */
+	before = sentiment(ALPHA);
+	const BasisPoints news_before = economy.market.Get(ALPHA).sentiment.news;
+	economy.BuildStake(BETA, ALPHA, economy.market.Get(ALPHA).total_shares.base() / 10 + 1);
+	CHECK(economy.market.Get(ALPHA).sentiment.news <= news_before);
+
+	/* A company that could win control (the founder holds less than half) building a stake: takeover speculation. */
+	economy.Found(GAMMA, 2'000'000, 500'000, 50'000);
+	FloatMajority(economy, GAMMA);
+	before = sentiment(GAMMA);
+	economy.BuildStake(BETA, GAMMA, economy.market.Get(GAMMA).total_shares.base() / 10 + 1);
+	CHECK(sentiment(GAMMA) > before);
+	CHECK(latest(GAMMA) == SentimentNewsKind::TakeoverSpeculation);
+
+	/* The acquirer of a merger: the market doubts the price paid. */
+	economy.BuildStake(BETA, GAMMA, economy.market.Get(GAMMA).total_shares.base() / 2 + 1);
+	before = sentiment(BETA);
+	REQUIRE(economy.Merge(BETA, GAMMA).IsAllowed());
+	CHECK(sentiment(BETA).base() == before.base() - STOCK_SENTIMENT_TAKEOVER.base());
+	CHECK(latest(BETA) == SentimentNewsKind::Takeover);
+	economy.CheckInvariants();
+}
+
+/**
+ * Play the naive strategy "buy below fair value, sell at fair value" against one listed company for
+ * some years of the price process, through the exchange's own trades: every month the trader buys
+ * shares while the price is below the fair value and sells everything once it is at or above it; at
+ * the end it sells what it still holds at the settled price, less the broker fee. The company's
+ * profits move by up to a tenth each quarter (as likely up as down) and are spent, not kept as cash,
+ * so its fair value has no drift of its own: what the strategy earns or loses is the price process's
+ * doing. The market reacts to the results, and the mood moves daily as in the game, the phases of
+ * the cycle following one another.
+ * @param seed The seed of the run.
+ * @param years The years played.
+ * @param deep Buy only when the price is at least this far below fair value; zero for every share below it.
+ * @return The trader's profit and what it spent buying.
+ */
+static std::pair<Money, Money> PlayBelowFairValue(uint64_t seed, int years, BasisPoints deep)
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 2'000'000, 500'000, 100'000);
+	economy.Found(BETA, 1'000'000'000, 0, 0);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 6'666).IsAllowed());
+	StockTestRandom random(seed);
+	/* Phases of a ten-year cycle, two years each, from a random start. */
+	static constexpr std::array<ClimatePhase, 5> PHASES{ClimatePhase::Recovery, ClimatePhase::Expansion, ClimatePhase::Boom, ClimatePhase::Recession, ClimatePhase::Depression};
+	const size_t first_phase = random.Next() % PHASES.size();
+
+	const Money start_cash = economy.cash[BETA];
+	Money spent = 0;
+	for (int month = 0; month < years * 12; month++) {
+		const ClimatePhase phase = PHASES[(first_phase + month / 24) % PHASES.size()];
+		for (int day = 0; day < 30; day++) economy.market.AdvanceDay(ALPHA, DrawDailyNoise(random.Next(), GetDailyNoiseAmplitude(phase)));
+		economy.Months(1);
+		if (month % 3 == 2) {
+			const int64_t change = static_cast<int64_t>(random.Next() % 2'001) - 1'000;
+			economy.quarterly_profit[ALPHA] += MulDivSaturating(static_cast<int64_t>(economy.quarterly_profit[ALPHA]), change, 10'000, Rounding::TowardZero);
+			economy.CloseQuarter(false);
+		}
+
+		const StockIssuer &issuer = economy.market.Get(ALPHA);
+		const BasisPoints gap = GetPriceGap(issuer.GetSettledPrice(), issuer.valuation.fair_value);
+		const ShareCount held = issuer.holdings[BETA];
+		if (gap < BasisPoints{-deep.base()} && (deep == 0 || held == 0)) {
+			const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]});
+			if (!range.IsEmpty()) {
+				const StockQuote buy = economy.Trade(BETA, StockTradeAction::Buy, ALPHA, std::min<int64_t>(range.max, 100));
+				REQUIRE(buy.IsAllowed());
+				spent -= buy.cash;
+			}
+		} else if (gap >= 0 && held > 0) {
+			const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Sell, ALPHA, ShareCount{0}, economy.cash[BETA]});
+			if (!range.IsEmpty()) REQUIRE(economy.Trade(BETA, StockTradeAction::Sell, ALPHA, range.max).IsAllowed());
+		}
+	}
+	const StockIssuer &issuer = economy.market.Get(ALPHA);
+	const Money left = GetSharesValue(issuer.holdings[BETA], issuer.GetSettledPrice(), Rounding::Down);
+	const Money profit = economy.cash[BETA] - start_cash + left - ApplyBasisPoints(left, STOCK_BROKER_FEE, Rounding::Up);
+	economy.CheckInvariants();
+	return {profit, spent};
+}
+
+TEST_CASE("Stock market - buying every share below fair value and selling at fair value earns nothing after fees", "[corporate]")
+{
+	/* Many seeded runs of ten years each. Mispricings last years and come back only slowly, so on
+	 * average the strategy pays the fees and earns nothing: below fair value is no bargain. */
+	constexpr int RUNS = 200;
+	constexpr int YEARS = 10;
+	Money profit = 0;
+	Money spent = 0;
+	int losing = 0;
+	for (int run = 0; run < RUNS; run++) {
+		const auto [run_profit, run_spent] = PlayBelowFairValue(1'000 + run, YEARS, BASIS_POINTS_NONE);
+		profit += run_profit;
+		spent += run_spent;
+		if (run_profit < 0) losing++;
+	}
+	REQUIRE(spent > 0);
+	const BasisPoints return_after_fees = ToBasisPoints(static_cast<int64_t>(profit), static_cast<int64_t>(spent), Rounding::Nearest);
+	INFO("return after fees " << return_after_fees.base() << " bp over " << RUNS << " runs of " << YEARS << " years, " << losing << " runs losing");
+	CHECK(return_after_fees < BasisPoints{0});
+	CHECK(losing > RUNS / 2);
+}
+
+TEST_CASE("Stock market - the best remaining sure thing is slow and small: buying deep below fair value", "[corporate]")
+{
+	/* Waiting for a share 10 % below fair value and holding it until it is back at fair value: the
+	 * mood and the news do come back, but slowly, and many runs end with the share still below. */
+	constexpr int RUNS = 200;
+	constexpr int YEARS = 10;
+	Money profit = 0;
+	Money spent = 0;
+	for (int run = 0; run < RUNS; run++) {
+		const auto [run_profit, run_spent] = PlayBelowFairValue(5'000 + run, YEARS, BasisPoints{1'000});
+		profit += run_profit;
+		spent += run_spent;
+	}
+	REQUIRE(spent > 0);
+	const BasisPoints return_after_fees = ToBasisPoints(static_cast<int64_t>(profit), static_cast<int64_t>(spent), Rounding::Nearest);
+	INFO("return after fees " << return_after_fees.base() << " bp, money held for years");
+	/* Bounded: less than a year's interest on a loan at the lowest base rate, though the money is tied up for years. */
+	CHECK(return_after_fees < BasisPoints{CLIMATE_BASE_RATE_MIN.base()});
 }

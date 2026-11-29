@@ -87,6 +87,7 @@ enum class StockRefusal : uint8_t {
 	NoControl, ///< A merger needs more than half of the target's shares.
 	VehicleLimit, ///< The merged company would exceed the vehicle limits.
 	DividendTooHigh, ///< The dividend per share exceeds the highest share price the exchange knows.
+	DividendNotCovered, ///< One quarter of the dividend exceeds the retained earnings: dividends are paid out of profits only.
 
 	End, ///< End marker.
 };
@@ -169,6 +170,18 @@ struct StockQuote {
 	 * @return True when nothing refuses it.
 	 */
 	constexpr bool IsAllowed() const { return this->refusal == StockRefusal::None; }
+
+	/**
+	 * Make the quote of a refused action.
+	 * @param refusal Why the action is refused.
+	 * @return The quote, with no terms.
+	 */
+	static constexpr StockQuote Refused(StockRefusal refusal)
+	{
+		StockQuote quote;
+		quote.refusal = refusal;
+		return quote;
+	}
 };
 
 /** The amounts an action accepts right now; empty (min > max) when no amount is possible. */
@@ -182,6 +195,18 @@ struct StockRange {
 	 * @return True when the range is empty.
 	 */
 	constexpr bool IsEmpty() const { return this->min > this->max; }
+
+	/**
+	 * Make an empty range.
+	 * @param refusal Why no amount is possible.
+	 * @return The range.
+	 */
+	static constexpr StockRange Refused(StockRefusal refusal)
+	{
+		StockRange range;
+		range.refusal = refusal;
+		return range;
+	}
 };
 
 /**
@@ -191,6 +216,8 @@ struct StockRange {
  */
 struct StockOrderPreview {
 	StockQuote quote{}; ///< The terms, or why the action is refused; nothing below is filled in for a refused action.
+	SharePrice settled_price_before{0}; ///< Capital actions: the issuer's settled price (its private value per share while unlisted) from the same fundamentals, before the action; compare it with #settled_price_after, not with a stored price, which may predate the fundamentals.
+	SharePrice settled_price_after{0}; ///< Capital actions: the issuer's settled price once the action is in its books (its fair value afterwards, times the market sentiment); the founder's shares count at it.
 	ShareCount total_shares_after{0}; ///< The issuer's shares outstanding afterwards.
 	BasisPoints founder_stake_after{0}; ///< The issuer's founder's share of its shares afterwards.
 	BasisPoints actor_stake_after{0}; ///< Trades: the trader's stake in the issuer afterwards.
@@ -215,10 +242,15 @@ struct CompanyFundamentals {
 	uint8_t quarters = 0; ///< Number of complete quarters of accounts (may exceed #STOCK_PROFIT_QUARTERS).
 };
 
-/** A company's record of paying dividends, which moves its earnings multiple. */
+/**
+ * A company's record of paying dividends, which moves its earnings multiple. The bonus grows with the
+ * length of the record and with the share of the earnings it pays out (GetDividendRecordAdjustment()),
+ * so only a real dividend, paid for years, earns it. A cut or a missed dividend ends the record; the
+ * market's reaction to it is a change of the market sentiment, not a markdown of the multiple.
+ */
 struct DividendRecord {
-	uint8_t streak = 0; ///< Consecutive quarters with a dividend that was neither cut nor too small to count.
-	uint8_t penalty_quarters = 0; ///< Quarters the multiple stays marked down after a cut or a missed dividend.
+	uint8_t streak = 0; ///< Consecutive quarters with a dividend that was neither cut nor missed.
+	BasisPoints payout{0}; ///< Average share of the annual earnings the dividends of the streak paid out (annualised), at most 100 %.
 	SharePrice last_paid{0}; ///< Dividend per share paid last time (kept over a miss, so resuming at the same level is no cut).
 
 	/**
@@ -227,6 +259,65 @@ struct DividendRecord {
 	 * @return True when both are identical.
 	 */
 	constexpr bool operator==(const DividendRecord &other) const = default;
+};
+
+/** What a piece of news that moved the market sentiment was about. Saved: append only. */
+enum class SentimentNewsKind : uint8_t {
+	DividendRaised, ///< A dividend was started or raised, and the earnings cover it.
+	DividendCut, ///< A dividend was cut or stopped.
+	DividendMissed, ///< A declared dividend could not be paid.
+	EarningsAboveTrend, ///< Quarterly earnings came in above the trend of the year before.
+	EarningsBelowTrend, ///< Quarterly earnings came in below the trend of the year before.
+	TakeoverSpeculation, ///< A company that could win control disclosed a larger stake.
+	SpeculationFades, ///< A company that could win control reduced its stake.
+	Takeover, ///< The company merged another one; markets doubt the price paid.
+
+	End, ///< End marker.
+};
+
+/** One piece of news that moved a company's market sentiment, kept for a while to explain it. */
+struct SentimentNews {
+	SentimentNewsKind kind = SentimentNewsKind::End; ///< What it was about.
+	BasisPoints impact{0}; ///< How much it moved the sentiment when it came out.
+	uint8_t age_months = 0; ///< Months since it came out.
+	CompanyID other = CompanyID::Invalid(); ///< The other company involved (the holder of a stake, the company taken over); otherwise invalid.
+
+	/**
+	 * Compare two pieces of news field by field.
+	 * @param other The news to compare with.
+	 * @return True when both are identical.
+	 */
+	constexpr bool operator==(const SentimentNews &other) const = default;
+};
+
+/**
+ * The market's opinion of a listed company, on top of the exchange's fair value: the settled price is
+ * the fair value times (1 + sentiment). Two parts: the mood, a slow random walk that reverts over
+ * many years (noise of the market, calmer in an expansion than in a depression), and the news, which
+ * readable events move and which fades within a year or two. Only the news part fades predictably,
+ * and it is small against the broker fees, so buying below fair value is no sure gain.
+ */
+struct MarketSentiment {
+	BasisPoints mood{0}; ///< The slow, random part.
+	BasisPoints news{0}; ///< The part readable events moved; fades faster.
+	BasisPoints month_ago{0}; ///< The whole sentiment at the end of the previous month, to show its trend.
+	std::vector<SentimentNews> recent{}; ///< The latest news, newest first; at most #STOCK_SENTIMENT_NEWS_KEPT, none older than #STOCK_SENTIMENT_NEWS_MONTHS.
+
+	/**
+	 * Compare two sentiments field by field.
+	 * @param other The sentiment to compare with.
+	 * @return True when both are identical.
+	 */
+	bool operator==(const MarketSentiment &other) const = default;
+};
+
+/** How the market feels about a company, in words. Ordered from gloomy to enthusiastic. */
+enum class SentimentLevel : uint8_t {
+	Gloomy, ///< Well below fair value.
+	Cool, ///< Below fair value.
+	Neutral, ///< About at fair value.
+	Warm, ///< Above fair value.
+	Enthusiastic, ///< Well above fair value.
 };
 
 /** The exchange's valuation of a company. */

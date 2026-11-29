@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file corporate_stock_calc.cpp Tests of the stock exchange formulas: valuation, price dynamics, trade execution, issues, dividends and stakes. */
+/** @file corporate_stock_calc.cpp Tests of the stock exchange formulas: valuation, market sentiment, trade execution, issues, dividends and stakes. */
 
 #include "../stdafx.h"
 
@@ -148,14 +148,10 @@ TEST_CASE("Stock calc - multiple adjustments and extension points", "[corporate]
 	CHECK(GetProfitTrendAdjustment(inputs.earnings) == STOCK_TREND_MAX_ADJUSTMENT);
 	inputs.earnings.previous = std::nullopt;
 
-	/* Dividend record. */
-	inputs.dividend_record.streak = 5;
-	CHECK(GetEffectiveMultiple(inputs) == BasisPoints{126'000});
-	inputs.dividend_record.streak = 200;
-	CHECK(GetDividendRecordAdjustment(inputs.dividend_record) == BasisPoints{STOCK_DIVIDEND_STREAK_MAX * STOCK_DIVIDEND_STREAK_BONUS.base()});
-	inputs.dividend_record = {};
-	inputs.dividend_record.penalty_quarters = 1;
-	CHECK(GetEffectiveMultiple(inputs) == BasisPoints{102'000});
+	/* Dividend record: a full record (three years, half the earnings paid out) earns the whole bonus. */
+	inputs.dividend_record.streak = STOCK_DIVIDEND_RECORD_FULL_QUARTERS;
+	inputs.dividend_record.payout = STOCK_DIVIDEND_RECORD_FULL_PAYOUT;
+	CHECK(GetEffectiveMultiple(inputs) == BasisPoints{120'000 + 120'000 * STOCK_DIVIDEND_RECORD_MAX_BONUS.base() / BASIS_POINTS_PER_UNIT});
 	inputs.dividend_record = {};
 
 	/* Credit rating and reputation hooks shift the multiple; the result stays within its bounds. */
@@ -194,26 +190,190 @@ TEST_CASE("Stock calc - valuation earnings leave out the exchange's own flows", 
 	CHECK(GetValuationEarnings(fundamentals, adjustments).annual == 0);
 }
 
-TEST_CASE("Stock calc - daily price step converges and keeps precision", "[corporate]")
+TEST_CASE("Stock calc - a dividend record is earned by length and payout; a token dividend buys almost nothing", "[corporate]")
 {
-	/* A five pound share moves by exactly half a percent with half a percent of noise. */
-	CHECK(StepBasePrice(Pounds(5), Pounds(5), BasisPoints{50}) == Pounds(5, 25'000));
-	CHECK(StepBasePrice(Pounds(5), Pounds(5), BasisPoints{-50}) == Pounds(4, 975'000));
+	DividendRecord record;
+	CHECK(GetDividendRecordAdjustment(record) == BasisPoints{0});
 
-	/* It closes 5 % of the gap to fair value. */
-	CHECK(StepBasePrice(Pounds(100), Pounds(200), BasisPoints{0}) == Pounds(105));
-	CHECK(StepBasePrice(Pounds(200), Pounds(100), BasisPoints{0}) == Pounds(195));
+	/* The bonus grows with the length of the record, up to the full length. */
+	record.payout = STOCK_DIVIDEND_RECORD_FULL_PAYOUT;
+	BasisPoints previous{0};
+	for (uint8_t streak = 1; streak <= STOCK_DIVIDEND_RECORD_FULL_QUARTERS; streak++) {
+		record.streak = streak;
+		CHECK(GetDividendRecordAdjustment(record) > previous);
+		previous = GetDividendRecordAdjustment(record);
+	}
+	CHECK(previous == STOCK_DIVIDEND_RECORD_MAX_BONUS);
 
-	/* Even a penny share moves by half a percent. */
-	CHECK(StepBasePrice(STOCK_MIN_PRICE, STOCK_MIN_PRICE, BasisPoints{50}) == STOCK_MIN_PRICE + STOCK_MIN_PRICE.base() / 200);
-	CHECK(StepBasePrice(STOCK_MIN_PRICE, STOCK_MIN_PRICE, BasisPoints{-200}) == STOCK_MIN_PRICE);
+	/* ... and with the share of the earnings it pays out, up to the full payout. */
+	record.streak = STOCK_DIVIDEND_RECORD_FULL_QUARTERS;
+	record.payout = BasisPoints{STOCK_DIVIDEND_RECORD_FULL_PAYOUT.base() / 2};
+	CHECK(GetDividendRecordAdjustment(record) == BasisPoints{STOCK_DIVIDEND_RECORD_MAX_BONUS.base() / 2});
+	record.payout = BASIS_POINTS_FULL;
+	CHECK(GetDividendRecordAdjustment(record) == STOCK_DIVIDEND_RECORD_MAX_BONUS);
 
-	/* At the top the price saturates. */
-	CHECK(StepBasePrice(STOCK_MAX_PRICE, STOCK_MAX_PRICE, BasisPoints{200}) == STOCK_MAX_PRICE);
-	CHECK(StepBasePrice(STOCK_MAX_PRICE, STOCK_MIN_PRICE, BasisPoints{0}) < STOCK_MAX_PRICE);
+	/* A token dividend: a 1 % yield of a company at 12 times earnings pays out 12 % of them. Before, three
+	 * quarters of it earned 3 % on the multiple; now a full record of it earns less than 2 %, and a 0.1 %
+	 * yield (1.2 % payout) less than 0.2 %: negligible. */
+	const SharePrice price = Pounds(120);
+	const Money earnings = 100'000;
+	const ShareCount shares{10'000};
+	const SharePrice token{SHARE_PRICE_SCALE * 3 / 100}; // 0.03 a quarter: 0.12 a year on 120, 0.1 %
+	const BasisPoints token_payout = GetDividendPayoutRatio(token, shares, earnings);
+	CHECK(token_payout == BasisPoints{120});
+	DividendRecord token_record;
+	for (int quarter = 0; quarter < 3 * STOCK_DIVIDEND_RECORD_FULL_QUARTERS; quarter++) token_record = UpdateDividendRecord(token_record, token, true, token_payout);
+	CHECK(token_record.streak == STOCK_DIVIDEND_RECORD_FULL_QUARTERS);
+	CHECK(GetDividendRecordAdjustment(token_record) < BasisPoints{20});
+	CHECK(GetDividendYield(token, price) == BasisPoints{10});
+	ValuationInputs inputs = MakeInputs(0, earnings);
+	const BasisPoints bare = GetEffectiveMultiple(inputs);
+	inputs.dividend_record = token_record;
+	CHECK(GetEffectiveMultiple(inputs).base() - bare.base() <= bare.base() / 500); // at most 0.2 % on the multiple
 
-	/* Quarterly results close a quarter of the gap at once. */
-	CHECK(ReactToResults(Pounds(100), Pounds(200)) == Pounds(125));
+	/* Losses earn no record credit: a dividend paid out of losses counts as no payout. */
+	CHECK(GetDividendPayoutRatio(token, shares, -1) == BasisPoints{0});
+	CHECK(GetDividendPayoutRatio(Pounds(1'000), shares, earnings) == BASIS_POINTS_FULL);
+}
+
+TEST_CASE("Stock calc - a dividend record: raises extend it, cuts and misses end it", "[corporate]")
+{
+	const SharePrice one = Pounds(1);
+	DividendRecord record = UpdateDividendRecord({}, one, true, BasisPoints{4'000});
+	CHECK(record.streak == 1);
+	CHECK(record.payout == BasisPoints{4'000});
+	CHECK(record.last_paid == one);
+
+	/* A raise extends the record; the payout is the mean over it. */
+	record = UpdateDividendRecord(record, Pounds(2), true, BasisPoints{2'000});
+	CHECK(record.streak == 2);
+	CHECK(record.payout == BasisPoints{3'000});
+
+	/* The counter stops at the full length. */
+	for (int quarter = 0; quarter < 30; quarter++) record = UpdateDividendRecord(record, Pounds(2), true, BasisPoints{3'000});
+	CHECK(record.streak == STOCK_DIVIDEND_RECORD_FULL_QUARTERS);
+
+	/* A cut ends the record, and so does a miss; a stop forgets the last dividend. */
+	DividendRecord cut = UpdateDividendRecord(record, one, true, BasisPoints{1'500});
+	CHECK(cut.streak == 0);
+	CHECK(cut.payout == BasisPoints{0});
+	CHECK(cut.last_paid == one);
+	DividendRecord missed = UpdateDividendRecord(record, Pounds(2), false, BasisPoints{3'000});
+	CHECK(missed.streak == 0);
+	CHECK(missed.last_paid == Pounds(2));
+	CHECK(UpdateDividendRecord(record, SharePrice{0}, false, BasisPoints{0}) == DividendRecord{});
+	/* Resuming at the level paid before a miss is no cut. */
+	CHECK(UpdateDividendRecord(missed, Pounds(2), true, BasisPoints{3'000}).streak == 1);
+}
+
+TEST_CASE("Stock calc - the settled price is the fair value times the sentiment", "[corporate]")
+{
+	CHECK(GetSettledPrice(Pounds(100), BasisPoints{0}) == Pounds(100));
+	CHECK(GetSettledPrice(Pounds(100), BasisPoints{-1'250}) == Pounds(87, 500'000));
+	CHECK(GetSettledPrice(Pounds(100), BasisPoints{800}) == Pounds(108));
+	CHECK(GetSettledPrice(STOCK_MIN_PRICE, BasisPoints{-2'000}) == STOCK_MIN_PRICE);
+	CHECK(GetSettledPrice(STOCK_MAX_PRICE, BasisPoints{2'000}) == STOCK_MAX_PRICE);
+
+	/* The whole sentiment is mood plus news, within its bounds. */
+	MarketSentiment sentiment;
+	sentiment.mood = STOCK_SENTIMENT_MOOD_MAX;
+	sentiment.news = STOCK_SENTIMENT_NEWS_MAX;
+	CHECK(GetTotalSentiment(sentiment) == STOCK_SENTIMENT_MAX);
+	sentiment.mood = BasisPoints{-300};
+	sentiment.news = BasisPoints{100};
+	CHECK(GetTotalSentiment(sentiment) == BasisPoints{-200});
+
+	/* In words. */
+	CHECK(GetSentimentLevel(BasisPoints{0}) == SentimentLevel::Neutral);
+	CHECK(GetSentimentLevel(STOCK_SENTIMENT_WARM) == SentimentLevel::Warm);
+	CHECK(GetSentimentLevel(BasisPoints{-STOCK_SENTIMENT_WARM.base()}) == SentimentLevel::Cool);
+	CHECK(GetSentimentLevel(STOCK_SENTIMENT_ENTHUSIASTIC) == SentimentLevel::Enthusiastic);
+	CHECK(GetSentimentLevel(BasisPoints{-STOCK_SENTIMENT_ENTHUSIASTIC.base()}) == SentimentLevel::Gloomy);
+
+	/* An issue into a cool market is priced from the settled price, into a warm one from the fair value. */
+	CHECK(GetIssueReferencePrice(Pounds(100), BasisPoints{-1'000}) == Pounds(90));
+	CHECK(GetIssueReferencePrice(Pounds(100), BasisPoints{1'000}) == Pounds(100));
+}
+
+TEST_CASE("Stock calc - the sentiment moves within its bounds, fades and keeps its latest news", "[corporate]")
+{
+	CHECK(MoveSentimentPart(BasisPoints{1'990}, BasisPoints{50}, STOCK_SENTIMENT_MOOD_MAX) == STOCK_SENTIMENT_MOOD_MAX);
+	CHECK(MoveSentimentPart(BasisPoints{-1'990}, BasisPoints{-50}, STOCK_SENTIMENT_MOOD_MAX) == BasisPoints{-STOCK_SENTIMENT_MOOD_MAX.base()});
+
+	/* Each part fades by its own share a month, rounded to the nearest basis point. */
+	CHECK(FadeSentimentPart(BasisPoints{1'000}, BasisPoints{300}) == BasisPoints{970});
+	CHECK(FadeSentimentPart(BasisPoints{-1'000}, BasisPoints{300}) == BasisPoints{-970});
+	CHECK(FadeSentimentPart(BasisPoints{0}, BasisPoints{300}) == BasisPoints{0});
+	/* The news fades faster than the mood: half of it in about two years, of the mood in about ten. */
+	BasisPoints news{1'000};
+	BasisPoints mood{1'000};
+	for (int month = 0; month < 24; month++) {
+		news = FadeSentimentPart(news, STOCK_SENTIMENT_NEWS_REVERSION);
+		mood = FadeSentimentPart(mood, STOCK_SENTIMENT_MOOD_REVERSION);
+	}
+	CHECK(news > BasisPoints{450});
+	CHECK(news < BasisPoints{550});
+	CHECK(mood > BasisPoints{850});
+
+	/* The news is kept to explain the sentiment: the latest first, a few of them, none too old. */
+	MarketSentiment sentiment;
+	for (int i = 1; i <= 5; i++) RecordSentimentNews(sentiment, {SentimentNewsKind::EarningsAboveTrend, BasisPoints{i * 10}});
+	CHECK(sentiment.news == BasisPoints{150});
+	REQUIRE(sentiment.recent.size() == STOCK_SENTIMENT_NEWS_KEPT);
+	CHECK(sentiment.recent.front().impact == BasisPoints{50});
+	for (int month = 0; month <= STOCK_SENTIMENT_NEWS_MONTHS; month++) AdvanceSentimentMonth(sentiment);
+	CHECK(sentiment.recent.empty());
+
+	/* The expectation of the sentiment is its fading, month by month as the exchange fades it. */
+	MarketSentiment expected;
+	expected.mood = BasisPoints{-1'000};
+	expected.news = BasisPoints{-500};
+	MarketSentiment faded = expected;
+	for (int month = 0; month < 12; month++) AdvanceSentimentMonth(faded);
+	CHECK(GetExpectedSentiment(expected, 12) == GetTotalSentiment(faded));
+	CHECK(GetExpectedSentiment(expected, 12) > GetTotalSentiment(expected));
+}
+
+TEST_CASE("Stock calc - news moves the sentiment in proportion, within bounds", "[corporate]")
+{
+	const SharePrice price = Pounds(100);
+	/* A raise the earnings cover is welcome in proportion to the yield it adds: 0.25 a quarter on 100 is 1 % a year. */
+	std::optional<SentimentNews> news = GetDividendNews(Pounds(1), Pounds(1, 250'000), true, price, true);
+	REQUIRE(news.has_value());
+	CHECK(news->kind == SentimentNewsKind::DividendRaised);
+	CHECK(news->impact == BasisPoints{100});
+	/* ... up to a limit; and a raise the earnings do not cover is not believed. */
+	CHECK(GetDividendNews(SharePrice{0}, Pounds(10), true, price, true)->impact == STOCK_SENTIMENT_DIVIDEND_RAISE_MAX);
+	CHECK_FALSE(GetDividendNews(Pounds(1), Pounds(2), true, price, false).has_value());
+	/* A penny raise is no news: it would buy the sentiment for nothing. */
+	CHECK_FALSE(GetDividendNews(Pounds(1), Pounds(1, 10'000), true, price, true).has_value());
+	/* A cut costs a fixed amount plus the yield it takes, a stop too; a miss costs most. */
+	news = GetDividendNews(Pounds(2), Pounds(1, 750'000), true, price, true);
+	REQUIRE(news.has_value());
+	CHECK(news->kind == SentimentNewsKind::DividendCut);
+	CHECK(news->impact == BasisPoints{-STOCK_SENTIMENT_DIVIDEND_CUT_BASE.base() - 100});
+	CHECK(GetDividendNews(Pounds(2), SharePrice{0}, false, price, true)->kind == SentimentNewsKind::DividendCut);
+	CHECK(GetDividendNews(Pounds(50), SharePrice{0}, false, price, true)->impact == BasisPoints{-STOCK_SENTIMENT_DIVIDEND_CUT_MAX.base()});
+	CHECK(GetDividendNews(Pounds(2), Pounds(2), false, price, true)->impact == BasisPoints{-STOCK_SENTIMENT_DIVIDEND_MISS.base()});
+	CHECK_FALSE(GetDividendNews(Pounds(2), Pounds(2), true, price, true).has_value());
+	CHECK_FALSE(GetDividendNews(SharePrice{0}, SharePrice{0}, false, price, true).has_value());
+
+	/* Earnings against the trend: 20 % above lifts by 2 %, a small surprise is no news, a big one is capped. */
+	CHECK(GetEarningsNews({120, 100})->impact == BasisPoints{200});
+	CHECK(GetEarningsNews({80, 100})->kind == SentimentNewsKind::EarningsBelowTrend);
+	CHECK_FALSE(GetEarningsNews({103, 100}).has_value());
+	CHECK(GetEarningsNews({500, 100})->impact == STOCK_SENTIMENT_EARNINGS_MAX);
+	CHECK(GetEarningsNews({-500, 100})->impact == BasisPoints{-STOCK_SENTIMENT_EARNINGS_MAX.base()});
+	CHECK_FALSE(GetEarningsNews({100, 0}).has_value());
+
+	/* Takeover speculation: one step per threshold, both ways, only about a holder who could win control. */
+	const CompanyID holder{3};
+	news = GetStakeNews(StakeLevel::None, StakeLevel::Insider, true, holder);
+	REQUIRE(news.has_value());
+	CHECK(news->impact == BasisPoints{2 * STOCK_SENTIMENT_SPECULATION.base()});
+	CHECK(news->other == holder);
+	CHECK(GetStakeNews(StakeLevel::Insider, StakeLevel::None, true, holder)->impact == BasisPoints{-2 * STOCK_SENTIMENT_SPECULATION.base()});
+	CHECK_FALSE(GetStakeNews(StakeLevel::None, StakeLevel::Tender, false, holder).has_value());
 }
 
 TEST_CASE("Stock calc - daily noise covers its range", "[corporate]")
@@ -229,17 +389,12 @@ TEST_CASE("Stock calc - daily noise covers its range", "[corporate]")
 	CHECK(GetDailyNoiseAmplitude(ClimatePhase::Recession) > GetDailyNoiseAmplitude(ClimatePhase::Boom));
 }
 
-TEST_CASE("Stock calc - order pressure fades and stays bounded", "[corporate]")
+TEST_CASE("Stock calc - a trader's price impact stays bounded", "[corporate]")
 {
-	SharePrice pressure = Pounds(10);
-	for (int day = 0; day < 200; day++) pressure = DecayOrderPressure(pressure);
-	CHECK(pressure == 0);
-	CHECK(DecayOrderPressure(Pounds(10)) == Pounds(8));
-	CHECK(DecayOrderPressure(Pounds(-10)) == Pounds(-8));
-
 	CHECK(ClampOrderPressure(Pounds(500), Pounds(100)) == Pounds(100));
 	CHECK(ClampOrderPressure(Pounds(-500), Pounds(100)) == Pounds(-50));
-	CHECK(GetMarketPrice(Pounds(100), Pounds(-20)) == Pounds(80));
+	/* A trade starts at the settled price plus the trader's own impact. */
+	CHECK(ExecuteAgainstFloat(Pounds(100), Pounds(-20), ShareCount{1}, ShareCount{1'000'000}, StockTradeAction::Buy).before == Pounds(80));
 }
 
 TEST_CASE("Stock calc - trades move the price by size over float", "[corporate]")
@@ -336,41 +491,6 @@ TEST_CASE("Stock calc - issue terms", "[corporate]")
 	CHECK(ipo.fee == 2'700);
 	/* The offer price never drops below the lowest share price. */
 	CHECK(PriceIssue(STOCK_MIN_PRICE, STOCK_IPO_DISCOUNT, ShareCount{1}).price == STOCK_MIN_PRICE);
-}
-
-TEST_CASE("Stock calc - dividend record", "[corporate]")
-{
-	const SharePrice price = Pounds(100);
-	DividendRecord record;
-
-	/* Paying 0.25 % per quarter (1 % a year) builds the streak. */
-	for (int quarter = 1; quarter <= 10; quarter++) {
-		record = UpdateDividendRecord(record, Pounds(0, 250'000), true, price);
-		CHECK(record.streak == std::min(quarter, static_cast<int>(STOCK_DIVIDEND_STREAK_MAX)));
-	}
-	CHECK(record.last_paid == Pounds(0, 250'000));
-
-	/* A token dividend neither builds the streak nor, at the same level, counts as a cut. */
-	DividendRecord token = UpdateDividendRecord({}, SharePrice{1}, true, price);
-	CHECK(token.streak == 0);
-	CHECK(token.penalty_quarters == 0);
-
-	/* A cut resets the streak and is remembered for two quarters. */
-	record = UpdateDividendRecord(record, Pounds(0, 100'000), true, price);
-	CHECK(record.streak == 0);
-	CHECK(record.penalty_quarters == STOCK_DIVIDEND_CUT_PENALTY_QUARTERS);
-
-	/* A miss is remembered for four quarters and keeps the last paid level. */
-	record = UpdateDividendRecord(record, Pounds(0, 100'000), false, price);
-	CHECK(record.penalty_quarters == STOCK_DIVIDEND_MISS_PENALTY_QUARTERS);
-	CHECK(record.last_paid == Pounds(0, 100'000));
-
-	/* Stopping the dividend is a cut too; penalties age by a quarter. */
-	record = UpdateDividendRecord(record, SharePrice{0}, false, price);
-	CHECK(record.penalty_quarters == STOCK_DIVIDEND_MISS_PENALTY_QUARTERS - 1);
-	CHECK(record.last_paid == 0);
-	for (int quarter = 0; quarter < 5; quarter++) record = UpdateDividendRecord(record, SharePrice{0}, false, price);
-	CHECK(record == DividendRecord{});
 }
 
 TEST_CASE("Stock calc - stake thresholds", "[corporate]")

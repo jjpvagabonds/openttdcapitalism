@@ -14,9 +14,10 @@
  * terms when the command is posted in the same tick. The Preview...() functions add what the action
  * would leave behind (stakes, fortunes, inherited debts), from an execution on a copy of the market.
  * The ranges say which amounts are accepted now and, when none is, why. Quotes, ranges and previews
- * of capital actions and mergers value the company from the current game state, which walks all
- * vehicles: call them on demand (a click, an invalidation), not every frame. Trade quotes and the
- * other queries are cheap.
+ * of capital actions and mergers value the company: with StockQueryBasis::Now from the vehicles as
+ * they are (a walk over all vehicles; commands and directors), with StockQueryBasis::LastValuation
+ * from the vehicles' value of the last valuation (cheap; the windows). Trade quotes and the other
+ * queries are cheap.
  *
  * While the stock exchange is switched off every action is refused with
  * StockRefusal::ExchangeDisabled, no company is listed and the founder's net worth is the fortune
@@ -30,13 +31,27 @@
 
 bool IsStockExchangeEnabled();
 
+/**
+ * What the valuation behind a capital or merger quote takes the company's vehicles from. Everything
+ * else (cash, loan, profits) is read as it is now either way.
+ */
+enum class StockQueryBasis : uint8_t {
+	Now, ///< Walk the vehicles now, as the commands do: the quote is exactly what a command executes in the same tick. Game logic (commands, finance directors) uses this.
+	LastValuation, ///< The vehicles' value at the company's last valuation (monthly and after every action of the exchange): no walk, for windows that refresh every day. Display only; never game logic.
+};
+
 /** Market data of one company. */
 struct StockQuoteInfo {
 	bool listed = false; ///< Whether the company is listed.
-	SharePrice price{0}; ///< Market price; while unlisted the private value per share: the fair value with a discount on the earnings part (#STOCK_PRIVATE_COMPANY_DISCOUNT).
-	SharePrice previous_close{0}; ///< Market price at the end of the previous day; equal to #price while unlisted.
+	SharePrice price{0}; ///< The settled price (StockIssuer::GetSettledPrice()): the fair value times the market sentiment; while unlisted the private value per share, the fair value with a discount on the earnings part (#STOCK_PRIVATE_COMPANY_DISCOUNT).
+	SharePrice previous_close{0}; ///< Settled price at the end of the previous day; equal to #price while unlisted or on the day of the listing.
 	BasisPoints day_change{0}; ///< Change of the price since the previous close.
 	SharePrice fair_value{0}; ///< The exchange's fair value per share.
+	BasisPoints sentiment{0}; ///< The market sentiment: how far above (or below) the fair value the market prices the company; zero while unlisted.
+	BasisPoints sentiment_news{0}; ///< The part of the sentiment readable news moved; it fades within a year or two.
+	BasisPoints sentiment_change{0}; ///< Change of the sentiment since the end of the previous month.
+	SentimentLevel sentiment_level = SentimentLevel::Neutral; ///< The sentiment in words.
+	BasisPoints outlook{0}; ///< Where the settled price is expected to be in #STOCK_OUTLOOK_MONTHS months against now, if neither the fair value nor anything else changes: the fading of the sentiment. Small; the random moves of the market are as likely either way.
 	SharePrice book_value_per_share{0}; ///< Book value per share; zero for a negative book value.
 	ShareCount total_shares{0}; ///< Shares outstanding.
 	Money market_cap = 0; ///< total_shares * price: the market value, or the private value of an unlisted company.
@@ -48,6 +63,15 @@ struct StockQuoteInfo {
 	SharePrice dividend_per_share{0}; ///< Declared dividend per share per quarter.
 	BasisPoints dividend_yield{0}; ///< Annualised dividend / price.
 	DividendRecord dividend_record{}; ///< Record of paying dividends.
+	BasisPoints dividend_record_bonus{0}; ///< What the record adds to the earnings multiple (GetDividendRecordAdjustment()).
+	Money retained_earnings = 0; ///< Profits since founding less dividends paid: what dividends may be paid out of; negative after losses.
+};
+
+/** What a company's dividend may be, and what pays for it. */
+struct StockDividendCoverage {
+	Money retained_earnings = 0; ///< Profits since founding less dividends paid; dividends are paid out of them only.
+	SharePrice by_profits{0}; ///< Largest dividend per share the retained earnings pay for one quarter: the largest the exchange accepts.
+	SharePrice by_cash{0}; ///< Largest dividend per share today's cash pays for one quarter; a dividend above it is missed unless the cash grows.
 };
 
 /** Who holds a company's shares. */
@@ -68,6 +92,8 @@ struct StockPosition {
 };
 
 StockQuoteInfo GetStockQuote(CompanyID company);
+std::span<const SentimentNews> GetStockSentimentNews(CompanyID company);
+StockDividendCoverage GetStockDividendCoverage(CompanyID company);
 StockShareholders GetStockShareholders(CompanyID issuer);
 std::vector<StockPosition> GetStockPortfolio(CompanyID holder);
 StakeLevel GetStockStakeLevel(CompanyID holder, CompanyID issuer);
@@ -77,14 +103,34 @@ size_t GetStockPriceHistoryCapacity(StockHistoryPeriod period);
 BasisPoints GetStockStakeShare(ShareCount shares, ShareCount total_shares);
 BasisPoints GetStockStakeThreshold(StakeLevel level);
 
-StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount);
-StockRange GetStockCapitalActionRange(CompanyID company, StockCapitalAction action);
-StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount);
+StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis);
+StockRange GetStockCapitalActionRange(CompanyID company, StockCapitalAction action, StockQueryBasis basis);
+StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis);
 StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
 StockRange GetStockTradeRange(CompanyID trader, StockTradeAction action, CompanyID issuer);
 StockOrderPreview PreviewStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
-StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target);
-StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target);
+Money GetStockStakeCost(CompanyID trader, CompanyID issuer, ShareCount shares);
+StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasis basis);
+StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasis basis);
+/**
+ * One company's capital actions quoted many times on fundamentals gathered once (one walk over the
+ * vehicles, StockQueryBasis::Now): for a finance director's review, which sizes its actions by
+ * trying amounts. Valid within the tick it was made in.
+ */
+class StockCapitalQuotes {
+public:
+	explicit StockCapitalQuotes(CompanyID company);
+	StockOrderPreview Preview(StockCapitalAction action, int64_t amount) const;
+	StockRange Range(StockCapitalAction action) const;
+
+private:
+	CompanyID company; ///< The company.
+	StockRefusal refusal = StockRefusal::None; ///< Why the company may not act at all; StockRefusal::None when it may.
+	CompanyFundamentals fundamentals{}; ///< Its fundamentals, gathered once.
+	Money available_cash = 0; ///< Cash it may spend.
+	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+};
+
 StringID GetStockRefusalMessage(StockRefusal refusal);
 std::string GetStockRefusalReason(StockRefusal refusal);
 std::string_view GetStockRefusalName(StockRefusal refusal);
@@ -97,6 +143,7 @@ std::span<const RetiredFounder> GetRetiredFounders();
 std::string GetRetiredFounderName(const RetiredFounder &founder);
 std::string GetRetiredCompanyName(const RetiredFounder &founder);
 
+int64_t GetLocalCurrencyRate();
 int64_t GetSharePriceInLocalHundredths(SharePrice price);
 SharePrice GetSharePriceFromLocalHundredths(int64_t hundredths);
 std::string GetStockPriceString(SharePrice price);

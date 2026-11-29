@@ -6036,6 +6036,7 @@ STR_ERROR_STOCK_AMOUNT_TOO_SMALL                                :{WHITE}... the 
 STR_ERROR_STOCK_OWN_SHARES                                      :{WHITE}... a company cannot trade in or take over itself
 STR_ERROR_STOCK_NO_CONTROL                                      :{WHITE}... a merger needs more than half of the shares
 STR_ERROR_STOCK_DIVIDEND_TOO_HIGH                               :{WHITE}... dividend too high
+STR_ERROR_STOCK_DIVIDEND_NOT_COVERED                            :{WHITE}... dividends are paid out of retained profits, and these do not cover one quarter of it
 
 # Corporate menu and shared formats
 STR_CORPORATE_TOOLBAR_TOOLTIP                                   :{BLACK}Corporate: stock exchange, economy and founders' league. Ctrl+E opens the stock exchange
@@ -6053,6 +6054,24 @@ STR_STOCK_LEVEL_DISCLOSURE                                      :disclosed
 STR_STOCK_LEVEL_INSIDER                                         :insider
 STR_STOCK_LEVEL_TENDER                                          :contender
 STR_STOCK_LEVEL_CONTROL                                         :control
+STR_STOCK_SENTIMENT_GLOOMY                                      :Gloomy
+STR_STOCK_SENTIMENT_COOL                                        :Cool
+STR_STOCK_SENTIMENT_NEUTRAL                                     :Neutral
+STR_STOCK_SENTIMENT_WARM                                        :Warm
+STR_STOCK_SENTIMENT_ENTHUSIASTIC                                :Enthusiastic
+STR_STOCK_SENTIMENT_NEWS_ITEM                                   :{RAW_STRING} ({RAW_STRING}, {RAW_STRING})
+STR_STOCK_SENTIMENT_NEWS_LIST                                   :{RAW_STRING}; {RAW_STRING}
+STR_STOCK_SENTIMENT_NEWS_THIS_MONTH                             :this month
+STR_STOCK_SENTIMENT_NEWS_MONTHS_AGO                             :{NUM} month{P "" s} ago
+STR_STOCK_SENTIMENT_NEWS_DIVIDEND_RAISED                        :dividend raised
+STR_STOCK_SENTIMENT_NEWS_DIVIDEND_CUT                           :dividend cut
+STR_STOCK_SENTIMENT_NEWS_DIVIDEND_MISSED                        :dividend missed
+STR_STOCK_SENTIMENT_NEWS_EARNINGS_ABOVE                         :earnings above the trend
+STR_STOCK_SENTIMENT_NEWS_EARNINGS_BELOW                         :earnings below the trend
+STR_STOCK_SENTIMENT_NEWS_SPECULATION                            :takeover speculation: {RAW_STRING} raised its stake
+STR_STOCK_SENTIMENT_NEWS_SPECULATION_FADES                      :{RAW_STRING} reduced its stake
+STR_STOCK_SENTIMENT_NEWS_TAKEOVER                               :took over another company
+STR_STOCK_SENTIMENT_NEWS_FORMER_COMPANY                         :a former company
 STR_STOCK_CHART_NO_HISTORY                                      :{BLACK}No closing prices yet
 
 # Economic climate window
@@ -6118,6 +6137,8 @@ STR_COMPANY_SHARES_PRICE                                        :Share price
 STR_COMPANY_SHARES_PRICE_PRIVATE                                :Value per share (private)
 STR_COMPANY_SHARES_CHANGE                                       :Change today
 STR_COMPANY_SHARES_FAIR_VALUE                                   :Fair value (analysts)
+STR_COMPANY_SHARES_SENTIMENT                                    :Market sentiment
+STR_COMPANY_SHARES_SENTIMENT_VALUE                              :{STRING} ({RAW_STRING})
 STR_COMPANY_SHARES_MARKET_VALUE                                 :Market value
 STR_COMPANY_SHARES_PRIVATE_VALUE                                :Value (private)
 STR_COMPANY_SHARES_SHARES                                       :Shares outstanding
@@ -6132,21 +6153,32 @@ STR_COMPANY_SHARES_DIVIDEND_VALUE                               :{RAW_STRING} pe
 STR_COMPANY_SHARES_NO_DIVIDEND                                  :None
 STR_COMPANY_SHARES_DIVIDEND_YIELD                               :Dividend yield
 STR_COMPANY_SHARES_DIVIDEND_RECORD                              :Dividend record
-STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK                       :{NUM} quarter{P "" s} in a row
-STR_COMPANY_SHARES_DIVIDEND_RECORD_PENALTY                      :Marked down for {NUM} quarter{P "" s}
-STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE                         :No streak yet
+STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK                       :{NUM} quarter{P "" s}, {RAW_STRING} paid out: {RAW_STRING} on the multiple
+STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE                         :None yet
+STR_COMPANY_SHARES_RETAINED                                     :Retained profits
 STR_COMPANY_SHARES_FORTUNE                                      :Founder's banked fortune
-STR_COMPANY_SHARES_FIGURES_TOOLTIP                              :{BLACK}The fair value is the book value (vehicles at sale value, cash and shareholdings, less the loan) plus part of the earnings at the valuation multiple. The share price moves towards it every day. A private company's shares count at the fair value less a discount on the earnings part, as nobody can buy or sell them
+STR_COMPANY_SHARES_FIGURES_TOOLTIP                              :{BLACK}The fair value is the book value (vehicles at sale value, cash and shareholdings, less the loan) plus part of the earnings at the valuation multiple. The share price is the fair value times the market's sentiment. A private company's shares count at the fair value less a discount on the earnings part, as nobody can buy or sell them. Retained profits are what the company earned since it was founded, less the dividends it paid: dividends are paid out of them only
 STR_COMPANY_SHARES_CHART_DAILY                                  :{BLACK}Daily
 STR_COMPANY_SHARES_CHART_DAILY_TOOLTIP                          :{BLACK}Show the closing prices of the last weeks
 STR_COMPANY_SHARES_CHART_MONTHLY                                :{BLACK}Monthly
 STR_COMPANY_SHARES_CHART_MONTHLY_TOOLTIP                        :{BLACK}Show the closing price of every month since the listing
 STR_COMPANY_SHARES_CHART_LEGEND                                 :Dashed line: today's fair value
-STR_COMPANY_SHARES_CHART_TOOLTIP                                :{BLACK}The share price moves a little towards the fair value every day and part of the way at once when quarterly results are out. Trades push it up or down for a few weeks
+STR_COMPANY_SHARES_CHART_TOOLTIP                                :{BLACK}The share price follows the fair value at once, times the market's sentiment: a slow mood that drifts with the market, and news that moves it at once and fades within a year or two. A trade moves only the trader's own price, until the month ends
 STR_COMPANY_SHARES_CHART_NOT_LISTED                             :{BLACK}Not listed: the shares have no market price
 STR_COMPANY_SHARES_HOLDER_FOUNDER                               :Founder {PRESIDENT_NAME}
 STR_COMPANY_SHARES_HOLDER_PUBLIC                                :Public
 STR_COMPANY_SHARES_HOLDERS_TOOLTIP                              :{BLACK}Who holds the shares. A company holding more than half of them may merge this company into its own
+STR_COMPANY_SHARES_SENTIMENT_TOOLTIP                            :{BLACK}The share price is the fair value times the market's sentiment. Its mood drifts slowly and comes back to neutral only over many years; news (a dividend raised, cut or missed, earnings against the trend, takeover speculation, a takeover) moves it at once and fades within a year or two. A share below its fair value is no bargain for that alone
+STR_COMPANY_SHARES_SENTIMENT_TEXT_GLOOMY                        :{BLACK}The market is gloomy about this company: its shares trade {RAW_STRING} below the fair value.
+STR_COMPANY_SHARES_SENTIMENT_TEXT_COOL                          :{BLACK}The market is cool on this company: its shares trade {RAW_STRING} below the fair value.
+STR_COMPANY_SHARES_SENTIMENT_TEXT_NEUTRAL                       :{BLACK}The market is neutral on this company: its shares trade within {RAW_STRING} of the fair value.
+STR_COMPANY_SHARES_SENTIMENT_TEXT_WARM                          :{BLACK}The market is warm on this company: its shares trade {RAW_STRING} above the fair value.
+STR_COMPANY_SHARES_SENTIMENT_TEXT_ENTHUSIASTIC                  :{BLACK}The market is enthusiastic about this company: its shares trade {RAW_STRING} above the fair value.
+STR_COMPANY_SHARES_SENTIMENT_JOIN                               :{RAW_STRING} {RAW_STRING}
+STR_COMPANY_SHARES_SENTIMENT_NEWS                               :Recent news: {RAW_STRING}.
+STR_COMPANY_SHARES_SENTIMENT_NO_NEWS                            :No recent news moved it; its mood drifts with the market's.
+STR_COMPANY_SHARES_SENTIMENT_OUTLOOK                            :As the news fades, the price would move {RAW_STRING} in a year if nothing else changed.
+STR_COMPANY_SHARES_SENTIMENT_PRIVATE                            :{BLACK}Private: nobody trades these shares, so the market has no opinion of them yet. A new listing trades at its fair value.
 STR_COMPANY_SHARES_IPO                                          :{BLACK}Go public
 STR_COMPANY_SHARES_ISSUE                                        :{BLACK}Issue shares
 STR_COMPANY_SHARES_BUYBACK                                      :{BLACK}Buy back
@@ -6184,13 +6216,13 @@ STR_STOCK_ORDER_DIVIDEND_CONFIRM                                :{BLACK}Set divi
 STR_STOCK_ORDER_BUY_CONFIRM                                     :{BLACK}Buy
 STR_STOCK_ORDER_SELL_CONFIRM                                    :{BLACK}Sell
 STR_STOCK_ORDER_MERGE_CONFIRM                                   :{BLACK}Merge
-STR_STOCK_ORDER_IPO_DESCRIPTION                                 :Sell new shares to the public. The cash goes to your company, and you stay in control while the founder holds more than half of the shares. Listed shares can be bought by anyone, rivals included. Your own shares then count at the share price instead of the private value, which discounts the earnings.
-STR_STOCK_ORDER_ISSUE_DESCRIPTION                               :Sell more new shares to the public for cash. The larger the issue, the larger the discount, and each year a company may issue only part of its size.
+STR_STOCK_ORDER_IPO_DESCRIPTION                                 :Sell new shares to the public. The cash goes to your company, and you stay in control while the founder holds more than half of the shares. Listed shares can be bought by anyone, rivals included. Your own shares then count at the share price instead of the private value, which discounts the earnings. A new listing trades at its fair value: the discount is the public's gain.
+STR_STOCK_ORDER_ISSUE_DESCRIPTION                               :Sell more new shares to the public for cash. They are priced from the fair value, or from the share price while the market is cool on your company; the larger the issue, the larger the discount, and each year a company may issue only part of its size.
 STR_STOCK_ORDER_BUYBACK_DESCRIPTION                             :Buy shares back from the public and cancel them: the founder's share grows and rivals find fewer shares to buy. The public never sells below fair value.
-STR_STOCK_ORDER_INJECT_DESCRIPTION                              :Pay part of your banked fortune into the company. A listed company gives the founder new shares for it, at the market price or the fair value, whichever is higher.
-STR_STOCK_ORDER_DIVIDEND_DESCRIPTION                            :Set the dividend paid on every share each quarter. The founder's part goes into your banked fortune, which counts for your score whatever becomes of the company. A steady dividend raises the share price; a cut or a missed one lowers it.
-STR_STOCK_ORDER_BUY_DESCRIPTION                                 :Buy shares from the public. Larger stakes are announced in the newspaper, and with more than half of the shares you may merge the company into yours. Each month a company may trade only part of another's shares.
-STR_STOCK_ORDER_SELL_DESCRIPTION                                :Sell shares to the public. Selling pushes the share price down for a while.
+STR_STOCK_ORDER_INJECT_DESCRIPTION                              :Pay part of your banked fortune into the company. A listed company gives the founder new shares for it, at the share price or the fair value, whichever is higher.
+STR_STOCK_ORDER_DIVIDEND_DESCRIPTION                            :Set the dividend paid on every share each quarter. Dividends are paid out of retained profits only: what the company has earned since it was founded, less the dividends already paid; money borrowed or raised from shares cannot be paid out. The founder's part goes into your banked fortune, which counts for your score whatever becomes of the company. The market welcomes a raise the earnings cover and punishes a cut or a miss; years of paying out a real share of the earnings raise the multiple they are valued at.
+STR_STOCK_ORDER_BUY_DESCRIPTION                                 :Buy shares from the public. Larger stakes are announced in the newspaper, and with more than half of the shares you may merge the company into yours. Each month a company may trade only part of another's shares, and each purchase raises the price of its next one.
+STR_STOCK_ORDER_SELL_DESCRIPTION                                :Sell shares to the public. Each sale this month lowers the price of your next one.
 STR_STOCK_ORDER_MERGE_DESCRIPTION                               :Buy out every other shareholder, the founder included, and absorb the company with all its vehicles, cash and debts.
 STR_STOCK_ORDER_AMOUNT_NEW_SHARES                               :New shares
 STR_STOCK_ORDER_AMOUNT_SHARES                                   :Shares
@@ -6201,7 +6233,7 @@ STR_STOCK_ORDER_AMOUNT_TOOLTIP                                  :{BLACK}Type the
 STR_STOCK_ORDER_SLIDER_TOOLTIP                                  :{BLACK}Choose the amount within what the stock exchange accepts now
 STR_STOCK_ORDER_RANGE_SHARES                                    :Allowed now: {COMMA} to {COMMA} shares
 STR_STOCK_ORDER_RANGE_MONEY                                     :Allowed now: {CURRENCY_LONG} to {CURRENCY_LONG}
-STR_STOCK_ORDER_RANGE_DIVIDEND                                  :Today's cash pays up to {RAW_STRING} per share for one quarter
+STR_STOCK_ORDER_RANGE_DIVIDEND                                  :Retained profits pay up to {RAW_STRING} per share for one quarter
 STR_STOCK_ORDER_RANGE_NONE                                      :Allowed now: none
 STR_STOCK_ORDER_TERMS_TOOLTIP                                   :{BLACK}The live quote: it follows the share price, your cash and the market until you confirm
 STR_STOCK_ORDER_CANCEL_TOOLTIP                                  :{BLACK}Close without placing the order
@@ -6218,6 +6250,9 @@ STR_STOCK_ORDER_TERM_VALUE                                      :Value
 STR_STOCK_ORDER_TERM_BROKER_FEE                                 :Broker's fee
 STR_STOCK_ORDER_TERM_COMPANY_PAYS                               :Cost to your company
 STR_STOCK_ORDER_TERM_PRICE_AFTER                                :Share price afterwards
+STR_STOCK_ORDER_TERM_NEXT_PRICE                                 :Your next trade this month from
+STR_STOCK_ORDER_TERM_RETAINED                                   :Retained profits
+STR_STOCK_ORDER_TERM_DISTRIBUTABLE                              :Profits pay at most, per share
 STR_STOCK_ORDER_TERM_FROM_FORTUNE                               :From your fortune
 STR_STOCK_ORDER_TERM_PRICE_PER_NEW_SHARE                        :Price per new share
 STR_STOCK_ORDER_TERM_NEW_FOUNDER_SHARES                         :New founder shares
@@ -6243,12 +6278,13 @@ STR_STOCK_ORDER_VERDICT_TYPE_NUMBER                             :Type a whole nu
 STR_STOCK_ORDER_VERDICT_TYPE_PRICE                              :Type an amount such as 0.25.
 STR_STOCK_ORDER_VERDICT_CASH                                    :Not enough cash: this needs {CURRENCY_LONG}.
 STR_STOCK_ORDER_VERDICT_REFUSED                                 :Not possible: {RAW_STRING}
+STR_STOCK_ORDER_VERDICT_NOT_COVERED                             :Not possible: dividends are paid out of retained profits only, and the company's {CURRENCY_LONG} cover at most {RAW_STRING} per share for one quarter.
 STR_STOCK_ORDER_VERDICT_IPO                                     :A listing uses up this year's allowance of new shares.
 STR_STOCK_ORDER_VERDICT_FOUNDER_CONTROL                         :Afterwards the founder no longer holds more than {NUM}% of the shares: a rival who gathers more than half of them could take your company over.
 STR_STOCK_ORDER_VERDICT_COOLING_OFF                             :Note: {RAW_STRING}
-STR_STOCK_ORDER_VERDICT_DIVIDEND                                :The dividend is paid at the end of every quarter while the company has the cash.
-STR_STOCK_ORDER_VERDICT_DIVIDEND_UNCOVERED                      :Today's cash does not cover one quarter: unless it grows, the dividend will be missed and the share price marked down.
-STR_STOCK_ORDER_VERDICT_BUY                                     :The price moves with every trade: the quote follows it until you confirm.
+STR_STOCK_ORDER_VERDICT_DIVIDEND                                :The dividend is paid at the end of every quarter while the company has the cash and the retained profits for it.
+STR_STOCK_ORDER_VERDICT_DIVIDEND_UNCOVERED                      :Today's cash does not cover one quarter: unless it grows, the dividend will be missed, which the market punishes harder than a cut.
+STR_STOCK_ORDER_VERDICT_BUY                                     :Each purchase this month raises the price of your next one; the price everybody else sees does not move.
 STR_STOCK_ORDER_VERDICT_MERGE                                   :{COMPANY} and everything it owns and owes become part of your company. Its founder retires with the payout.
 STR_STOCK_ORDER_VERDICT_READY                                   :Confirm to place the order at these terms.
 
@@ -6275,6 +6311,7 @@ STR_STOCK_REFUSAL_OWN_SHARES                                    :A company canno
 STR_STOCK_REFUSAL_NO_CONTROL                                    :A merger needs more than {NUM}% of the shares.
 STR_STOCK_REFUSAL_VEHICLE_LIMIT                                 :The merged company would have more vehicles than allowed.
 STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH                             :The dividend is too high.
+STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED                          :Dividends are paid out of retained profits only, and the company's do not cover one quarter of this dividend.
 
 # Founders' league
 STR_FOUNDERS_LEAGUE_CAPTION                                     :{WHITE}Founders' league
@@ -6295,9 +6332,10 @@ STR_FOUNDERS_LEAGUE_LIST_TOOLTIP                                :{BLACK}Every fo
 STR_STOCK_ADVICE_RIVAL_DISCLOSURE                               :{BIG_FONT}{BLACK}{RAW_STRING} Buys Into Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your shares. Whoever holds more than {NUM}% can merge your company into its own, and a rival may buy up to {NUM}% a month. Keep the founder's share above {NUM}%, or defend: buy back shares, inject your fortune for new founder shares, or raise the dividend to make your shares dearer.
 STR_STOCK_ADVICE_RIVAL_INSIDER                                  :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Stake!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your company. With more than {NUM}% it could merge your company into its own, buying up to {NUM}% a month. Make the raid dearer: buy back shares, inject your fortune or raise the dividend.
 STR_STOCK_ADVICE_RIVAL_TENDER                                   :{BIG_FONT}{BLACK}Raider at the Gates!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your company and is a contender for control: with more than {NUM}% it may merge your company into its own. Defend now: inject your fortune for new founder shares, buy back shares or raise the dividend.
-STR_STOCK_ADVICE_RIVAL_CONTROL                                  :{BIG_FONT}{BLACK}{RAW_STRING} Controls Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} holds more than {NUM}% of your shares and may merge your company into its own at any time. Your founder's shares would be bought at the market price plus {NUM}% (never below fair value), and you would retire with your fortune. To fight back, bring its stake below half: issue new shares or inject your fortune.
+STR_STOCK_ADVICE_RIVAL_CONTROL                                  :{BIG_FONT}{BLACK}{RAW_STRING} Controls Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} holds more than {NUM}% of your shares and may merge your company into its own at any time. Your founder's shares would be bought at the share price plus {NUM}% (never below fair value), and you would retire with your fortune. To fight back, bring its stake below half: issue new shares or inject your fortune.
 STR_STOCK_ADVICE_RIVAL_REDUCED                                  :{BIG_FONT}{BLACK}Stake Reduced{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds less than {NUM}% of your company.
 STR_STOCK_ADVICE_RIVAL_CONTROL_LOST                             :{BIG_FONT}{BLACK}Control Regained!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} no longer holds more than {NUM}% of your company and cannot merge it any more.
 STR_STOCK_ADVICE_MAY_LIST                                       :{BIG_FONT}{BLACK}Your Company Can Go Public!{}{}{NORMAL_FONT}{BLACK}After {NUM} years of accounts {RAW_STRING} may list on the stock exchange: sell {NUM}% to {NUM}% of the company in new shares to the public, at its fair value less {NUM}% and a {NUM}% fee, for cash to grow. The price: the public shares the dividends, and whoever gathers more than {NUM}% of the shares can take your company over. See Corporate, Stock exchange.
-STR_STOCK_ADVICE_DIVIDEND_MISSED                                :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not have the {CURRENCY_LONG} to pay its dividend of {RAW_STRING} per share. A missed dividend marks the share price down for {NUM} quarters: lower the dividend or keep more cash.
+STR_STOCK_ADVICE_DIVIDEND_MISSED                                :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not have the {CURRENCY_LONG} to pay its dividend of {RAW_STRING} per share. The market punishes a missed dividend harder than a cut, and the dividend record starts again: lower the dividend or keep more cash.
+STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED                           :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} could not pay its dividend of {CURRENCY_LONG} ({RAW_STRING} per share): dividends are paid out of retained profits only, and losses or earlier dividends have used them up. The market punishes a missed dividend harder than a cut: lower the dividend.
 ##### MAGNATE END

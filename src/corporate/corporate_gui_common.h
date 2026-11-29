@@ -20,6 +20,7 @@
 #include "../gfx_type.h"
 #include "../strings_type.h"
 #include "climate_type.h"
+#include "corporate_gui.h"
 #include "stock_type.h"
 
 /* Numbers as text. */
@@ -34,6 +35,9 @@ std::string GetCorporateSharesString(ShareCount shares);
 std::string GetCorporateNotApplicableString();
 StringID GetClimatePhaseName(ClimatePhase phase);
 StringID GetStakeLevelName(StakeLevel level);
+StringID GetSentimentLevelName(SentimentLevel level);
+StringID GetStockOrderDescription(StockOrder order);
+std::string GetSentimentText(CompanyID company);
 
 /* Tables of figures: a label on the left, its value right-aligned on the same line. */
 

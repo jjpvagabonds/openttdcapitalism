@@ -37,6 +37,7 @@ enum CompanySharesWidgets : WidgetID {
 	WID_CS_CHART_LEGEND, ///< Legend of the chart.
 	WID_CS_CHART, ///< The price chart.
 	WID_CS_HOLDERS, ///< Who holds the shares.
+	WID_CS_SENTIMENT, ///< How the market feels about the company, and the news that moved it.
 	WID_CS_SEL_ACTIONS, ///< Selection of the action buttons: own company, other company, none (spectator).
 	WID_CS_IPO, ///< Own company: go public.
 	WID_CS_ISSUE, ///< Own company: issue new shares.

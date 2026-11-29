@@ -19,6 +19,8 @@ add_files(
     corporate_settings_gui.cpp
     corporate_settings_type.h
     corporate_subsystem.h
+    corporate_text.cpp
+    corporate_text.h
     corporate_toolbar_gui.cpp
     corporate_type.h
     finance_director.cpp
@@ -27,6 +29,8 @@ add_files(
     finance_director_calc.cpp
     finance_director_calc.h
     finance_director_func.h
+    finance_director_log.cpp
+    finance_director_log.h
     finance_director_type.h
     founders_league_gui.cpp
     ledger.cpp

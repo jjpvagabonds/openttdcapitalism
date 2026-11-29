@@ -39,6 +39,8 @@ struct CorporateSubsystem {
 	using CompanyCallback = void (*)(CompanyID company);
 	/** Callback about a company merging into another one. */
 	using MergeCallback = void (*)(CompanyID absorbed, CompanyID acquirer);
+	/** Callback describing the subsystem's game state, one line per entity. */
+	using DumpCallback = void (*)(std::vector<std::string> &lines);
 
 	const char *name = nullptr; ///< Name of the subsystem, for debug output.
 
@@ -77,6 +79,13 @@ struct CorporateSubsystem {
 	Callback economy_quarter = nullptr;
 	/** First day of an economy year, after all upstream yearly timers (yearly_expenses has been shifted). */
 	Callback economy_year = nullptr;
+
+	/**
+	 * Describe every saved field of the subsystem's state as text, one line per entity, in a fixed
+	 * order. Two games are in the same state when their descriptions are equal: the after-load dumps
+	 * (debug level 2), the determinism check and the network desync digest compare them.
+	 */
+	DumpCallback dump = nullptr;
 };
 
 #endif /* CORPORATE_SUBSYSTEM_H */

@@ -46,7 +46,7 @@ static CommandCost MakeStockError(const StockQuote &quote)
  */
 CommandCost CmdStockCapital(DoCommandFlags flags, StockCapitalAction action, int64_t amount)
 {
-	const StockQuote quote = QuoteStockCapitalAction(_current_company, action, amount);
+	const StockQuote quote = QuoteStockCapitalAction(_current_company, action, amount, StockQueryBasis::Now);
 	if (!quote.IsAllowed()) return MakeStockError(quote);
 
 	if (flags.Test(DoCommandFlag::Execute)) ExecuteStockCapitalAction(_current_company, action, amount);
@@ -83,7 +83,7 @@ CommandCost CmdStockControl(DoCommandFlags flags, StockControlAction action, Com
 {
 	if (action != StockControlAction::Merge) return CommandCost(GetStockRefusalMessage(StockRefusal::InvalidAction));
 
-	const StockQuote quote = QuoteStockMerger(_current_company, target);
+	const StockQuote quote = QuoteStockMerger(_current_company, target, StockQueryBasis::Now);
 	if (!quote.IsAllowed()) return MakeStockError(quote);
 
 	if (flags.Test(DoCommandFlag::Execute)) ExecuteStockMerger(_current_company, target);

@@ -6,7 +6,7 @@
  */
 
 /**
- * @file stock_calc.h Pure formulas of the stock exchange: valuation, price dynamics, trade execution, issue terms, dividends and stakes.
+ * @file stock_calc.h Pure formulas of the stock exchange: valuation, market sentiment, trade execution, issue terms, dividends and stakes.
  *
  * Nothing here reads game state or draws random numbers. Rounding always favours the public, the
  * other shareholders or the fee side over the acting company, so no sequence of actions gains
@@ -66,6 +66,18 @@ constexpr SharePrice ClampSharePrice(SharePrice price)
 	return std::clamp(price, STOCK_MIN_PRICE, STOCK_MAX_PRICE);
 }
 
+/**
+ * Get how far a price is from a reference price.
+ * @param price The price.
+ * @param reference The reference, e.g. the fair value.
+ * @return (price - reference) / reference, rounded to the nearest basis point; zero without a positive reference.
+ */
+constexpr BasisPoints GetPriceGap(SharePrice price, SharePrice reference)
+{
+	if (reference <= 0) return BASIS_POINTS_NONE;
+	return ToBasisPoints((price - reference).base(), reference.base(), Rounding::Nearest);
+}
+
 /* Valuation. */
 
 /** The earnings a valuation is based on. */
@@ -88,7 +100,14 @@ struct ValuationInputs {
 	ShareCount shares{0}; ///< Shares outstanding; must be positive.
 };
 
+/** The latest quarter of earnings against the trend of the year before it, for the market's reaction to quarterly results. */
+struct EarningsSurprise {
+	Money latest = 0; ///< Profit of the quarter that just ended, corrected as the valuation corrects it.
+	Money trend = 0; ///< Average profit of the four quarters before it.
+};
+
 ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
+std::optional<EarningsSurprise> GetEarningsSurprise(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
 BasisPoints GetProfitTrendAdjustment(const ValuationEarnings &earnings);
 BasisPoints GetDividendRecordAdjustment(const DividendRecord &record);
 BasisPoints GetEffectiveMultiple(const ValuationInputs &inputs);
@@ -98,30 +117,37 @@ Money GetPrivateEquityValue(const Valuation &valuation);
 SharePrice GetPrivateValuePerShare(const Valuation &valuation, ShareCount shares);
 SharePrice GetBookValuePerShare(Money book_value, ShareCount shares);
 
-/* Price dynamics. */
+/* Market sentiment. */
 
-SharePrice GetMarketPrice(SharePrice base_price, SharePrice order_pressure);
-SharePrice ClampOrderPressure(SharePrice order_pressure, SharePrice base_price);
-SharePrice DecayOrderPressure(SharePrice order_pressure);
+BasisPoints GetTotalSentiment(const MarketSentiment &sentiment);
+SharePrice GetSettledPrice(SharePrice fair_value, BasisPoints sentiment);
+SentimentLevel GetSentimentLevel(BasisPoints sentiment);
 BasisPoints GetDailyNoiseAmplitude(ClimatePhase phase);
 BasisPoints DrawDailyNoise(uint32_t random, BasisPoints amplitude);
-SharePrice StepBasePrice(SharePrice base_price, SharePrice fair_value, BasisPoints noise);
-SharePrice ReactToResults(SharePrice base_price, SharePrice fair_value);
+BasisPoints MoveSentimentPart(BasisPoints part, BasisPoints move, BasisPoints limit);
+BasisPoints FadeSentimentPart(BasisPoints part, BasisPoints reversion);
+void AdvanceSentimentMonth(MarketSentiment &sentiment);
+void RecordSentimentNews(MarketSentiment &sentiment, const SentimentNews &news);
+BasisPoints GetExpectedSentiment(const MarketSentiment &sentiment, int months);
+std::optional<SentimentNews> GetDividendNews(SharePrice previous, SharePrice dividend, bool paid, SharePrice price, bool covered);
+std::optional<SentimentNews> GetEarningsNews(const EarningsSurprise &surprise);
+std::optional<SentimentNews> GetStakeNews(StakeLevel before, StakeLevel after, bool could_win_control, CompanyID holder);
 
 /* Trading. */
 
 /** Terms of a trade against the public float. */
 struct TradeExecution {
-	SharePrice before{0}; ///< Market price before the trade.
-	SharePrice after{0}; ///< Market price after the trade.
-	SharePrice order_pressure{0}; ///< Order pressure after the trade.
+	SharePrice before{0}; ///< The trader's price before the trade: the settled price plus the trader's price impact this month.
+	SharePrice after{0}; ///< The trader's price after the trade.
+	SharePrice order_pressure{0}; ///< The trader's price impact after the trade.
 	SharePrice average_price{0}; ///< Average price per share: the midpoint of the price before and after.
 	Money value = 0; ///< shares * average price.
 	Money fee = 0; ///< Broker fee on the value.
 };
 
 ShareCount GetMonthlyVolumeCap(ShareCount total_shares);
-TradeExecution ExecuteAgainstFloat(SharePrice base_price, SharePrice order_pressure, ShareCount shares, ShareCount public_float, StockTradeAction side);
+SharePrice ClampOrderPressure(SharePrice order_pressure, SharePrice settled_price);
+TradeExecution ExecuteAgainstFloat(SharePrice settled_price, SharePrice order_pressure, ShareCount shares, ShareCount public_float, StockTradeAction side);
 SharePrice GetBuybackPrice(const TradeExecution &execution, SharePrice fair_value);
 
 /* Issues. */
@@ -137,18 +163,24 @@ ShareCount GetMinIpoShares(ShareCount existing_shares);
 ShareCount GetMaxIpoShares(ShareCount existing_shares);
 BasisPoints GetIssueDiscount(ShareCount new_shares, ShareCount existing_shares);
 ShareCount GetIssueAllowance(ShareCount allowance_base, ShareCount issued_this_year);
-IssueTerms PriceIssue(SharePrice fair_value, BasisPoints discount, ShareCount new_shares);
+SharePrice GetIssueReferencePrice(SharePrice fair_value, BasisPoints sentiment);
+IssueTerms PriceIssue(SharePrice reference_price, BasisPoints discount, ShareCount new_shares);
 
 /* Dividends, stakes and the score. */
 
 Money GetDividendPayout(ShareCount shares, SharePrice dividend);
 BasisPoints GetDividendYield(SharePrice dividend, SharePrice price);
-DividendRecord UpdateDividendRecord(const DividendRecord &record, SharePrice dividend, bool paid, SharePrice price);
+BasisPoints GetDividendPayoutRatio(SharePrice dividend, ShareCount shares, Money annual_earnings);
+bool IsDividendCoveredByEarnings(SharePrice dividend, ShareCount shares, Money annual_earnings);
+SharePrice GetLargestDividendCovered(Money amount, ShareCount shares);
+DividendRecord UpdateDividendRecord(const DividendRecord &record, SharePrice dividend, bool paid, BasisPoints payout_ratio);
 BasisPoints GetStakeShare(ShareCount held, ShareCount total_shares);
+ShareCount GetSharesForStake(ShareCount total_shares, BasisPoints stake);
 StakeLevel GetStakeLevel(ShareCount held, ShareCount total_shares);
 bool HasMergerControl(ShareCount held, ShareCount total_shares);
+bool CouldWinControl(ShareCount held, ShareCount public_float, ShareCount total_shares);
 BasisPoints GetStakeThreshold(StakeLevel level);
-SharePrice GetMergerPrice(SharePrice market_price, SharePrice fair_value);
+SharePrice GetMergerPrice(SharePrice settled_price, SharePrice fair_value);
 Money GetFounderStakeValue(ShareCount founder_shares, SharePrice price);
 Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice price);
 void AppendPriceSample(std::vector<SharePrice> &series, SharePrice sample, size_t capacity);

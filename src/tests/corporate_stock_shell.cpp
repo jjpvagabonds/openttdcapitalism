@@ -19,6 +19,8 @@
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
 #include "../corporate/corporate_hooks.h"
+#include "../corporate/climate_func.h"
+#include "../corporate/corporate_save_version.h"
 #include "../corporate/ledger_func.h"
 #include "../corporate/stock_base.h"
 #include "../corporate/stock_cmd.h"
@@ -97,7 +99,7 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 
 	/* With the exchange closed, every action is refused and the founder's net worth is the private value:
 	 * the book value of 1.5M and the earnings value (60 % of 400k a year at the neutral 12x) less the private discount. */
-	CHECK(QuoteStockCapitalAction(alpha_id, StockCapitalAction::Ipo, 1'000).refusal == StockRefusal::ExchangeDisabled);
+	CHECK(QuoteStockCapitalAction(alpha_id, StockCapitalAction::Ipo, 1'000, StockQueryBasis::Now).refusal == StockRefusal::ExchangeDisabled);
 	CHECK(RunCommand(alpha_id, [](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Ipo, 1'000); }).GetErrorMessage() == STR_ERROR_STOCK_EXCHANGE_DISABLED);
 	CHECK(GetFounderNetWorth(alpha_id) == 1'500'000 + 2'880'000 - ApplyBasisPoints(2'880'000, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
 
@@ -111,9 +113,9 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	}
 
 	/* IPO: the quote predicts the cash, and the flows are in the ledger. */
-	const StockRange ipo_range = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Ipo);
+	const StockRange ipo_range = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Ipo, StockQueryBasis::Now);
 	REQUIRE_FALSE(ipo_range.IsEmpty());
-	const StockQuote ipo = QuoteStockCapitalAction(alpha_id, StockCapitalAction::Ipo, ipo_range.max);
+	const StockQuote ipo = QuoteStockCapitalAction(alpha_id, StockCapitalAction::Ipo, ipo_range.max, StockQueryBasis::Now);
 	REQUIRE(ipo.IsAllowed());
 	const Money alpha_money = alpha->money;
 	REQUIRE(RunCommand(alpha_id, [&](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Ipo, ipo_range.max); }).Succeeded());
@@ -133,7 +135,7 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	/* Two follow-on issues put more than half of the shares outside the founder's hands. */
 	for (int year = 0; year < 2; year++) {
 		_stock_market.StartYear();
-		const StockRange issue = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Issue);
+		const StockRange issue = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Issue, StockQueryBasis::Now);
 		REQUIRE_FALSE(issue.IsEmpty());
 		REQUIRE(RunCommand(alpha_id, [&](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Issue, issue.max); }).Succeeded());
 	}
@@ -147,20 +149,36 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	CHECK(LedgerAmount(beta_id, LedgerCategory::ShareTrading) == -buy.value);
 	CHECK(LedgerAmount(beta_id, LedgerCategory::BrokerFees) == -buy.fee);
 	CHECK(CalculateCompanyValue(beta) - value_before == buy.cash + GetStockHoldingsMarketValue(beta_id));
-	CHECK(GetStockHoldingsMarketValue(beta_id) == GetSharesValue(ShareCount{buy_range.max}, buy.price_after, Rounding::Down));
+	CHECK(GetStockHoldingsMarketValue(beta_id) == GetSharesValue(ShareCount{buy_range.max}, GetStockQuote(alpha_id).price, Rounding::Down));
+	/* The purchase made only Beta's own next purchase dearer: the price everybody sees did not move. */
+	CHECK(buy.price_after > GetStockQuote(alpha_id).price);
 	REQUIRE(GetStockPortfolio(beta_id).size() == 1);
 	CHECK(GetStockPortfolio(beta_id)[0].issuer == alpha_id);
 	/* The monthly volume is used up until the next month, however many days pass. */
 	_stock_subsystem.economy_day();
 	CHECK(QuoteStockTrade(beta_id, StockTradeAction::Buy, alpha_id, ShareCount{1}).refusal == StockRefusal::MonthlyVolumeExceeded);
 
-	/* Dividends at the quarter: Beta's part is operating income, the founder's part is banked. */
+	/* Dividends are paid out of retained profits: without any, the command is refused with its reason. */
+	CHECK(GetStockQuote(alpha_id).retained_earnings == 0);
+	CHECK(RunCommand(alpha_id, [](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE); }).GetErrorMessage() == STR_ERROR_STOCK_DIVIDEND_NOT_COVERED);
+	/* The first day of a quarter retains the quarter upstream has just closed. */
+	const TimerGameEconomy::Month month_backup = TimerGameEconomy::month;
+	TimerGameEconomy::month = 0;
+	_stock_subsystem.economy_month();
+	TimerGameEconomy::month = month_backup;
+	CHECK(GetStockQuote(alpha_id).retained_earnings == alpha->old_economy[0].income + alpha->old_economy[0].expenses);
+	CHECK(GetStockDividendCoverage(alpha_id).by_profits == GetPricePerShare(GetStockQuote(alpha_id).retained_earnings, GetStockQuote(alpha_id).total_shares, Rounding::Down));
+
+	/* Dividends at the quarter: Beta's part is operating income, the founder's part is banked, the retained earnings go down. */
 	REQUIRE(RunCommand(alpha_id, [](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE); }).Succeeded());
+	const Money retained = GetStockQuote(alpha_id).retained_earnings;
+	const Money payout = GetDividendPayout(GetStockQuote(alpha_id).total_shares, SharePrice{SHARE_PRICE_SCALE});
 	const Money beta_income = beta->cur_economy.income;
 	_stock_subsystem.economy_quarter();
 	CHECK(LedgerAmount(beta_id, LedgerCategory::DividendsReceived) == Money{buy_range.max});
 	CHECK(beta->cur_economy.income - beta_income == Money{buy_range.max});
 	CHECK(GetFounderFortune(alpha_id) == Money{STOCK_FOUNDER_SHARES.base()});
+	CHECK(GetStockQuote(alpha_id).retained_earnings == retained - payout);
 
 	/* Beta builds control month by month. (Executing the merger needs upstream's acquisition, whose news
 	 * formats company names; without a language pack that does not return, so the headless game
@@ -177,12 +195,14 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	REQUIRE(GetStockPriceHistory(alpha_id, StockHistoryPeriod::Daily).size() > 0);
 
 	/* The merger quote: everyone but Beta bought out at no less than the market price plus the premium. */
-	const StockQuote merger = QuoteStockMerger(beta_id, alpha_id);
+	const StockQuote merger = QuoteStockMerger(beta_id, alpha_id, StockQueryBasis::Now);
 	REQUIRE(merger.IsAllowed());
-	CHECK(merger.price >= ScaleSharePrice(GetStockQuote(alpha_id).price, BASIS_POINTS_FULL + STOCK_MERGER_PREMIUM, Rounding::Up));
+	const Valuation valuation = _stock_market.Value(alpha_id, GatherCompanyFundamentals(alpha_id, StockQueryBasis::Now), GetMarketPriceEarningsMultiple());
+	CHECK(merger.price == GetMergerPrice(GetSettledPrice(valuation.fair_value, GetStockQuote(alpha_id).sentiment), valuation.fair_value));
+	CHECK(merger.price >= ScaleSharePrice(valuation.fair_value, BASIS_POINTS_FULL + STOCK_MERGER_PREMIUM, Rounding::Up));
 	CHECK(merger.shares == total - GetStockShareholders(alpha_id).companies[beta_id.base()]);
 	CHECK(merger.cash == -merger.value);
-	CHECK(QuoteStockMerger(alpha_id, beta_id).refusal == StockRefusal::NotListed);
+	CHECK(QuoteStockMerger(alpha_id, beta_id, StockQueryBasis::Now).refusal == StockRefusal::NotListed);
 	CHECK(_stock_market.FindInconsistency() == std::nullopt);
 
 	/* Closing a company retires its founder with the fortune; Beta's holding is written off. */
@@ -203,6 +223,36 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	CorporateOnInitializeGame();
 }
 
+TEST_CASE("Stock shell - a savegame without retained earnings estimates them from the recorded profits and dividends", "[corporate]")
+{
+	CorporateOnInitializeGame();
+	const CorporateSettings settings_backup = _settings_game.corporate;
+	const CorporateSaveVersion version_backup = _corporate_sl_version;
+	_settings_game.corporate = {};
+	_settings_game.corporate.enabled = true;
+	_settings_game.corporate.stock_exchange = true;
+	REQUIRE(Company::CanAllocateItem(1));
+	Company *alpha = FoundTestCompany(2'000'000, 0, 100'000);
+	const CompanyID alpha_id = alpha->index;
+	/* The ledger recorded dividends of 150'000; the savegame knew nothing of retained earnings. */
+	BookCorporateCashFlow(alpha_id, LedgerCategory::DividendsPaid, -150'000);
+	_stock_market.SetRetainedEarnings(alpha_id, 0);
+
+	/* A savegame of the current version keeps what it saved. */
+	_corporate_sl_version = CSV_CURRENT;
+	_stock_subsystem.after_load();
+	CHECK(GetStockQuote(alpha_id).retained_earnings == 0);
+	/* An older one: the twelve quarters of profit upstream recorded, less the dividends the ledger recorded. */
+	_corporate_sl_version = CSV_FINANCE_DIRECTOR;
+	_stock_subsystem.after_load();
+	CHECK(GetStockQuote(alpha_id).retained_earnings == 12 * 100'000 - 150'000);
+
+	delete alpha;
+	_corporate_sl_version = version_backup;
+	_settings_game.corporate = settings_backup;
+	CorporateOnInitializeGame();
+}
+
 TEST_CASE("Stock shell - the exchange's flows on the first day of a quarter count for the new quarter", "[corporate]")
 {
 	CorporateOnInitializeGame();
@@ -216,7 +266,7 @@ TEST_CASE("Stock shell - the exchange's flows on the first day of a quarter coun
 	Company *alpha = FoundTestCompany(2'000'000, 0, 100'000);
 	const CompanyID alpha_id = alpha->index;
 	const CompanyID beta_id = beta->index;
-	const StockRange ipo = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Ipo);
+	const StockRange ipo = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Ipo, StockQueryBasis::Now);
 	REQUIRE(RunCommand(alpha_id, [&](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Ipo, ipo.max); }).Succeeded());
 
 	/* The first day of a quarter: upstream's monthly statistics have closed the quarter's accounts,

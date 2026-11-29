@@ -85,7 +85,8 @@ void CorporateRegisterConsoleCommands();
  * The game loop has done its work and restored the current company it started with. Called from
  * StateGameLoop() just before it checks that the current company is the local company: after a
  * takeover of the local player's company inside the game loop, the local company changed (the
- * player became a spectator), so the current company is set to it again.
+ * player became a spectator), so the current company is set to it again. With desync debugging on,
+ * the digest of the corporate state of each new day is written to the desync log here.
  */
 void CorporateOnStateGameLoopEnd();
 

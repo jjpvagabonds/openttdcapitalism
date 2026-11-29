@@ -34,12 +34,6 @@ static constexpr size_t DIRECTOR_COST_AVERAGE_QUARTERS = 4;
 static constexpr BasisPoints DIRECTOR_SHORT_OF_CAPITAL_LOAN_SHARE{7'500};
 /** Smallest trade worth making, as a share of the cash reserve (5 %): smaller trades are noise in the log and fees in the accounts. */
 static constexpr BasisPoints DIRECTOR_MIN_TRADE_RESERVE_SHARE{500};
-/**
- * Margin on every estimated cost (2 %). Estimates use the exchange's own price impact and fee, but
- * the price moves daily between the review and the execution; the margin keeps the spending below
- * the spare cash however it moves.
- */
-static constexpr BasisPoints DIRECTOR_COST_MARGIN{200};
 
 /* Board meetings. */
 
@@ -62,10 +56,12 @@ static constexpr uint8_t DIRECTOR_CALM_LISTING_WAIT_MONTHS = 6;
  * when the price starts at the offer price, and the exposure to raiders.
  */
 static constexpr BasisPoints DIRECTOR_MIN_LISTING_GAIN{100};
-/** An issue needs the market price at most this far below fair value (5 %): no director sells shares the market thinks cheap. */
-static constexpr BasisPoints DIRECTOR_ISSUE_PRICE_TOLERANCE{500};
-/** What one new share of a follow-on issue raises, as a share of the fair value, for sizing the issue (85 %: the largest discount of 10 % and the 3 % fee, rounded down). */
-static constexpr BasisPoints DIRECTOR_ISSUE_PROCEEDS_SHARE{8'500};
+/**
+ * An issue needs the market sentiment at most this far below neutral (5 %): an issue into a cool
+ * market is priced from the settled price, below fair value, and dilutes the founder more, so no
+ * director sells shares the market thinks cheap unless it must.
+ */
+static constexpr BasisPoints DIRECTOR_ISSUE_SENTIMENT_TOLERANCE{500};
 
 /* Dividends. */
 
@@ -85,17 +81,39 @@ static constexpr BasisPoints DIRECTOR_DIVIDEND_BAND{2'000};
 static constexpr uint8_t DIRECTOR_DIVIDEND_RESTORE_MONTHS = 12;
 /** Dividends per share are set in whole pennies. */
 static constexpr SharePrice DIRECTOR_DIVIDEND_STEP{SHARE_PRICE_SCALE / 100};
-/** Smallest annual yield a director starts a dividend with (1 %, the yield that builds the dividend record). */
+/** Smallest annual yield a director starts a dividend with (1 %): a smaller one is a token the market hardly rewards. */
 static constexpr BasisPoints DIRECTOR_DIVIDEND_START_YIELD{100};
+/**
+ * Quarters of a dividend the retained earnings must cover before a director starts or raises it (a
+ * year): dividends are paid out of profits only, and a dividend the profits cover for one quarter
+ * would be cut, or missed, soon after.
+ */
+static constexpr int64_t DIRECTOR_DIVIDEND_COVER_QUARTERS = 4;
 
 /* Buybacks, investments and raids. */
 
-/** Most of the spare cash a buyback for cheap shares may use (50 %). */
-static constexpr BasisPoints DIRECTOR_BUYBACK_SPARE_SHARE{5'000};
 /** Smallest share of the investment budget a director commits in a month (50 %); a random share of the rest is added, so directors do not move in lockstep. */
 static constexpr BasisPoints DIRECTOR_MIN_CONVICTION{5'000};
 /** Smallest annual dividend yield of a company a conservative invests in (2 %). */
 static constexpr BasisPoints DIRECTOR_INVEST_MIN_YIELD{200};
+/**
+ * Months a director holds an investment before it sells it again, unless the business needs the
+ * cash (a year). Without it, opportunists bought on a dip and sold on the next uptick, and paid
+ * the broker twice for noise.
+ */
+static constexpr uint8_t DIRECTOR_MIN_HOLDING_MONTHS = 12;
+/**
+ * Expected return of a holding over the next year (its dividend yield and the outlook of its
+ * sentiment) below which a director sells it after the minimum holding period (-2 %): far below
+ * every personality's buying threshold, so a holding is not sold at the first wobble.
+ */
+static constexpr BasisPoints DIRECTOR_SELL_RETURN{-200};
+/**
+ * Fall of a company's sentiment over the last month from which a director does not buy it (1 %):
+ * the market is still turning against it, and buying now would fight the market. It waits for the
+ * sentiment to settle.
+ */
+static constexpr BasisPoints DIRECTOR_FALLING_SENTIMENT{100};
 /** A raid aims at this stake (51 %): a little more than half, so a small issue does not take control away at once. */
 static constexpr BasisPoints DIRECTOR_RAID_STAKE{5'100};
 /**
@@ -135,14 +153,13 @@ struct DirectorProfile {
 
 	BasisPoints control_floor; ///< Lowest stake its issues dilute the founder to; below half, the company can be taken over.
 	bool issues_while_shares_are_dear; ///< Whether it sells equity it does not need while the market pays a high multiple.
-	BasisPoints buyback_discount; ///< Buys back for spare cash when the price is at least this far below fair value; 0: never.
 
 	BasisPoints payout_ratio; ///< Share of the trailing earnings it pays out.
 	bool smooths_dividend; ///< Keeps the dividend through a dip in earnings as long as the cash covers it.
 
 	BasisPoints invest_share; ///< Share of the spare cash left after everything else that it invests in a month.
-	BasisPoints buy_discount; ///< Buys a rival only at least this far below fair value.
-	BasisPoints sell_premium; ///< Sells a holding once it trades this far above fair value.
+	BasisPoints buy_return; ///< Buys a rival only when its expected return over a year (dividend yield and sentiment outlook) is at least this; well above the round trip's fees.
+	BasisPoints sell_premium; ///< Sells a holding once it trades this far above fair value, after the minimum holding period.
 	BasisPoints stake_cap; ///< Largest stake it holds as an investment.
 	bool dividend_payers_only; ///< Invests only in profitable dividend payers, and leaves those that stop paying or make losses.
 
@@ -158,25 +175,25 @@ inline constexpr std::array<DirectorProfile, DIRECTOR_PERSONALITY_COUNT> _direct
 	{
 		DirectorPersonality::Conservative, "Conservative",
 		DirectorListingStyle::WhenCalm, BasisPoints{1'500}, 24,
-		BasisPoints{6'000}, false, BasisPoints{0},
+		BasisPoints{6'000}, false,
 		BasisPoints{5'000}, true,
-		BasisPoints{2'500}, BasisPoints{0}, BasisPoints{1'500}, BasisPoints{499}, true,
+		BasisPoints{2'500}, BasisPoints{300}, BasisPoints{1'500}, BasisPoints{499}, true,
 		DirectorRaidStyle::Never, DirectorThreat::Contested, DirectorThreat::Contested, DirectorThreat::Contested, BasisPoints{6'000},
 	},
 	{
 		DirectorPersonality::Opportunist, "Opportunist",
 		DirectorListingStyle::WhenSharesAreDear, BasisPoints{3'000}, 36,
-		BasisPoints{4'500}, true, BasisPoints{500},
+		BasisPoints{4'500}, true,
 		BasisPoints{2'500}, false,
-		BasisPoints{5'000}, BasisPoints{300}, BasisPoints{400}, BasisPoints{1'500}, false,
+		BasisPoints{5'000}, BasisPoints{250}, BasisPoints{800}, BasisPoints{1'500}, false,
 		DirectorRaidStyle::Bargains, DirectorThreat::End, DirectorThreat::Serious, DirectorThreat::Serious, BasisPoints{5'100},
 	},
 	{
 		DirectorPersonality::Raider, "Raider",
 		DirectorListingStyle::AtOnce, BasisPoints{4'000}, 0,
-		BasisPoints{5'500}, false, BasisPoints{0},
+		BasisPoints{5'500}, false,
 		BasisPoints{1'000}, false,
-		BasisPoints{4'000}, BasisPoints{500}, BasisPoints{800}, BasisPoints{1'000}, false,
+		BasisPoints{4'000}, BasisPoints{350}, BasisPoints{1'000}, BasisPoints{1'000}, false,
 		DirectorRaidStyle::Vulnerable, DirectorThreat::End, DirectorThreat::Watch, DirectorThreat::Contested, BasisPoints{6'000},
 	},
 }};
@@ -213,9 +230,11 @@ constexpr bool IsDirectorBalanceValid()
 		/* After its own IPO the founder must still be above the floor, or the director could never issue. */
 		if (BASIS_POINTS_FULL - p.ipo_size < p.control_floor) return false;
 		if (p.defence_target <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || p.defence_target >= BASIS_POINTS_FULL) return false;
-		for (BasisPoints ratio : {p.buyback_discount, p.payout_ratio, p.invest_share, p.buy_discount, p.sell_premium, p.stake_cap}) {
+		for (BasisPoints ratio : {p.payout_ratio, p.invest_share, p.buy_return, p.sell_premium, p.stake_cap}) {
 			if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 		}
+		/* Hysteresis: buying needs clearly more than the round trip's broker fees, selling clearly less. */
+		if (p.buy_return.base() <= 2 * STOCK_BROKER_FEE.base() || p.buy_return <= DIRECTOR_SELL_RETURN) return false;
 		/* An investment stays below half: control is the business of a raid. */
 		if (p.stake_cap >= BasisPoints{BASIS_POINTS_PER_UNIT / 2}) return false;
 	}
@@ -227,11 +246,12 @@ constexpr bool IsDirectorBalanceValid()
 	}
 	if (_director_aggression_profiles[to_underlying(DirectorAggression::Passive)].raids) return false;
 	if (DIRECTOR_MIN_LISTING_GAIN < 0 || DIRECTOR_MIN_LISTING_GAIN >= BASIS_POINTS_FULL) return false;
-	for (BasisPoints ratio : {DIRECTOR_RESERVE_MAX_LOAN_SHARE, DIRECTOR_SHORT_OF_CAPITAL_LOAN_SHARE, DIRECTOR_MIN_TRADE_RESERVE_SHARE, DIRECTOR_COST_MARGIN,
-			DIRECTOR_ISSUE_PRICE_TOLERANCE, DIRECTOR_ISSUE_PROCEEDS_SHARE, DIRECTOR_DIVIDEND_SPARE_SHARE, DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE, DIRECTOR_DIVIDEND_BAND, DIRECTOR_BUYBACK_SPARE_SHARE,
-			DIRECTOR_MIN_CONVICTION, DIRECTOR_RAID_BARGAIN_DISCOUNT, DIRECTOR_DEFENCE_DIVIDEND_RAISE}) {
+	for (BasisPoints ratio : {DIRECTOR_RESERVE_MAX_LOAN_SHARE, DIRECTOR_SHORT_OF_CAPITAL_LOAN_SHARE, DIRECTOR_MIN_TRADE_RESERVE_SHARE,
+			DIRECTOR_ISSUE_SENTIMENT_TOLERANCE, DIRECTOR_DIVIDEND_SPARE_SHARE, DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE, DIRECTOR_DIVIDEND_BAND,
+			DIRECTOR_MIN_CONVICTION, DIRECTOR_RAID_BARGAIN_DISCOUNT, DIRECTOR_DEFENCE_DIVIDEND_RAISE, DIRECTOR_FALLING_SENTIMENT}) {
 		if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 	}
+	if (DIRECTOR_SELL_RETURN >= 0 || DIRECTOR_MIN_HOLDING_MONTHS == 0 || DIRECTOR_DIVIDEND_COVER_QUARTERS <= 0) return false;
 	if (DIRECTOR_RAID_STAKE <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || DIRECTOR_RAID_STAKE >= BASIS_POINTS_FULL) return false;
 	if (DIRECTOR_TOEHOLD_STAKE <= 0 || DIRECTOR_TOEHOLD_STAKE >= DIRECTOR_RAID_STAKE) return false;
 	if (DIRECTOR_TOEHOLD_LOCKED_STAKE <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || DIRECTOR_TOEHOLD_LOCKED_STAKE >= BASIS_POINTS_FULL) return false;

@@ -10,7 +10,8 @@
  * review of every AI company, the execution of the decided actions and the diagnostics.
  *
  * The review builds a #DirectorSnapshot from the stock exchange's queries and the company's
- * accounts, lets DecideDirectorActions() decide, and executes each action as an ordinary command
+ * accounts, lets DecideDirectorActions() decide with the exchange's own quotes and previews
+ * (#GameDirectorExchange), and executes each action as an ordinary command
  * of the company: Command<>::Do() under a backup of #_current_company, the way upstream's game loop
  * acts for other companies (autoreplace in CallVehicleTicks(), towns building roads). It runs on
  * every client in the same game-loop tick on the same game state, decides on game state only and
@@ -20,9 +21,13 @@
 
 #include "../stdafx.h"
 #include "climate_func.h"
+#include "corporate_save_version.h"
+#include "corporate_text.h"
 #include "finance_director_base.h"
 #include "finance_director_calc.h"
 #include "finance_director_func.h"
+#include "finance_director_log.h"
+#include "stock_calc.h"
 #include "stock_cmd.h"
 #include "stock_func.h"
 
@@ -110,9 +115,10 @@ static int64_t GetRangeMax(const StockRange &range)
 /**
  * Describe a director's own company from its accounts and the exchange's queries.
  * @param c The company.
+ * @param capital The exchange's quotes of the company's capital actions.
  * @return What its director sees of it.
  */
-static DirectorOwnCompany GatherOwnCompany(const Company *c)
+static DirectorOwnCompany GatherOwnCompany(const Company *c, const StockCapitalQuotes &capital)
 {
 	const CompanyID id = c->index;
 	const StockQuoteInfo quote = GetStockQuote(id);
@@ -126,9 +132,11 @@ static DirectorOwnCompany GatherOwnCompany(const Company *c)
 	own.quarterly_costs = GetQuarterlyOperatingCosts(c);
 	own.quarters = c->num_valid_stat_ent;
 	own.annual_earnings = quote.annual_earnings;
+	own.retained_earnings = quote.retained_earnings;
 	own.listed = quote.listed;
 	own.price = quote.price;
 	own.fair_value = quote.fair_value;
+	own.sentiment = quote.sentiment;
 	own.total_shares = holders.total;
 	own.founder_shares = holders.founder;
 	own.public_float = holders.public_float;
@@ -136,13 +144,13 @@ static DirectorOwnCompany GatherOwnCompany(const Company *c)
 	own.dividend_per_share = quote.dividend_per_share;
 	own.fortune = GetFounderFortune(id);
 	if (own.listed) {
-		own.issue_range = GetStockCapitalActionRange(id, StockCapitalAction::Issue);
-		own.buyback_range = GetStockCapitalActionRange(id, StockCapitalAction::Buyback);
-		own.injection_price = std::max(quote.price, quote.fair_value);
+		own.issue_range = capital.Range(StockCapitalAction::Issue);
+		own.buyback_range = capital.Range(StockCapitalAction::Buyback);
 	} else {
-		own.ipo_range = GetStockCapitalActionRange(id, StockCapitalAction::Ipo);
+		own.ipo_range = capital.Range(StockCapitalAction::Ipo);
 	}
-	if (own.fortune > 0) own.injection_range = GetStockCapitalActionRange(id, StockCapitalAction::InjectFortune);
+	if (own.fortune > 0) own.injection_range = capital.Range(StockCapitalAction::InjectFortune);
+	own.dividend_range = capital.Range(StockCapitalAction::SetDividend);
 	return own;
 }
 
@@ -164,6 +172,9 @@ static DirectorRival GatherRival(CompanyID self, const Company *c)
 	rival.listed = quote.listed;
 	rival.price = quote.price;
 	rival.fair_value = quote.fair_value;
+	rival.sentiment = quote.sentiment;
+	rival.sentiment_change = quote.sentiment_change;
+	rival.outlook = quote.outlook;
 	rival.total_shares = holders.total;
 	rival.founder_shares = holders.founder;
 	rival.public_float = holders.public_float;
@@ -176,9 +187,11 @@ static DirectorRival GatherRival(CompanyID self, const Company *c)
 
 	rival.buy_max = GetRangeMax(GetStockTradeRange(self, StockTradeAction::Buy, id));
 	if (rival.held > 0) rival.sell_max = GetRangeMax(GetStockTradeRange(self, StockTradeAction::Sell, id));
+	const ShareCount toehold_missing = GetSharesForStake(rival.total_shares, DIRECTOR_TOEHOLD_STAKE) - rival.held;
+	if (toehold_missing > 0) rival.toehold_cost = GetStockStakeCost(self, id, toehold_missing);
 	/* A merger quote values the target from its vehicles: ask only when the director controls it. */
 	if (GetStockStakeLevel(self, id) == StakeLevel::Control) {
-		const StockQuote merger = QuoteStockMerger(self, id);
+		const StockQuote merger = QuoteStockMerger(self, id, StockQueryBasis::Now);
 		rival.merger_allowed = merger.IsAllowed();
 		rival.merger_cost = merger.value;
 	}
@@ -197,12 +210,46 @@ static bool IsBoardMonth(CompanyID company)
 }
 
 /**
+ * The exchange as a director of the game asks it: the stock exchange's own quotes and previews for
+ * the director's company, in the tick of the review.
+ */
+class GameDirectorExchange : public DirectorExchange {
+public:
+	/**
+	 * Prepare the quotes of a company; gathers its fundamentals once.
+	 * @param company The director's company.
+	 */
+	explicit GameDirectorExchange(CompanyID company) : company(company), capital(company) {}
+
+	StockQuote QuoteTrade(StockTradeAction action, CompanyID issuer, ShareCount shares) const override
+	{
+		return QuoteStockTrade(this->company, action, issuer, shares);
+	}
+
+	StockOrderPreview PreviewCapital(StockCapitalAction action, int64_t amount) const override
+	{
+		return this->capital.Preview(action, amount);
+	}
+
+	/**
+	 * Get the quotes of the company's capital actions.
+	 * @return The quotes.
+	 */
+	const StockCapitalQuotes &GetCapitalQuotes() const { return this->capital; }
+
+private:
+	CompanyID company; ///< The director's company.
+	StockCapitalQuotes capital; ///< The exchange's quotes of its capital actions.
+};
+
+/**
  * Build everything a director decides on.
  * @param c The director's company.
  * @param state Its director.
+ * @param exchange The exchange's quotes for the company.
  * @return The snapshot; draws one random number of the game.
  */
-static DirectorSnapshot BuildSnapshot(const Company *c, const DirectorState &state)
+static DirectorSnapshot BuildSnapshot(const Company *c, const DirectorState &state, const GameDirectorExchange &exchange)
 {
 	DirectorSnapshot snapshot;
 	snapshot.personality = state.personality;
@@ -210,7 +257,7 @@ static DirectorSnapshot BuildSnapshot(const Company *c, const DirectorState &sta
 	snapshot.board_meeting = IsBoardMonth(c->index);
 	snapshot.phase = GetClimatePhase();
 	snapshot.market_multiple = GetMarketPriceEarningsMultiple();
-	snapshot.own = GatherOwnCompany(c);
+	snapshot.own = GatherOwnCompany(c, exchange.GetCapitalQuotes());
 	for (const Company *other : Company::Iterate()) {
 		if (other->index != c->index) snapshot.rivals.push_back(GatherRival(c->index, other));
 	}
@@ -249,8 +296,8 @@ static StockQuote QuoteDirectorAction(CompanyID company, const DirectorAction &a
 	switch (action.kind) {
 		case DirectorActionKind::Buy: return QuoteStockTrade(company, StockTradeAction::Buy, action.other, ShareCount{action.amount});
 		case DirectorActionKind::Sell: return QuoteStockTrade(company, StockTradeAction::Sell, action.other, ShareCount{action.amount});
-		case DirectorActionKind::Merge: return QuoteStockMerger(company, action.other);
-		default: return QuoteStockCapitalAction(company, GetCapitalAction(action.kind), action.amount);
+		case DirectorActionKind::Merge: return QuoteStockMerger(company, action.other, StockQueryBasis::Now);
+		default: return QuoteStockCapitalAction(company, GetCapitalAction(action.kind), action.amount, StockQueryBasis::Now);
 	}
 }
 
@@ -282,8 +329,9 @@ static void ReviewCompany(const Company *c)
 {
 	const CompanyID id = c->index;
 	DirectorState &state = _director_states.Get(id);
-	const DirectorSnapshot snapshot = BuildSnapshot(c, state);
-	const DirectorDecision decision = DecideDirectorActions(snapshot);
+	const GameDirectorExchange exchange(id);
+	const DirectorSnapshot snapshot = BuildSnapshot(c, state, exchange);
+	const DirectorDecision decision = DecideDirectorActions(snapshot, exchange);
 	state.memory = decision.memory;
 
 	const std::string_view personality = GetDirectorPersonalityName(state.personality);
@@ -366,6 +414,34 @@ static void RemoveFinanceDirector(CompanyID company)
 }
 
 /**
+ * Describe a director's saved state in one line.
+ * @param company The company.
+ * @param state Its director.
+ * @return The description.
+ */
+static std::string DumpDirector(CompanyID company, const DirectorState &state)
+{
+	std::string held;
+	for (CompanyID other = CompanyID::Begin(); other < MAX_COMPANIES; ++other) {
+		if (state.memory.months_held[other] != 0) held += fmt::format(" {}:{}", other, state.memory.months_held[other]);
+	}
+	return fmt::format("Director loaded: company {} {} raid target {} months eligible {} since cut {} since defence {} held[{} ]", company, GetDirectorPersonalityName(state.personality),
+			FormatRaidTarget(state.memory.raid_target), state.memory.months_eligible, state.memory.months_since_dividend_cut, state.memory.months_since_defence, held);
+}
+
+/**
+ * Describe every director's saved state, one line per company, for the comparisons of the
+ * determinism and multiplayer checks.
+ * @param lines The lines to append to.
+ */
+static void DumpFinanceDirectors(std::vector<std::string> &lines)
+{
+	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
+		if (_director_states.Has(id)) lines.push_back(DumpDirector(id, _director_states.Get(id)));
+	}
+}
+
+/**
  * Give every company of a savegame without director data a director. Its personality is derived
  * from the random part of the founder's name (CompanyProperties::president_name_2), which upstream
  * drew when the company was founded and saves: identical on every client, so no client draws from
@@ -383,13 +459,21 @@ static void AfterLoadFinanceDirectors()
 	if (derived != 0) Debug(corporate, 1, "Director: {} companies without director data get personalities derived from their founders' names", derived);
 	if (result.dropped != 0) Debug(corporate, 0, "Director: dropped the directors of {} companies that do not exist", result.dropped);
 
+	const bool before_holding_periods = IsCorporateSaveVersionBefore(CSV_MARKET_SENTIMENT);
 	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
 		if (!_director_states.Has(id)) continue;
 		DirectorState &state = _director_states.Get(id);
 		if (state.memory.raid_target != CompanyID::Invalid() && !Company::IsValidID(state.memory.raid_target)) state.memory.raid_target = CompanyID::Invalid();
-		Debug(corporate, 2, "Director loaded: company {} {} raid target {} months eligible {} since cut {} since defence {}", id, GetDirectorPersonalityName(state.personality),
-				FormatRaidTarget(state.memory.raid_target), state.memory.months_eligible, state.memory.months_since_dividend_cut, state.memory.months_since_defence);
+		if (!before_holding_periods) continue;
+		/* Holdings of a savegame without holding periods count as held long: the director may sell them. */
+		for (const Company *other : Company::Iterate()) {
+			if (other->index != id && GetStockShareholders(other->index).companies[id.base()] > 0) state.memory.months_held[other->index] = UINT8_MAX;
+		}
 	}
+	if (_debug_corporate_level < 2) return;
+	std::vector<std::string> lines;
+	DumpFinanceDirectors(lines);
+	for (const std::string &line : lines) Debug(corporate, 2, "{}", line);
 }
 
 /**
@@ -411,14 +495,14 @@ static void LogFinanceDirectors()
 	for (const Company *c : Company::Iterate()) {
 		if (!_director_states.Has(c->index)) continue;
 		const DirectorState &state = _director_states.Get(c->index);
-		const DirectorOwnCompany own = GatherOwnCompany(c);
+		const DirectorOwnCompany own = GatherOwnCompany(c, StockCapitalQuotes(c->index));
 		const DirectorFinances finances = AssessDirectorFinances(own);
 		const BasisPoints founder = ToBasisPoints(own.founder_shares.base(), own.total_shares.base(), Rounding::Down);
 		Debug(corporate, 1, "Director {}: company {} ({}, {}): cash {}, loan {}, reserve {}, spare {}, {} founder {}.{:02}%, fortune {}, net worth {}, holdings {}, raid target {}",
-				TimerGameEconomy::year, c->index, GetDirectorPersonalityName(state.personality), GetScriptName(c), FormatDirectorMoney(own.cash), FormatDirectorMoney(own.loan),
-				FormatDirectorMoney(finances.reserve), FormatDirectorMoney(finances.spare), own.listed ? "listed" : "unlisted", founder.base() / BASIS_POINTS_PER_PERCENT,
-				founder.base() % BASIS_POINTS_PER_PERCENT, FormatDirectorMoney(own.fortune), FormatDirectorMoney(GetFounderNetWorth(c->index)),
-				FormatDirectorMoney(GetStockHoldingsMarketValue(c->index)), FormatRaidTarget(state.memory.raid_target));
+				TimerGameEconomy::year, c->index, GetDirectorPersonalityName(state.personality), GetScriptName(c), FormatLogMoney(own.cash), FormatLogMoney(own.loan),
+				FormatLogMoney(finances.reserve), FormatLogMoney(finances.spare), own.listed ? "listed" : "unlisted", founder.base() / BASIS_POINTS_PER_PERCENT,
+				founder.base() % BASIS_POINTS_PER_PERCENT, FormatLogMoney(own.fortune), FormatLogMoney(GetFounderNetWorth(c->index)),
+				FormatLogMoney(GetStockHoldingsMarketValue(c->index)), FormatRaidTarget(state.memory.raid_target));
 	}
 }
 
@@ -430,4 +514,5 @@ extern const CorporateSubsystem _finance_director_subsystem{
 	.after_load = AfterLoadFinanceDirectors,
 	.economy_month = RunFinanceDirectors,
 	.economy_year = LogFinanceDirectors,
+	.dump = DumpFinanceDirectors,
 };

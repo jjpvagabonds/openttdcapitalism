@@ -12,13 +12,14 @@
  * one method and its comment says why it acts. Every rule that spends draws on the review's budget,
  * which starts as the spare cash (AssessDirectorFinances()) less the next dividend, so a director
  * never spends what the transport business needs, whatever the script AI is doing with the rest.
+ * Every price comes from the exchange (#DirectorExchange): no rule re-derives the exchange's pricing.
  *
- *  1. Liquidity: a dividend the spare cash does not cover is cut; investments are sold when the business needs cash.
+ *  1. Liquidity: a dividend the spare cash or the retained profits do not cover is cut; investments are sold when the business needs cash.
  *  2. Defence: a threatening stake is answered by a founder injection, a buyback or a dividend rise, by personality.
  *  3. Board meeting (quarterly, staggered by company): listing, follow-on issue, dividend policy.
- *  4. Board meeting: buyback of shares that trade below fair value (opportunists).
- *  5. Raid: a stake towards control of a vulnerable rival, and its merger once controlled and affordable.
- *  6. Investments: holdings that became dear are sold, the cheapest rival is bought.
+ *  4. Raid: a stake towards control of a vulnerable rival, and its merger once controlled and affordable.
+ *  5. Investments: holdings are sold when they are dear or their outlook turned (after a holding
+ *     period), the rival with the best outlook is bought when it promises clearly more than the fees.
  *
  * Every action is within what the exchange accepts now (the ranges in the snapshot), so the shell's
  * commands do not refuse it.
@@ -108,53 +109,6 @@ DirectorPersonality DeriveDirectorPersonality(uint32_t seed)
 /* Small helpers. */
 
 /**
- * Get how far a price is from fair value.
- * @param price The price.
- * @param fair_value The fair value.
- * @return (price - fair value) / fair value; negative when the price is below fair value.
- */
-static BasisPoints GetPriceGap(SharePrice price, SharePrice fair_value)
-{
-	if (fair_value <= 0) return BASIS_POINTS_NONE;
-	return ToBasisPoints((price - fair_value).base(), fair_value.base(), Rounding::Nearest);
-}
-
-/**
- * Get a holding as a share of all shares.
- * @param held The shares held.
- * @param total The shares outstanding.
- * @return The stake, rounded down.
- */
-static BasisPoints GetStake(ShareCount held, ShareCount total)
-{
-	if (total <= 0) return BASIS_POINTS_NONE;
-	return ToBasisPoints(held.base(), total.base(), Rounding::Down);
-}
-
-/**
- * Get the fewest shares that make up a stake.
- * @param total The shares outstanding.
- * @param stake The stake.
- * @return The shares, rounded up.
- */
-static ShareCount GetSharesForStake(ShareCount total, BasisPoints stake)
-{
-	return ShareCount{MulDivSaturating(total.base(), stake.base(), BASIS_POINTS_PER_UNIT, Rounding::Up)};
-}
-
-/**
- * Check whether a holder could buy control from the public float.
- * @param held The holder's shares.
- * @param public_float The shares the public holds.
- * @param total The shares outstanding.
- * @return True when the holding and the float together are more than half.
- */
-static bool CouldBuyControl(ShareCount held, ShareCount public_float, ShareCount total)
-{
-	return (held + public_float).base() * 2 > total.base();
-}
-
-/**
  * Check whether the economy is in a slump, when shares are cheap and listings sell badly.
  * @param phase The phase of the business cycle.
  * @return True in a recession or a depression.
@@ -175,11 +129,11 @@ static SharePrice RoundDividend(SharePrice dividend)
 }
 
 /**
- * Find the largest share count whose cost fits a budget.
+ * Find the largest count whose cost fits a budget.
  * @param most The largest count considered.
  * @param budget The budget.
  * @param cost The cost of a count; must not fall as the count grows.
- * @return The count in [0, most]; 0 when not even one share fits.
+ * @return The count in [0, most]; 0 when not even one fits.
  */
 template <typename TCost>
 static int64_t GetAffordableShares(int64_t most, Money budget, TCost &&cost)
@@ -201,7 +155,7 @@ static int64_t GetAffordableShares(int64_t most, Money budget, TCost &&cost)
 }
 
 /**
- * Find the smallest share count whose sale raises an amount.
+ * Find the smallest count whose sale raises an amount.
  * @param most The largest count considered.
  * @param target The amount.
  * @param proceeds The proceeds of a count; must not fall as the count grows.
@@ -226,59 +180,7 @@ static int64_t GetSharesRaising(int64_t most, Money target, TProceeds &&proceeds
 	return hi;
 }
 
-/* Estimates and assessments. */
-
-/**
- * Estimate what buying shares from the float costs. The exchange moves the price by
- * #STOCK_SLIPPAGE * shares / float and executes at the midpoint, then charges #STOCK_BROKER_FEE;
- * #DIRECTOR_COST_MARGIN comes on top.
- * @param price The market price before the purchase.
- * @param shares The shares bought.
- * @param public_float The public float before the purchase.
- * @return The estimated cost, never below the real cost.
- */
-Money EstimatePurchaseCost(SharePrice price, ShareCount shares, ShareCount public_float)
-{
-	if (shares <= 0) return 0;
-	const ShareCount float_shares = std::max(public_float, shares);
-	/* Shares are capped at 10^12, so both products fit. */
-	const SharePrice half_move{MulDivSaturating(price.base(), static_cast<int64_t>(STOCK_SLIPPAGE.base()) * shares.base(), int64_t{2} * BASIS_POINTS_PER_UNIT * float_shares.base(), Rounding::Up)};
-	const Money value = GetSharesValue(shares, price + half_move, Rounding::Up);
-	return value + ApplyBasisPoints(value, STOCK_BROKER_FEE + DIRECTOR_COST_MARGIN, Rounding::Up);
-}
-
-/**
- * Estimate what selling shares to the public raises: the price falls by #STOCK_SLIPPAGE * shares /
- * (float including the shares) and the sale executes at the midpoint, less the broker fee and the
- * cost margin.
- * @param price The market price before the sale.
- * @param shares The shares sold.
- * @param public_float The public float before the sale.
- * @return The estimated proceeds, never above the real proceeds.
- */
-Money EstimateSaleProceeds(SharePrice price, ShareCount shares, ShareCount public_float)
-{
-	if (shares <= 0) return 0;
-	const ShareCount float_shares = public_float + shares;
-	const SharePrice half_move{MulDivSaturating(price.base(), static_cast<int64_t>(STOCK_SLIPPAGE.base()) * shares.base(), int64_t{2} * BASIS_POINTS_PER_UNIT * float_shares.base(), Rounding::Up)};
-	const Money value = GetSharesValue(shares, std::max(price - half_move, SharePrice{0}), Rounding::Down);
-	return value - ApplyBasisPoints(value, STOCK_BROKER_FEE + DIRECTOR_COST_MARGIN, Rounding::Up);
-}
-
-/**
- * Estimate what the shares missing to a stake in a company cost, bought one monthly volume at a
- * time (the price impact fades between the months).
- * @param target The company.
- * @param stake The stake to reach.
- * @return The estimated cost; zero when the stake is held already.
- */
-Money EstimateStakeCost(const DirectorRival &target, BasisPoints stake)
-{
-	const ShareCount missing = std::max(GetSharesForStake(target.total_shares, stake) - target.held, ShareCount{0});
-	const ShareCount per_month = std::max(std::min(missing, GetMonthlyVolumeCap(target.total_shares)), ShareCount{1});
-	const Money month_cost = EstimatePurchaseCost(target.price, per_month, target.public_float);
-	return MulDivSaturating(static_cast<int64_t>(month_cost), missing.base(), per_month.base(), Rounding::Up);
-}
+/* Assessments. */
 
 /**
  * Work out how much cash a company can spare. The business keeps a reserve at hand: half its
@@ -321,7 +223,7 @@ DirectorThreatAssessment AssessDirectorThreat(const DirectorOwnCompany &own)
 		largest = own.held_by[id.base()];
 		threat.holder = id;
 	}
-	threat.stake = GetStake(largest, own.total_shares);
+	threat.stake = GetStakeShare(largest, own.total_shares);
 	const StakeLevel level = GetStakeLevel(largest, own.total_shares);
 	if (level < StakeLevel::Disclosure) {
 		threat.holder = CompanyID::Invalid();
@@ -332,7 +234,7 @@ DirectorThreatAssessment AssessDirectorThreat(const DirectorOwnCompany &own)
 		threat.level = DirectorThreat::Critical;
 		return threat;
 	}
-	if (!CouldBuyControl(largest, own.public_float, own.total_shares) || level < StakeLevel::Insider) {
+	if (!CouldWinControl(largest, own.public_float, own.total_shares) || level < StakeLevel::Insider) {
 		threat.level = DirectorThreat::Watch;
 		return threat;
 	}
@@ -348,6 +250,19 @@ DirectorThreatAssessment AssessDirectorThreat(const DirectorOwnCompany &own)
 	return threat;
 }
 
+/**
+ * Get what a director expects of a rival's shares over the next year: the dividend yield, and the
+ * change of the settled price the exchange's outlook gives (the fading of the sentiment). Being
+ * below fair value is no part of it: the market's mood is as likely to sink further as to recover,
+ * so only the news, which fades, and the dividend, which is paid, promise anything.
+ * @param rival The rival.
+ * @return The expected return.
+ */
+BasisPoints GetDirectorExpectedReturn(const DirectorRival &rival)
+{
+	return rival.outlook + rival.dividend_yield;
+}
+
 /* The review. */
 
 /** One monthly review of a director: applies the rules in order and collects the actions. */
@@ -356,9 +271,10 @@ public:
 	/**
 	 * Prepare a review.
 	 * @param snapshot What the director sees.
+	 * @param exchange The exchange, for every price.
 	 */
-	explicit DirectorReview(const DirectorSnapshot &snapshot) :
-		snapshot(snapshot), own(snapshot.own), profile(GetDirectorProfile(snapshot.personality)), aggression(GetDirectorAggressionProfile(snapshot.aggression)),
+	DirectorReview(const DirectorSnapshot &snapshot, const DirectorExchange &exchange) :
+		snapshot(snapshot), exchange(exchange), own(snapshot.own), profile(GetDirectorProfile(snapshot.personality)), aggression(GetDirectorAggressionProfile(snapshot.aggression)),
 		finances(AssessDirectorFinances(snapshot.own)), budget(std::max<Money>(this->finances.spare, 0)),
 		min_trade(ApplyBasisPoints(this->finances.reserve, DIRECTOR_MIN_TRADE_RESERVE_SHARE, Rounding::Up)),
 		dividend(snapshot.own.dividend_per_share), founder_shares(snapshot.own.founder_shares), total_shares(snapshot.own.total_shares)
@@ -383,6 +299,7 @@ public:
 
 private:
 	const DirectorSnapshot &snapshot; ///< What the director sees.
+	const DirectorExchange &exchange; ///< The exchange, for every price.
 	const DirectorOwnCompany &own; ///< The director's company.
 	const DirectorProfile &profile; ///< How its personality behaves.
 	const DirectorAggressionProfile &aggression; ///< What the aggression setting allows.
@@ -393,10 +310,11 @@ private:
 	ShareCount founder_shares; ///< Founder shares after this review's actions.
 	ShareCount total_shares; ///< Shares outstanding after this review's actions.
 	DirectorDecision decision{}; ///< The actions so far, and the memory.
-	CompanyMask traded{}; ///< Companies whose shares were traded in this review: at most one trade each, so the monthly volume of the snapshot holds.
+	CompanyMask traded{}; ///< Companies whose shares were traded in this review: at most one trade each, so the monthly volume of the snapshot and the exchange's quotes hold.
 	bool dividend_reserved = false; ///< Whether the budget has the next dividend committed; from then on a change of the dividend changes the budget.
 	bool dividend_decided = false; ///< Whether this review set the dividend already.
 	bool buyback_decided = false; ///< Whether this review bought back shares already (one buyback within one monthly volume).
+	bool injection_decided = false; ///< Whether this review injected fortune already: the exchange's quotes of the company's capital are for the shares before it.
 
 	/**
 	 * Add an action.
@@ -434,6 +352,56 @@ private:
 		} else {
 			memory.months_eligible = 0;
 		}
+		for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
+			const DirectorRival *rival = this->FindRival(id);
+			if (rival != nullptr && rival->held > 0) {
+				age(memory.months_held[id]);
+			} else {
+				memory.months_held[id] = 0;
+			}
+		}
+	}
+
+	/* Prices, all quoted by the exchange. */
+
+	/**
+	 * Get what buying shares of another company costs.
+	 * @param rival The company.
+	 * @param shares The shares.
+	 * @return The cost with fees; the most money there is when the exchange would refuse the purchase for another reason than the cash.
+	 */
+	Money GetPurchaseCost(const DirectorRival &rival, int64_t shares) const
+	{
+		if (shares <= 0) return 0;
+		const StockQuote quote = this->exchange.QuoteTrade(StockTradeAction::Buy, rival.id, ShareCount{shares});
+		if (!quote.IsAllowed() && quote.refusal != StockRefusal::NotEnoughCash) return std::numeric_limits<int64_t>::max();
+		return -quote.cash;
+	}
+
+	/**
+	 * Get what selling shares of another company raises.
+	 * @param rival The company.
+	 * @param shares The shares.
+	 * @return The proceeds after fees; zero when the exchange would refuse the sale.
+	 */
+	Money GetSaleProceeds(const DirectorRival &rival, int64_t shares) const
+	{
+		if (shares <= 0) return 0;
+		const StockQuote quote = this->exchange.QuoteTrade(StockTradeAction::Sell, rival.id, ShareCount{shares});
+		return quote.IsAllowed() ? quote.cash : Money{0};
+	}
+
+	/**
+	 * Get what buying back own shares costs.
+	 * @param shares The shares.
+	 * @return The cost with fees; the most money there is when the exchange would refuse the buyback for another reason than the cash.
+	 */
+	Money GetBuybackCost(int64_t shares) const
+	{
+		if (shares <= 0) return 0;
+		const StockQuote quote = this->exchange.PreviewCapital(StockCapitalAction::Buyback, shares).quote;
+		if (!quote.IsAllowed() && quote.refusal != StockRefusal::NotEnoughCash) return std::numeric_limits<int64_t>::max();
+		return -quote.cash;
 	}
 
 	/* Dividends. */
@@ -451,9 +419,32 @@ private:
 	}
 
 	/**
+	 * Get the largest dividend the retained earnings pay for #DIRECTOR_DIVIDEND_COVER_QUARTERS: a
+	 * director starts or raises a dividend only as far as the profits already earned keep it going
+	 * for a year.
+	 * @return The dividend per share; zero without retained earnings.
+	 */
+	SharePrice GetDividendCoveredForAYear() const
+	{
+		if (this->own.total_shares <= 0) return SharePrice{0};
+		const Money per_quarter = MulDivSaturating(static_cast<int64_t>(std::max<Money>(this->own.retained_earnings, 0)), 1, DIRECTOR_DIVIDEND_COVER_QUARTERS, Rounding::Down);
+		return std::min(GetLargestDividendCovered(per_quarter, this->own.total_shares), this->GetDividendLimit());
+	}
+
+	/**
+	 * Get the largest dividend the exchange accepts now: what the retained earnings pay for one quarter.
+	 * @return The dividend per share.
+	 */
+	SharePrice GetDividendLimit() const
+	{
+		return this->own.dividend_range.IsEmpty() ? SharePrice{0} : SharePrice{this->own.dividend_range.max};
+	}
+
+	/**
 	 * Get the dividend the policy aims at: the profile's share of the trailing earnings, but one
-	 * quarter's payout at most #DIRECTOR_DIVIDEND_SPARE_SHARE of the spare cash.
-	 * @return The dividend per share, in whole pennies; zero without earnings or spare cash.
+	 * quarter's payout at most #DIRECTOR_DIVIDEND_SPARE_SHARE of the spare cash, and no more than the
+	 * retained earnings keep going for a year.
+	 * @return The dividend per share, in whole pennies; zero without earnings, spare cash or retained earnings.
 	 */
 	SharePrice GetTargetDividend() const
 	{
@@ -461,34 +452,35 @@ private:
 		const Money annual = ApplyBasisPoints(std::max<Money>(this->own.annual_earnings, 0), this->profile.payout_ratio, Rounding::Down);
 		const Money from_earnings = MulDivSaturating(static_cast<int64_t>(annual), 1, STOCK_QUARTERS_PER_YEAR, Rounding::Down);
 		const Money from_cash = ApplyBasisPoints(std::max<Money>(this->finances.spare, 0), DIRECTOR_DIVIDEND_SPARE_SHARE, Rounding::Down);
-		return RoundDividend(GetPricePerShare(std::min(from_earnings, from_cash), this->own.total_shares, Rounding::Down));
-	}
-
-	/**
-	 * Get the annual yield of a dividend at the market price.
-	 * @param dividend The quarterly dividend per share.
-	 * @return The yield; zero without a price.
-	 */
-	BasisPoints GetAnnualYield(SharePrice dividend) const
-	{
-		if (this->own.price <= 0) return BASIS_POINTS_NONE;
-		return ToBasisPoints(dividend.base() * STOCK_QUARTERS_PER_YEAR, this->own.price.base(), Rounding::Down);
+		const SharePrice from_money = GetPricePerShare(std::min(from_earnings, from_cash), this->own.total_shares, Rounding::Down);
+		return RoundDividend(std::min(from_money, this->GetDividendCoveredForAYear()));
 	}
 
 	/**
 	 * Check whether the company can pay a higher dividend: the business must be comfortably in
 	 * cash (#DIRECTOR_DIVIDEND_COMFORT_RESERVES), the payout must stay within the policy's share of
-	 * the spare cash, and the increase must fit the budget.
+	 * the spare cash, the retained earnings must keep it going for a year, and the increase must
+	 * fit the budget.
 	 * @param raised The higher dividend.
 	 * @return True when affordable.
 	 */
 	bool IsDividendAffordable(SharePrice raised) const
 	{
 		const Money comfort{MulDivSaturating(static_cast<int64_t>(this->finances.reserve), DIRECTOR_DIVIDEND_COMFORT_RESERVES, 1, Rounding::Up)};
-		if (this->finances.spare < comfort) return false;
+		if (this->finances.spare < comfort || raised > this->GetDividendCoveredForAYear()) return false;
 		const Money payout = this->GetPayout(raised);
 		if (payout > ApplyBasisPoints(std::max<Money>(this->finances.spare, 0), DIRECTOR_DIVIDEND_SPARE_SHARE, Rounding::Down)) return false;
 		return payout - this->GetPayout(this->dividend) <= this->budget;
+	}
+
+	/**
+	 * Get the annual yield of a dividend at the settled price.
+	 * @param dividend The quarterly dividend per share.
+	 * @return The yield; zero without a price.
+	 */
+	BasisPoints GetAnnualYield(SharePrice dividend) const
+	{
+		return GetDividendYield(dividend, this->own.price);
 	}
 
 	/**
@@ -528,10 +520,11 @@ private:
 	 */
 	void Buy(const DirectorRival &rival, int64_t shares, DirectorReason reason, BasisPoints detail)
 	{
-		const Money cost = EstimatePurchaseCost(rival.price, ShareCount{shares}, rival.public_float);
+		const Money cost = this->GetPurchaseCost(rival, shares);
 		this->Push({DirectorActionKind::Buy, reason, rival.id, shares, rival.price, -cost, detail});
 		this->budget -= cost;
 		this->traded.Set(rival.id);
+		this->decision.memory.months_held[rival.id] = 0;
 	}
 
 	/**
@@ -540,11 +533,11 @@ private:
 	 * @param shares The shares.
 	 * @param reason Why.
 	 * @param detail The figure behind the reason.
-	 * @return The estimated proceeds.
+	 * @return The proceeds.
 	 */
 	Money Sell(const DirectorRival &rival, int64_t shares, DirectorReason reason, BasisPoints detail)
 	{
-		const Money proceeds = EstimateSaleProceeds(rival.price, ShareCount{shares}, rival.public_float);
+		const Money proceeds = this->GetSaleProceeds(rival, shares);
 		this->Push({DirectorActionKind::Sell, reason, rival.id, shares, rival.price, proceeds, detail});
 		this->traded.Set(rival.id);
 		return proceeds;
@@ -556,24 +549,24 @@ private:
 	 * @param reason Why.
 	 * @param holder The holder a defence answers, or invalid.
 	 * @param detail The figure behind the reason.
-	 * @param target_stake The founder stake to reach; 100 % for as many shares as the limits allow.
+	 * @param target_stake The founder stake to reach.
 	 * @param spend Most the buyback may cost.
 	 */
 	void BuyBack(DirectorReason reason, CompanyID holder, BasisPoints detail, BasisPoints target_stake, Money spend)
 	{
 		const StockRange &range = this->own.buyback_range;
 		if (this->buyback_decided || range.IsEmpty() || spend <= 0 || target_stake <= 0) return;
-		if (GetStake(this->founder_shares, this->total_shares) >= target_stake) return;
+		if (GetStakeShare(this->founder_shares, this->total_shares) >= target_stake) return;
 
 		/* After buying back b shares the founder holds F / (T - b), which reaches the target when b >= T - F / target. */
 		const int64_t wanted = this->total_shares.base() - MulDivSaturating(this->founder_shares.base(), BASIS_POINTS_PER_UNIT, target_stake.base(), Rounding::Down);
-		const SharePrice price = std::max(this->own.price, this->own.fair_value);
-		auto cost = [&](int64_t shares) { return EstimatePurchaseCost(price, ShareCount{shares}, this->own.public_float); };
+		auto cost = [&](int64_t shares) { return this->GetBuybackCost(shares); };
 		const int64_t shares = GetAffordableShares(std::min(wanted, range.max), spend, cost);
 		if (shares < range.min || cost(shares) < this->min_trade) return;
 
-		this->Push({DirectorActionKind::Buyback, reason, holder, shares, price, -cost(shares), detail});
-		this->budget -= cost(shares);
+		const StockQuote quote = this->exchange.PreviewCapital(StockCapitalAction::Buyback, shares).quote;
+		this->Push({DirectorActionKind::Buyback, reason, holder, shares, quote.price, quote.cash, detail});
+		this->budget += quote.cash;
 		this->total_shares -= ShareCount{shares};
 		this->buyback_decided = true;
 	}
@@ -583,13 +576,16 @@ private:
 	/**
 	 * Rule 1, liquidity. A dividend whose quarterly payout would eat deep into the reserve
 	 * (#DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE) would be paid out of the money the business needs, or
-	 * missed, which hurts the record more than a cut: it is cut to what the cash affords. A
-	 * business that needs cash gets it from the investments (never from a raid stake). Then the
-	 * next dividend is committed out of the budget.
+	 * missed, which hurts more than a cut; a dividend the retained earnings no longer cover (after
+	 * losses) would be missed for certain: either is cut to what the cash and the profits afford. A
+	 * business that needs cash gets it from the investments (never from a raid stake), whatever
+	 * their holding period. Then the next dividend is committed out of the budget.
 	 */
 	void ProtectLiquidity()
 	{
-		if (this->dividend > 0 && this->GetPayout(this->dividend) > this->GetLargestKeptPayout()) {
+		if (this->dividend > 0 && this->dividend > this->GetDividendLimit()) {
+			this->SetDividend(RoundDividend(std::min(this->GetTargetDividend(), this->GetDividendLimit())), DirectorReason::DividendCutProfits, CompanyID::Invalid(), BASIS_POINTS_NONE);
+		} else if (this->dividend > 0 && this->GetPayout(this->dividend) > this->GetLargestKeptPayout()) {
 			const SharePrice affordable = this->GetTargetDividend();
 			if (affordable < this->dividend) this->SetDividend(affordable, DirectorReason::DividendCutCashTight, CompanyID::Invalid(), BASIS_POINTS_NONE);
 		}
@@ -602,9 +598,7 @@ private:
 		for (const DirectorRival &rival : this->snapshot.rivals) {
 			if (missing <= 0) break;
 			if (rival.held <= 0 || rival.sell_max <= 0 || rival.id == this->decision.memory.raid_target) continue;
-			const int64_t shares = GetSharesRaising(std::min(rival.held.base(), rival.sell_max), missing, [&](int64_t count) {
-				return EstimateSaleProceeds(rival.price, ShareCount{count}, rival.public_float);
-			});
+			const int64_t shares = GetSharesRaising(std::min(rival.held.base(), rival.sell_max), missing, [&](int64_t count) { return this->GetSaleProceeds(rival, count); });
 			if (shares > 0) missing -= this->Sell(rival, shares, DirectorReason::SellForCash, BASIS_POINTS_NONE);
 		}
 	}
@@ -628,7 +622,7 @@ private:
 		if (threat.level >= this->profile.buyback_defence_from && !HasMergerControl(this->own.held_by[threat.holder.base()], this->total_shares)) {
 			this->BuyBack(DirectorReason::BuybackDefence, threat.holder, threat.stake, this->profile.defence_target, this->budget);
 		}
-		/* Only a dividend that is paid already can be raised; one started in a hurry would be token and builds no record. */
+		/* Only a dividend that is paid already can be raised; one started in a hurry would be token and buy no record. */
 		if (threat.level >= this->profile.dividend_defence_from && this->dividend > 0 && this->decision.memory.months_since_defence >= DIRECTOR_DEFENCE_DIVIDEND_INTERVAL_MONTHS) {
 			const SharePrice scaled = RoundDividend(ScaleSharePrice(this->dividend, BASIS_POINTS_FULL + DIRECTOR_DEFENCE_DIVIDEND_RAISE, Rounding::Up));
 			const SharePrice raised = std::max(scaled, this->dividend + DIRECTOR_DIVIDEND_STEP);
@@ -642,32 +636,35 @@ private:
 	/**
 	 * The founder pays fortune into the company for new founder shares, until the founder's stake
 	 * reaches the profile's defence target or the fortune runs out. A fortune too small for
-	 * #DIRECTOR_MIN_INJECTION_STAKE is saved up for later.
+	 * #DIRECTOR_MIN_INJECTION_STAKE is saved up for later. The exchange prices the new shares.
 	 * @param threat The threat answered.
 	 */
 	void InjectFortune(const DirectorThreatAssessment &threat)
 	{
 		const StockRange &range = this->own.injection_range;
-		const SharePrice price = this->own.injection_price;
 		const BasisPoints target = this->profile.defence_target;
-		if (range.IsEmpty() || price <= 0 || GetStake(this->founder_shares, this->total_shares) >= target) return;
+		if (range.IsEmpty() || GetStakeShare(this->founder_shares, this->total_shares) >= target) return;
 
 		/* n new founder shares lift the stake to (F + n) / (T + n), which reaches the target when n >= (target * T - F) / (1 - target). */
 		const int64_t excess = this->total_shares.base() * target.base() - this->founder_shares.base() * BASIS_POINTS_PER_UNIT;
 		const int64_t wanted = MulDivSaturating(excess, 1, BASIS_POINTS_PER_UNIT - target.base(), Rounding::Up);
-		const int64_t amount = std::clamp<int64_t>(static_cast<int64_t>(GetSharesValue(ShareCount{wanted}, price, Rounding::Up)), range.min, range.max);
-		const ShareCount shares{MulDivSaturating(amount, SHARE_PRICE_SCALE, price.base(), Rounding::Down)};
-		if (shares <= 0) return;
-		if (shares.base() < wanted && shares < GetSharesForStake(this->total_shares, DIRECTOR_MIN_INJECTION_STAKE)) return;
+		/* What one share costs, from the exchange's quote of the whole fortune: the price per new share does not depend on the amount. */
+		const StockQuote whole = this->exchange.PreviewCapital(StockCapitalAction::InjectFortune, range.max).quote;
+		if (!whole.IsAllowed() || whole.price <= 0) return;
+		const int64_t amount = std::clamp<int64_t>(static_cast<int64_t>(GetSharesValue(ShareCount{wanted}, whole.price, Rounding::Up)), range.min, range.max);
+		const StockQuote quote = this->exchange.PreviewCapital(StockCapitalAction::InjectFortune, amount).quote;
+		if (!quote.IsAllowed() || quote.shares <= 0) return;
+		if (quote.shares.base() < wanted && quote.shares < GetSharesForStake(this->total_shares, DIRECTOR_MIN_INJECTION_STAKE)) return;
 
-		this->Push({DirectorActionKind::InjectFortune, DirectorReason::InjectDefence, threat.holder, amount, price, GetSharesValue(shares, price, Rounding::Up), threat.stake});
-		this->founder_shares += shares;
-		this->total_shares += shares;
+		this->Push({DirectorActionKind::InjectFortune, DirectorReason::InjectDefence, threat.holder, amount, quote.price, quote.cash, threat.stake});
+		this->founder_shares += quote.shares;
+		this->total_shares += quote.shares;
+		this->injection_decided = true;
 	}
 
 	/* Rule 3. */
 
-	/** Rule 3, the board meeting: listing for an unlisted company; issue and dividend policy for a listed one; then rule 4. */
+	/** Rule 3, the board meeting: listing for an unlisted company; issue and dividend policy for a listed one. */
 	void HoldBoardMeeting()
 	{
 		if (!this->own.listed) {
@@ -676,7 +673,6 @@ private:
 		}
 		this->ConsiderIssue();
 		if (!this->dividend_decided) this->SetDividendPolicy();
-		this->ConsiderBuyback();
 	}
 
 	/**
@@ -690,17 +686,16 @@ private:
 	void ConsiderListing()
 	{
 		const StockRange &range = this->own.ipo_range;
-		if (range.IsEmpty()) return;
+		if (range.IsEmpty() || this->injection_decided) return;
 		const uint8_t waited = this->decision.memory.months_eligible;
 
 		/* n new shares are the IPO size of the post-issue total when n = T * size / (1 - size). */
 		const BasisPoints size = this->profile.ipo_size;
 		const int64_t wanted = MulDivSaturating(this->total_shares.base(), size.base(), BASIS_POINTS_PER_UNIT - size.base(), Rounding::Down);
 		const int64_t shares = std::clamp(wanted, range.min, range.max);
-		const SharePrice price = ScaleSharePrice(this->own.fair_value, BASIS_POINTS_FULL - STOCK_IPO_DISCOUNT, Rounding::Down);
-		const Money gross = GetSharesValue(ShareCount{shares}, price, Rounding::Down);
-		const Money proceeds = gross - ApplyBasisPoints(gross, STOCK_UNDERWRITING_FEE, Rounding::Up);
-		const BasisPoints gain = this->GetListingGain(shares, proceeds);
+		const StockOrderPreview preview = this->exchange.PreviewCapital(StockCapitalAction::Ipo, shares);
+		if (!preview.quote.IsAllowed()) return;
+		const BasisPoints gain = this->GetListingGain(preview);
 
 		DirectorReason reason;
 		if (this->profile.listing == DirectorListingStyle::AtOnce) {
@@ -719,25 +714,25 @@ private:
 			return;
 		}
 
-		this->Push({DirectorActionKind::Ipo, reason, CompanyID::Invalid(), shares, price, proceeds, gain});
+		this->Push({DirectorActionKind::Ipo, reason, CompanyID::Invalid(), shares, preview.quote.price, preview.quote.cash, gain});
 		this->decision.memory.months_eligible = 0;
 	}
 
 	/**
-	 * Get what a listing does to the value of the founder's stake once the price has settled at the
-	 * fair value. Now the stake counts at the private value per share; after the IPO it counts at the
-	 * fair value of the company with the IPO's proceeds, spread over the larger number of shares. The
-	 * listing removes the private discount and costs the IPO discount and fee on the new shares.
-	 * @param shares New shares the IPO sells.
-	 * @param proceeds What the IPO brings the company, after the fee.
+	 * Get what a listing does to the value of the founder's stake: now it counts at the private
+	 * value per share, after the IPO at the settled price of the listed company with the IPO's
+	 * proceeds, both as the exchange previews them from the same accounts (the snapshot's price
+	 * comes from the last valuation, which on the first day of a quarter lacks the quarter just
+	 * closed). The listing removes the private discount and costs the IPO discount and fee on the
+	 * new shares.
+	 * @param preview The exchange's preview of the IPO.
 	 * @return The change as a share of the stake's private value; zero without a private value.
 	 */
-	BasisPoints GetListingGain(int64_t shares, Money proceeds) const
+	BasisPoints GetListingGain(const StockOrderPreview &preview) const
 	{
-		const Money before = GetSharesValue(this->founder_shares, this->own.price, Rounding::Down);
-		if (before <= 0 || shares <= 0) return BASIS_POINTS_NONE;
-		const Money fair_equity = GetSharesValue(this->total_shares, this->own.fair_value, Rounding::Down);
-		const Money after = MulDivSaturating(static_cast<int64_t>(fair_equity + proceeds), this->founder_shares.base(), this->total_shares.base() + shares, Rounding::Down);
+		const Money before = GetSharesValue(this->founder_shares, preview.settled_price_before, Rounding::Down);
+		if (before <= 0) return BASIS_POINTS_NONE;
+		const Money after = GetSharesValue(this->founder_shares, preview.settled_price_after, Rounding::Down);
 		return ToBasisPoints(static_cast<int64_t>(after - before), static_cast<int64_t>(before), Rounding::Down);
 	}
 
@@ -754,50 +749,53 @@ private:
 
 	/**
 	 * Rule 3b, follow-on issue. A company short of capital sells new shares, as long as the market
-	 * prices its shares fairly: selling shares the market thinks cheap would hand value to the
-	 * public. An opportunist also sells equity it does not need while shares are dear, even below
-	 * half: it trusts its defences. No issue dilutes the founder below the profile's control floor.
+	 * is not cool on it: an issue into a cool market is priced from the settled price, below fair
+	 * value, and hands value to the public. An opportunist also sells equity it does not need while
+	 * shares are dear and the market is not cool on it, even below half: it trusts its defences. No
+	 * issue dilutes the founder below the profile's control floor. The exchange prices every issue.
 	 */
 	void ConsiderIssue()
 	{
 		const StockRange &range = this->own.issue_range;
-		if (range.IsEmpty()) return;
-		const BasisPoints gap = GetPriceGap(this->own.price, this->own.fair_value);
-		if (gap < BasisPoints{-DIRECTOR_ISSUE_PRICE_TOLERANCE.base()}) return;
+		if (range.IsEmpty() || this->injection_decided) return;
+		if (this->own.sentiment.base() < -DIRECTOR_ISSUE_SENTIMENT_TOLERANCE.base()) return;
 
-		const SharePrice proceeds_per_share = ScaleSharePrice(this->own.fair_value, DIRECTOR_ISSUE_PROCEEDS_SHARE, Rounding::Down);
-		if (proceeds_per_share <= 0) return;
+		const int64_t room = this->GetIssueRoom(this->profile.control_floor);
+		const int64_t most = std::min(range.max, room);
+		if (most < range.min) return;
 
 		DirectorReason reason;
-		int64_t wanted;
-		const int64_t room = this->GetIssueRoom(this->profile.control_floor);
+		int64_t shares;
+		auto proceeds = [&](int64_t count) {
+			const StockQuote quote = this->exchange.PreviewCapital(StockCapitalAction::Issue, count).quote;
+			return quote.IsAllowed() ? quote.cash : Money{0};
+		};
 		if (this->finances.short_of_capital) {
 			/* Enough to bring the cash back to the loan plus the reserve, and at least a reserve's worth. */
-			const Money wanted_cash = std::max(this->finances.shortfall, this->finances.reserve);
-			wanted = MulDivSaturating(static_cast<int64_t>(wanted_cash), SHARE_PRICE_SCALE, proceeds_per_share.base(), Rounding::Up);
+			shares = GetSharesRaising(most, std::max(this->finances.shortfall, this->finances.reserve), proceeds);
 			reason = DirectorReason::IssueForCapital;
-		} else if (this->profile.issues_while_shares_are_dear && this->snapshot.market_multiple >= DIRECTOR_DEAR_ISSUE_MULTIPLE && gap >= 0) {
-			wanted = range.max;
+		} else if (this->profile.issues_while_shares_are_dear && this->snapshot.market_multiple >= DIRECTOR_DEAR_ISSUE_MULTIPLE && this->own.sentiment >= 0) {
+			shares = most;
 			reason = DirectorReason::IssueWhileSharesAreDear;
 		} else {
 			return;
 		}
-
-		const int64_t shares = std::min({wanted, range.max, room});
 		if (shares < range.min) return;
-		const SharePrice price = ScaleSharePrice(this->own.fair_value, BASIS_POINTS_FULL - GetIssueDiscount(ShareCount{shares}, this->total_shares), Rounding::Down);
-		const Money gross = GetSharesValue(ShareCount{shares}, price, Rounding::Down);
-		this->Push({DirectorActionKind::Issue, reason, CompanyID::Invalid(), shares, price, gross - ApplyBasisPoints(gross, STOCK_UNDERWRITING_FEE, Rounding::Up), gap});
+
+		const StockQuote quote = this->exchange.PreviewCapital(StockCapitalAction::Issue, shares).quote;
+		if (!quote.IsAllowed()) return;
+		this->Push({DirectorActionKind::Issue, reason, CompanyID::Invalid(), shares, quote.price, quote.cash, this->own.sentiment});
 		this->total_shares += ShareCount{shares};
 	}
 
 	/**
 	 * Rule 3c, dividend policy. The target pays the profile's share of the trailing earnings, a
-	 * quarter's payout at most #DIRECTOR_DIVIDEND_SPARE_SHARE of the spare cash. The exchange
-	 * rewards a steady record and punishes cuts, so the dividend moves only when the target is
+	 * quarter's payout at most #DIRECTOR_DIVIDEND_SPARE_SHARE of the spare cash and no more than the
+	 * retained earnings keep going for a year. The exchange rewards a long record of a real share of
+	 * the earnings and the market punishes cuts, so the dividend moves only when the target is
 	 * clearly different (#DIRECTOR_DIVIDEND_BAND), and it stays down for a year after a cut. A
 	 * director that smooths its dividend never trims it to falling earnings; only rule 1 cuts it,
-	 * when the cash runs short. A new dividend starts only at a yield that builds the record.
+	 * when the cash or the profits run short. A new dividend starts only at a yield that is no token.
 	 */
 	void SetDividendPolicy()
 	{
@@ -820,22 +818,6 @@ private:
 	/* Rule 4. */
 
 	/**
-	 * Rule 4, buyback of cheap shares. An opportunist with spare cash buys back its shares while
-	 * they trade clearly below fair value. The exchange makes it pay at least fair value, so the
-	 * buyback hands no value to anyone, but it lifts the price back up and concentrates the
-	 * founder's stake.
-	 */
-	void ConsiderBuyback()
-	{
-		if (this->profile.buyback_discount <= 0) return;
-		const BasisPoints gap = GetPriceGap(this->own.price, this->own.fair_value);
-		if (gap > BasisPoints{-this->profile.buyback_discount.base()}) return;
-		this->BuyBack(DirectorReason::BuybackShareCheap, CompanyID::Invalid(), BasisPoints{-gap.base()}, BASIS_POINTS_FULL, ApplyBasisPoints(this->budget, DIRECTOR_BUYBACK_SPARE_SHARE, Rounding::Down));
-	}
-
-	/* Rule 5. */
-
-	/**
 	 * Check whether control of a company is within reach now: the director controls it already, or
 	 * its holding and the float together could give control.
 	 * @param rival The company.
@@ -843,7 +825,7 @@ private:
 	 */
 	static bool IsControlWithinReach(const DirectorRival &rival)
 	{
-		return HasMergerControl(rival.held, rival.total_shares) || CouldBuyControl(rival.held, rival.public_float, rival.total_shares);
+		return HasMergerControl(rival.held, rival.total_shares) || CouldWinControl(rival.held, rival.public_float, rival.total_shares);
 	}
 
 	/**
@@ -859,7 +841,7 @@ private:
 		if (!rival.listed) return false;
 		if (rival.human && !this->aggression.raids_human_companies) return false;
 		const ShareCount locked = rival.total_shares - rival.held - rival.public_float;
-		return IsControlWithinReach(rival) || GetStake(locked, rival.total_shares) < DIRECTOR_TOEHOLD_LOCKED_STAKE;
+		return IsControlWithinReach(rival) || GetStakeShare(locked, rival.total_shares) < DIRECTOR_TOEHOLD_LOCKED_STAKE;
 	}
 
 	/**
@@ -874,10 +856,11 @@ private:
 	/**
 	 * Choose a new raid target among the companies worth a raid that earn money, trade no higher
 	 * above fair value than the setting allows (a bargain hunter needs them well below, and within
-	 * reach of control: only raiders buy toeholds), and in which the raid budget buys a toehold. A
-	 * whole takeover costs about the target's market value, much more than the spare cash of a
-	 * company of similar size: a raid is built as the cash comes in, and the merger waits for it.
-	 * Companies within reach of control come first, then the cheapest relative to fair value.
+	 * reach of control: only raiders buy toeholds), and in which the raid budget buys a toehold at
+	 * the exchange's estimate. A whole takeover costs about the target's market value, much more
+	 * than the spare cash of a company of similar size: a raid is built as the cash comes in, and
+	 * the merger waits for it. Companies within reach of control come first, then the cheapest
+	 * relative to fair value.
 	 * @return The target, or nullptr.
 	 */
 	const DirectorRival *ChooseRaidTarget() const
@@ -888,19 +871,18 @@ private:
 		Money best_cost = 0;
 		for (const DirectorRival &rival : this->snapshot.rivals) {
 			if (!this->IsRaidable(rival) || rival.annual_earnings <= 0) continue;
-			const Money cost = EstimateStakeCost(rival, DIRECTOR_TOEHOLD_STAKE);
-			if (cost > this->GetRaidBudget()) continue;
+			if (rival.toehold_cost > this->GetRaidBudget()) continue;
 			const bool in_reach = IsControlWithinReach(rival);
 			const BasisPoints gap = GetPriceGap(rival.price, rival.fair_value);
 			if (gap > this->aggression.raid_max_premium) continue;
 			if (this->profile.raid == DirectorRaidStyle::Bargains && (!in_reach || gap > BasisPoints{-DIRECTOR_RAID_BARGAIN_DISCOUNT.base()})) continue;
 			const bool better = best == nullptr || (in_reach && !best_in_reach) ||
-					(in_reach == best_in_reach && (gap < best_gap || (gap == best_gap && cost < best_cost)));
+					(in_reach == best_in_reach && (gap < best_gap || (gap == best_gap && rival.toehold_cost < best_cost)));
 			if (!better) continue;
 			best = &rival;
 			best_in_reach = in_reach;
 			best_gap = gap;
-			best_cost = cost;
+			best_cost = rival.toehold_cost;
 		}
 		return best;
 	}
@@ -914,14 +896,14 @@ private:
 	{
 		const Money net_cost = target.merger_cost + target.loan - target.cash;
 		if (!target.merger_allowed || net_cost > this->budget) return false;
-		this->Push({DirectorActionKind::Merge, DirectorReason::MergeControlled, target.id, 0, target.price, -net_cost, GetStake(target.held, target.total_shares)});
+		this->Push({DirectorActionKind::Merge, DirectorReason::MergeControlled, target.id, 0, target.price, -net_cost, GetStakeShare(target.held, target.total_shares)});
 		this->budget = std::max<Money>(this->budget - net_cost, 0);
 		this->decision.memory.raid_target = CompanyID::Invalid();
 		return true;
 	}
 
 	/**
-	 * Rule 5, raid. A raider (and, when directors are aggressive, a bargain-hunting opportunist)
+	 * Rule 4, raid. A raider (and, when directors are aggressive, a bargain-hunting opportunist)
 	 * picks a rival in which its raid budget buys a toehold. When the rival's founder and other
 	 * companies hold less than half, the float can give control: the raider buys as much as the
 	 * monthly volume and the raid budget allow until it holds #DIRECTOR_RAID_STAKE, and merges the
@@ -956,36 +938,65 @@ private:
 		const ShareCount goal = GetSharesForStake(target->total_shares, in_reach ? DIRECTOR_RAID_STAKE : DIRECTOR_TOEHOLD_STAKE);
 		const int64_t most = std::min((goal - target->held).base(), target->buy_max);
 		const Money spend = ApplyBasisPoints(this->budget, this->aggression.raid_budget_share, Rounding::Down);
-		const int64_t shares = GetAffordableShares(most, spend, [&](int64_t count) {
-			return EstimatePurchaseCost(target->price, ShareCount{count}, target->public_float);
-		});
-		if (shares > 0) this->Buy(*target, shares, in_reach ? DirectorReason::BuyTowardsControl : DirectorReason::BuyToehold, GetStake(target->held + ShareCount{shares}, target->total_shares));
+		const int64_t shares = GetAffordableShares(most, spend, [&](int64_t count) { return this->GetPurchaseCost(*target, count); });
+		if (shares > 0) this->Buy(*target, shares, in_reach ? DirectorReason::BuyTowardsControl : DirectorReason::BuyToehold, GetStakeShare(target->held + ShareCount{shares}, target->total_shares));
 		return false;
 	}
 
-	/* Rule 6. */
+	/* Rule 5. */
 
 	/**
-	 * Rule 6, investments. Spare cash earns nothing in the bank, so a director puts part of it
-	 * into rivals' shares, and only below fair value (by the profile's discount); it sells a
-	 * holding once it trades above fair value by the profile's premium. A conservative buys only
-	 * profitable dividend payers, and leaves those that stop paying or make losses. Each month it
-	 * buys at most one company, the cheapest relative to fair value, up to the profile's stake cap.
+	 * Check whether a director would buy a rival as an investment: listed and earning, open to more
+	 * of the director's money (below the stake cap, not the raid target, not traded this review),
+	 * a dividend payer for those who only buy those, not falling (the market is still turning
+	 * against it: buying now would fight the market), and promising clearly more than the fees
+	 * over a year (GetDirectorExpectedReturn(), against the profile's #DirectorProfile::buy_return).
+	 * @param rival The rival.
+	 * @return True when it is worth buying.
+	 */
+	bool IsWorthBuying(const DirectorRival &rival) const
+	{
+		if (!rival.listed || rival.buy_max <= 0 || rival.annual_earnings <= 0 || rival.id == this->decision.memory.raid_target || this->traded.Test(rival.id)) return false;
+		if (this->profile.dividend_payers_only && rival.dividend_yield < DIRECTOR_INVEST_MIN_YIELD) return false;
+		if (rival.held >= GetSharesForStake(rival.total_shares, this->profile.stake_cap)) return false;
+		if (rival.sentiment_change.base() <= -DIRECTOR_FALLING_SENTIMENT.base()) return false;
+		return GetDirectorExpectedReturn(rival) >= this->profile.buy_return;
+	}
+
+	/**
+	 * Get why a director sells a holding it may sell (not the raid target, held for the minimum
+	 * period): it trades well above fair value, its outlook turned (#DIRECTOR_SELL_RETURN, far below
+	 * any buying threshold, so a holding is not sold at the first wobble), or, for a conservative,
+	 * it stopped paying or makes losses.
+	 * @param rival The holding.
+	 * @return The reason, or DirectorReason::End to keep it.
+	 */
+	DirectorReason GetSellReason(const DirectorRival &rival) const
+	{
+		if (GetPriceGap(rival.price, rival.fair_value) >= this->profile.sell_premium) return DirectorReason::SellOvervalued;
+		if (GetDirectorExpectedReturn(rival) <= DIRECTOR_SELL_RETURN) return DirectorReason::SellOutlook;
+		if (this->profile.dividend_payers_only && (rival.annual_earnings <= 0 || rival.dividend_yield <= 0)) return DirectorReason::SellWeakIssuer;
+		return DirectorReason::End;
+	}
+
+	/**
+	 * Rule 5, investments. Spare cash earns nothing in the bank, so a director puts part of it into
+	 * rivals' shares; but a share below fair value is no bargain for that alone (the market's mood
+	 * is as likely to sink further), so a director buys only what promises clearly more than the
+	 * round trip's fees over a year (IsWorthBuying()), the best of them, up to the profile's stake
+	 * cap, one company a month. It holds what it bought for #DIRECTOR_MIN_HOLDING_MONTHS and sells
+	 * only for a reason (GetSellReason()), so it does not trade in and out and pay the broker for
+	 * noise; the buying and selling thresholds are far apart.
 	 */
 	void Invest()
 	{
 		for (const DirectorRival &rival : this->snapshot.rivals) {
 			if (rival.held <= 0 || rival.sell_max <= 0 || rival.id == this->decision.memory.raid_target || this->traded.Test(rival.id)) continue;
-			const BasisPoints gap = GetPriceGap(rival.price, rival.fair_value);
-			DirectorReason reason;
-			if (gap >= this->profile.sell_premium) {
-				reason = DirectorReason::SellOvervalued;
-			} else if (this->profile.dividend_payers_only && (rival.annual_earnings <= 0 || rival.dividend_yield <= 0)) {
-				reason = DirectorReason::SellWeakIssuer;
-			} else {
-				continue;
-			}
-			this->Sell(rival, std::min(rival.held.base(), rival.sell_max), reason, gap);
+			if (this->decision.memory.months_held[rival.id] < DIRECTOR_MIN_HOLDING_MONTHS) continue;
+			const DirectorReason reason = this->GetSellReason(rival);
+			if (reason == DirectorReason::End) continue;
+			const BasisPoints detail = reason == DirectorReason::SellOutlook ? GetDirectorExpectedReturn(rival) : GetPriceGap(rival.price, rival.fair_value);
+			this->Sell(rival, std::min(rival.held.base(), rival.sell_max), reason, detail);
 		}
 
 		if (this->budget <= 0) return;
@@ -993,171 +1004,28 @@ private:
 		const Money invest = ApplyBasisPoints(ApplyBasisPoints(this->budget, this->profile.invest_share, Rounding::Down), conviction, Rounding::Down);
 
 		const DirectorRival *best = nullptr;
-		BasisPoints best_gap{0};
 		for (const DirectorRival &rival : this->snapshot.rivals) {
-			if (!rival.listed || rival.buy_max <= 0 || rival.annual_earnings <= 0 || rival.id == this->decision.memory.raid_target || this->traded.Test(rival.id)) continue;
-			if (this->profile.dividend_payers_only && rival.dividend_yield < DIRECTOR_INVEST_MIN_YIELD) continue;
-			if (rival.held >= GetSharesForStake(rival.total_shares, this->profile.stake_cap)) continue;
-			const BasisPoints gap = GetPriceGap(rival.price, rival.fair_value);
-			if (gap > BasisPoints{-this->profile.buy_discount.base()}) continue;
-			if (best == nullptr || gap < best_gap) {
-				best = &rival;
-				best_gap = gap;
-			}
+			if (!this->IsWorthBuying(rival)) continue;
+			if (best == nullptr || GetDirectorExpectedReturn(rival) > GetDirectorExpectedReturn(*best)) best = &rival;
 		}
 		if (best == nullptr) return;
 
 		/* Up to the stake cap: the cap's share count rounded down, so the stake stays below it. */
 		const ShareCount cap{MulDivSaturating(best->total_shares.base(), this->profile.stake_cap.base(), BASIS_POINTS_PER_UNIT, Rounding::Down)};
-		auto cost = [&](int64_t count) { return EstimatePurchaseCost(best->price, ShareCount{count}, best->public_float); };
+		auto cost = [&](int64_t count) { return this->GetPurchaseCost(*best, count); };
 		const int64_t shares = GetAffordableShares(std::min((cap - best->held).base(), best->buy_max), invest, cost);
 		if (shares <= 0 || cost(shares) < this->min_trade) return;
-		this->Buy(*best, shares, DirectorReason::BuyUndervalued, BasisPoints{-best_gap.base()});
+		this->Buy(*best, shares, DirectorReason::BuyOutlook, GetDirectorExpectedReturn(*best));
 	}
 };
 
 /**
  * Decide what a finance director does in one monthly review.
  * @param snapshot What the director sees.
+ * @param exchange The exchange, which prices every action the director considers.
  * @return The actions, in execution order, and the director's memory for the next review.
  */
-DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot)
+DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot, const DirectorExchange &exchange)
 {
-	return DirectorReview(snapshot).Run();
-}
-
-/* The log. */
-
-/** One million, for formatting amounts of money. */
-static constexpr int64_t ONE_MILLION = 1'000'000;
-/** One thousand, for formatting amounts of money. */
-static constexpr int64_t ONE_THOUSAND = 1'000;
-/** Amounts below this are written out in full. */
-static constexpr int64_t COMPACT_MONEY_FROM = 10'000;
-
-/**
- * Format an amount of money compactly for the log, e.g. "8500", "120k", "1.2M".
- * @param amount The amount.
- * @return The text.
- */
-std::string FormatDirectorMoney(Money amount)
-{
-	const int64_t value = static_cast<int64_t>(amount);
-	const std::string_view sign = value < 0 ? "-" : "";
-	const uint64_t magnitude = value < 0 ? uint64_t{0} - static_cast<uint64_t>(value) : static_cast<uint64_t>(value);
-	if (magnitude < COMPACT_MONEY_FROM) return fmt::format("{}{}", sign, magnitude);
-	if (magnitude < ONE_MILLION) return fmt::format("{}{}k", sign, (magnitude + ONE_THOUSAND / 2) / ONE_THOUSAND);
-	const uint64_t tenths = (magnitude + ONE_MILLION / 20) / (ONE_MILLION / 10);
-	return fmt::format("{}{}.{}M", sign, tenths / 10, tenths % 10);
-}
-
-/**
- * Format a ratio as a percentage for the log, e.g. "31%" or "4.5%".
- * @param ratio The ratio.
- * @return The text.
- */
-static std::string FormatDirectorPercent(BasisPoints ratio)
-{
-	const int32_t value = ratio.base();
-	const int32_t magnitude = std::abs(value);
-	const std::string_view sign = value < 0 ? "-" : "";
-	if (magnitude >= 10 * BASIS_POINTS_PER_PERCENT) return fmt::format("{}{}%", sign, (magnitude + BASIS_POINTS_PER_PERCENT / 2) / BASIS_POINTS_PER_PERCENT);
-	const int32_t tenths = (magnitude + BASIS_POINTS_PER_PERCENT / 20) / (BASIS_POINTS_PER_PERCENT / 10);
-	return fmt::format("{}{}.{}%", sign, tenths / 10, tenths % 10);
-}
-
-/**
- * Format a share price for the log, e.g. "212.50".
- * @param price The price.
- * @return The text, in pounds with two decimals.
- */
-static std::string FormatDirectorPrice(SharePrice price)
-{
-	constexpr int64_t CENT = SHARE_PRICE_SCALE / 100;
-	const int64_t cents = price.base() / CENT;
-	return fmt::format("{}.{:02}", cents / 100, cents % 100);
-}
-
-/**
- * Format a multiple for the log, e.g. "13.4x".
- * @param multiple The multiple.
- * @return The text.
- */
-static std::string FormatDirectorMultiple(BasisPoints multiple)
-{
-	constexpr int32_t TENTH = BASIS_POINTS_PER_UNIT / 10;
-	const int32_t tenths = multiple.base() / TENTH;
-	return fmt::format("{}.{}x", tenths / 10, tenths % 10);
-}
-
-/**
- * Describe what an action does, for the log.
- * @param action The action.
- * @return The text, e.g. "buys 480 of company 1 at 212.50".
- */
-static std::string DescribeWhat(const DirectorAction &action)
-{
-	switch (action.kind) {
-		case DirectorActionKind::Ipo: return fmt::format("lists {} new shares at {}", action.amount, FormatDirectorPrice(action.price));
-		case DirectorActionKind::Issue: return fmt::format("issues {} new shares at {}", action.amount, FormatDirectorPrice(action.price));
-		case DirectorActionKind::Buyback: return fmt::format("buys back {} shares at {}", action.amount, FormatDirectorPrice(action.price));
-		case DirectorActionKind::InjectFortune: return fmt::format("injects {} of the founder's fortune at {} per share", FormatDirectorMoney(action.amount), FormatDirectorPrice(action.price));
-		case DirectorActionKind::SetDividend: return fmt::format("sets the dividend to {} (was {})", FormatDirectorPrice(SharePrice{action.amount}), FormatDirectorPrice(action.price));
-		case DirectorActionKind::Buy: return fmt::format("buys {} of company {} at {}", action.amount, action.other, FormatDirectorPrice(action.price));
-		case DirectorActionKind::Sell: return fmt::format("sells {} of company {} at {}", action.amount, action.other, FormatDirectorPrice(action.price));
-		case DirectorActionKind::Merge: return fmt::format("merges company {}, net cost {}", action.other, FormatDirectorMoney(-action.cash));
-		default: return "does nothing";
-	}
-}
-
-/**
- * Describe why an action is taken, for the log.
- * @param action The action.
- * @param snapshot What the director saw.
- * @return The text, e.g. "undervalued 31%, spare cash 1.2M".
- */
-static std::string DescribeWhy(const DirectorAction &action, const DirectorSnapshot &snapshot)
-{
-	const DirectorOwnCompany &own = snapshot.own;
-	const DirectorFinances finances = AssessDirectorFinances(own);
-	const std::string spare = FormatDirectorMoney(finances.spare);
-	const std::string founder = FormatDirectorPercent(GetStake(own.founder_shares, own.total_shares));
-	const std::string detail = FormatDirectorPercent(action.detail);
-	const std::string_view signed_plus = action.detail > 0 ? "+" : "";
-	switch (action.reason) {
-		case DirectorReason::ListForCapital: return fmt::format("short of capital: loan {} of {}, spare cash {}; founder's stake {}{} once settled", FormatDirectorMoney(own.loan), FormatDirectorMoney(own.max_loan), spare, signed_plus, detail);
-		case DirectorReason::ListWhileSharesAreDear: return fmt::format("shares are dear: the market pays {}; founder's stake {}{} once settled", FormatDirectorMultiple(snapshot.market_multiple), signed_plus, detail);
-		case DirectorReason::ListAtOnce: return fmt::format("a raider lists as soon as it may; founder's stake {}{} once settled", signed_plus, detail);
-		case DirectorReason::ListWhenCalm: return fmt::format("eligible for {} months, the economy is calm; founder's stake {}{} once settled", snapshot.memory.months_eligible + 1, signed_plus, detail);
-		case DirectorReason::ListAfterWaiting: return fmt::format("eligible for {} months, waited long enough; founder's stake {}{} once settled", snapshot.memory.months_eligible + 1, signed_plus, detail);
-		case DirectorReason::IssueForCapital: return fmt::format("short of capital: spare cash {}, price {} to fair value", spare, detail);
-		case DirectorReason::IssueWhileSharesAreDear: return fmt::format("shares are dear: the market pays {}, founder {}", FormatDirectorMultiple(snapshot.market_multiple), founder);
-		case DirectorReason::DividendStart: return fmt::format("pays out {} of earnings {}, spare cash {}", detail, FormatDirectorMoney(own.annual_earnings), spare);
-		case DirectorReason::DividendRaise: return fmt::format("earnings {} allow {} payout, spare cash {}", FormatDirectorMoney(own.annual_earnings), detail, spare);
-		case DirectorReason::DividendTrim: return fmt::format("earnings {} no longer cover the dividend", FormatDirectorMoney(own.annual_earnings));
-		case DirectorReason::DividendCutCashTight: return fmt::format("cash tight: spare cash {}", spare);
-		case DirectorReason::DividendDefence: return fmt::format("defence: company {} holds {}", action.other, detail);
-		case DirectorReason::BuybackShareCheap: return fmt::format("undervalued {}, spare cash {}", detail, spare);
-		case DirectorReason::BuybackDefence: return fmt::format("defence: company {} holds {}, founder {}", action.other, detail, founder);
-		case DirectorReason::InjectDefence: return fmt::format("defence: company {} holds {}, founder {}", action.other, detail, founder);
-		case DirectorReason::BuyUndervalued: return fmt::format("undervalued {}, spare cash {}", detail, spare);
-		case DirectorReason::BuyTowardsControl: return fmt::format("raid: stake {} after the purchase, spare cash {}", detail, spare);
-		case DirectorReason::BuyToehold: return fmt::format("toehold: stake {} after the purchase, waiting for the founder to dilute, spare cash {}", detail, spare);
-		case DirectorReason::SellOvervalued: return fmt::format("overvalued {}", detail);
-		case DirectorReason::SellForCash: return fmt::format("needs cash: spare cash {}", spare);
-		case DirectorReason::SellWeakIssuer: return "the company stopped paying dividends or makes losses";
-		case DirectorReason::MergeControlled: return fmt::format("controls {}, spare cash {}", detail, spare);
-		default: return "no reason";
-	}
-}
-
-/**
- * Describe an action for the log: what it does and why.
- * @param action The action.
- * @param snapshot What the director saw when it decided.
- * @return The text, e.g. "buys 480 of company 1 at 212.50 - undervalued 31%, spare cash 1.2M".
- */
-std::string DescribeDirectorAction(const DirectorAction &action, const DirectorSnapshot &snapshot)
-{
-	return fmt::format("{} - {}", DescribeWhat(action), DescribeWhy(action, snapshot));
+	return DirectorReview(snapshot, exchange).Run();
 }

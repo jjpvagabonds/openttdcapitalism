@@ -19,8 +19,10 @@
 #include "stock_base.h"
 #include "stock_func.h"
 
+#include "../company_base.h"
 #include "../debug.h"
 #include "../network/network.h"
+#include "../openttd.h"
 #include "../settings_type.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_economy.h"
@@ -114,9 +116,71 @@ void CorporateRegisterConsoleCommands()
 	RegisterCorporateGuiConsoleCommands();
 }
 
+/** Offset basis of the 64 bit FNV-1a hash. */
+static constexpr uint64_t FNV_OFFSET_BASIS = 0xCBF2'9CE4'8422'2325;
+/** Prime of the 64 bit FNV-1a hash. */
+static constexpr uint64_t FNV_PRIME = 0x0000'0100'0000'01B3;
+/** What ends a line of the state description in its hash (a line feed). */
+static constexpr uint64_t LINE_END = 0x0A;
+
+/**
+ * Describe the whole game state of the corporate layer as text, one line per entity: what every
+ * subsystem saves (CorporateSubsystem::dump), and every company's money and loan, which the layer
+ * moves. Two games are in the same corporate state when their descriptions are equal.
+ * @param lines The lines to append to.
+ */
+static void DescribeCorporateState(std::vector<std::string> &lines)
+{
+	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
+		if (subsystem->dump != nullptr) subsystem->dump(lines);
+	}
+	for (const Company *c : Company::Iterate()) lines.push_back(fmt::format("Company {}: money {}, loan {}", c->index, c->money, c->current_loan));
+}
+
+/**
+ * Hash a description of the corporate state (64 bit FNV-1a), for a short line to compare.
+ * @param lines The description.
+ * @return The hash.
+ */
+static uint64_t HashCorporateState(const std::vector<std::string> &lines)
+{
+	uint64_t hash = FNV_OFFSET_BASIS;
+	for (const std::string &line : lines) {
+		for (const char c : line) hash = (hash ^ static_cast<uint8_t>(c)) * FNV_PRIME;
+		/* The end of a line counts, so lines cannot trade characters. */
+		hash = (hash ^ LINE_END) * FNV_PRIME;
+	}
+	return hash;
+}
+
+/**
+ * Write a digest of the corporate state into the desync log (commands-out.log, debug level desync
+ * 1 or more, see docs/debugging_desyncs.md) on the first tick of every economy day, after the whole
+ * tick's game logic. The server and every client write it; a client in step with the server writes
+ * the same digest for every day both played. Upstream's own check compares only the random
+ * generator, which the corporate layer's commands and directors may leave untouched while their
+ * results differ. At desync level 2 the full description follows on the first day of each month,
+ * to find what differs. The lines start with "msg:", which the replay of a desync log skips.
+ */
+static void LogCorporateStateDigest()
+{
+	if (_debug_desync_level < 1 || _game_mode != GM_NORMAL || TimerGameEconomy::date_fract != 0) return;
+	/* Once per day of this process, in case the same day is entered again (a load). */
+	static TimerGameEconomy::Date last_logged{};
+	if (last_logged == TimerGameEconomy::date) return;
+	last_logged = TimerGameEconomy::date;
+
+	std::vector<std::string> lines;
+	DescribeCorporateState(lines);
+	Debug(desync, 1, "msg: {:08x}; {:02x}; corporate state {:016x}", TimerGameEconomy::date, TimerGameEconomy::date_fract, HashCorporateState(lines));
+	if (_debug_desync_level < 2 || TimerGameEconomy::ConvertDateToYMD(TimerGameEconomy::date).day != 1) return;
+	for (const std::string &line : lines) Debug(desync, 2, "msg: {:08x}; {:02x}; corporate {}", TimerGameEconomy::date, TimerGameEconomy::date_fract, line);
+}
+
 void CorporateOnStateGameLoopEnd()
 {
 	SyncCurrentCompanyAfterTakeover();
+	LogCorporateStateDigest();
 }
 
 bool CorporateKeepsLocalPlayerSpectator()

@@ -219,6 +219,18 @@ static SharePrice _sl_stock_price;
 /** One quarter of a stock issuer's profit adjustments, while it is saved or loaded. */
 static Money _sl_stock_profit_adjustment;
 
+/** One trader's price impact in a stock issuer, while it is saved or loaded. */
+struct SlStockPressureEntry {
+	CompanyID company = CompanyID::Invalid(); ///< The trader.
+	SharePrice pressure{0}; ///< Its price impact this month.
+};
+
+/** The price impact being saved or loaded. */
+static SlStockPressureEntry _sl_stock_pressure;
+
+/** The piece of sentiment news being saved or loaded. */
+static SentimentNews _sl_sentiment_news;
+
 /**
  * Shares of an issuer held (or traded this month) by each company, saved as a list of the non-zero entries.
  * @tparam TMember The member of #StockIssuer.
@@ -297,6 +309,72 @@ public:
 	}
 };
 
+/** Each trader's price impact in an issuer this month, saved as a list of the non-zero entries. */
+class SlStockTraderPressure : public DefaultSaveLoadHandler<SlStockTraderPressure, StockIssuer> {
+public:
+	/** Fields of one entry. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("company", _sl_stock_pressure.company, SLE_UINT8),
+		SLEG_VAR("pressure", _sl_stock_pressure.pressure, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(StockIssuer *issuer) const override
+	{
+		SlSetStructListLength(static_cast<size_t>(std::ranges::count_if(issuer->pressure, [](SharePrice price) { return price != 0; })));
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (issuer->pressure[company] == 0) continue;
+			_sl_stock_pressure = {company, issuer->pressure[company]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(StockIssuer *issuer) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_stock_pressure = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_stock_pressure.company >= MAX_COMPANIES) SlErrorCorrupt("Invalid price impact in CPSM");
+			issuer->pressure[_sl_stock_pressure.company] = _sl_stock_pressure.pressure;
+		}
+	}
+};
+
+/** The news that moved an issuer's market sentiment, newest first. */
+class SlStockSentimentNews : public DefaultSaveLoadHandler<SlStockSentimentNews, StockIssuer> {
+public:
+	/** Fields of one piece of news. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("kind", _sl_sentiment_news.kind, SLE_UINT8),
+		SLEG_VAR("impact", _sl_sentiment_news.impact, SLE_INT32),
+		SLEG_VAR("age_months", _sl_sentiment_news.age_months, SLE_UINT8),
+		SLEG_VAR("other", _sl_sentiment_news.other, SLE_UINT8),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(StockIssuer *issuer) const override
+	{
+		SlSetStructListLength(issuer->sentiment.recent.size());
+		for (const SentimentNews &news : issuer->sentiment.recent) {
+			_sl_sentiment_news = news;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(StockIssuer *issuer) const override
+	{
+		const size_t count = SlGetStructListLength(UINT8_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_sentiment_news = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (to_underlying(_sl_sentiment_news.kind) >= to_underlying(SentimentNewsKind::End)) SlErrorCorrupt("Invalid sentiment news in CPSM");
+			/* News beyond what this build keeps is dropped. */
+			if (issuer->sentiment.recent.size() < STOCK_SENTIMENT_NEWS_KEPT) issuer->sentiment.recent.push_back(_sl_sentiment_news);
+		}
+	}
+};
+
 /** The profit adjustments of an issuer per quarter, saved as a list so the number of quarters kept may change. */
 class SlStockProfitAdjustments : public DefaultSaveLoadHandler<SlStockProfitAdjustments, StockIssuer> {
 public:
@@ -337,8 +415,12 @@ static const SaveLoad _stock_issuer_desc[] = {
 	SLE_VAR(StockIssuer, founder_shares, SLE_INT64),
 	SLE_VAR(StockIssuer, public_shares, SLE_INT64),
 	SLEG_STRUCTLIST("holdings", SlStockCompanyShares<&StockIssuer::holdings>),
-	SLE_VAR(StockIssuer, base_price, SLE_INT64),
-	SLE_VAR(StockIssuer, order_pressure, SLE_INT64),
+	/* Before #CSV_MARKET_SENTIMENT the price was a "base_price" that converged on the fair value, plus a shared "order_pressure"; both are skipped, so such a savegame starts with a neutral sentiment. */
+	SLE_VARNAME(StockIssuer, sentiment.mood, "sentiment_mood", SLE_INT32),
+	SLE_VARNAME(StockIssuer, sentiment.news, "sentiment_news", SLE_INT32),
+	SLE_VARNAME(StockIssuer, sentiment.month_ago, "sentiment_month_ago", SLE_INT32),
+	SLEG_STRUCTLIST("sentiment_recent", SlStockSentimentNews),
+	SLEG_STRUCTLIST("pressure", SlStockTraderPressure),
 	SLE_VAR(StockIssuer, previous_close, SLE_INT64),
 	SLE_VARNAME(StockIssuer, valuation.book_value, "book_value", SLE_INT64),
 	SLE_VARNAME(StockIssuer, valuation.annual_earnings, "annual_earnings", SLE_INT64),
@@ -347,8 +429,10 @@ static const SaveLoad _stock_issuer_desc[] = {
 	SLE_VARNAME(StockIssuer, valuation.fair_value, "fair_value", SLE_INT64),
 	SLE_VAR(StockIssuer, dividend_per_share, SLE_INT64),
 	SLE_VARNAME(StockIssuer, dividend_record.streak, "dividend_streak", SLE_UINT8),
-	SLE_VARNAME(StockIssuer, dividend_record.penalty_quarters, "dividend_penalty_quarters", SLE_UINT8),
+	/* Before #CSV_MARKET_SENTIMENT a cut or a missed dividend marked the multiple down for some quarters ("dividend_penalty_quarters", skipped). */
+	SLE_VARNAME(StockIssuer, dividend_record.payout, "dividend_payout", SLE_INT32),
 	SLE_VARNAME(StockIssuer, dividend_record.last_paid, "dividend_last_paid", SLE_INT64),
+	SLE_VAR(StockIssuer, retained_earnings, SLE_INT64),
 	SLE_VAR(StockIssuer, issued_this_year, SLE_INT64),
 	SLE_VAR(StockIssuer, issue_allowance_base, SLE_INT64),
 	SLE_VAR(StockIssuer, months_since_issue, SLE_UINT8),
@@ -392,6 +476,8 @@ struct CPSMChunkHandler : ChunkHandler {
 			StockIssuer &issuer = _stock_market.issuers.Create(company);
 			SlObject(&issuer, slt);
 			if (issuer.founder_shares <= 0 || issuer.total_shares > STOCK_MAX_TOTAL_SHARES) SlErrorCorrupt("Invalid share counts in CPSM");
+			issuer.sentiment.mood = std::clamp(issuer.sentiment.mood, BasisPoints{-STOCK_SENTIMENT_MOOD_MAX.base()}, STOCK_SENTIMENT_MOOD_MAX);
+			issuer.sentiment.news = std::clamp(issuer.sentiment.news, BasisPoints{-STOCK_SENTIMENT_NEWS_MAX.base()}, STOCK_SENTIMENT_NEWS_MAX);
 		}
 	}
 };
@@ -438,6 +524,48 @@ struct CPSFChunkHandler : ChunkHandler {
 	}
 };
 
+/** One holding period of a director, while it is saved or loaded. */
+struct SlDirectorHoldingEntry {
+	CompanyID company = CompanyID::Invalid(); ///< The company whose shares are held.
+	uint8_t months = 0; ///< Months since the director last bought them.
+};
+
+/** The holding period being saved or loaded. */
+static SlDirectorHoldingEntry _sl_director_holding;
+
+/** A director's holding periods, saved as a list of the non-zero entries. */
+class SlDirectorHoldings : public DefaultSaveLoadHandler<SlDirectorHoldings, DirectorState> {
+public:
+	/** Fields of one entry. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("company", _sl_director_holding.company, SLE_UINT8),
+		SLEG_VAR("months", _sl_director_holding.months, SLE_UINT8),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(DirectorState *state) const override
+	{
+		const CompanyMonths &months = state->memory.months_held;
+		SlSetStructListLength(static_cast<size_t>(std::ranges::count_if(months, [](uint8_t value) { return value != 0; })));
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (months[company] == 0) continue;
+			_sl_director_holding = {company, months[company]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(DirectorState *state) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_director_holding = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_director_holding.company >= MAX_COMPANIES) SlErrorCorrupt("Invalid holding period in CPFD");
+			state->memory.months_held[_sl_director_holding.company] = _sl_director_holding.months;
+		}
+	}
+};
+
 /** Description of a company's finance director. */
 static const SaveLoad _finance_director_desc[] = {
 	SLE_VAR(DirectorState, personality, SLE_UINT8),
@@ -445,6 +573,7 @@ static const SaveLoad _finance_director_desc[] = {
 	SLE_VARNAME(DirectorState, memory.months_eligible, "months_eligible", SLE_UINT8),
 	SLE_VARNAME(DirectorState, memory.months_since_dividend_cut, "months_since_dividend_cut", SLE_UINT8),
 	SLE_VARNAME(DirectorState, memory.months_since_defence, "months_since_defence", SLE_UINT8),
+	SLEG_STRUCTLIST("months_held", SlDirectorHoldings),
 };
 
 /**

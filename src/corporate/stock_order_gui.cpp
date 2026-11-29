@@ -11,14 +11,17 @@
  *
  * The dialog computes nothing itself: the accepted range comes from GetStock...Range(), the terms
  * and consequences from Preview...() (stock_func.h), which runs the exchange's own pricing on a
- * copy of the market. The amount is typed or chosen with a slider; every change, and every
- * invalidation by the exchange (a new day's prices, a trade), quotes again. Confirming posts the
- * command with exactly the amount shown; the server checks it again.
+ * copy of the market; capital orders and mergers are priced on the company's last valuation
+ * (StockQueryBasis::LastValuation), so a refresh walks no vehicles. The amount is typed or chosen
+ * with a slider; every change, and every invalidation by the exchange (a new day's prices, a
+ * trade), quotes again. Confirming posts the command with exactly the amount shown; the exchange
+ * prices it again from the vehicles as they are, and the server checks it.
  */
 
 #include "../stdafx.h"
 #include "corporate_gui.h"
 #include "corporate_gui_common.h"
+#include "corporate_text.h"
 #include "stock_cmd.h"
 #include "stock_func.h"
 
@@ -27,7 +30,6 @@
 #include "../company_func.h"
 #include "../core/geometry_func.hpp"
 #include "../core/string_consumer.hpp"
-#include "../currency.h"
 #include "../gfx_func.h"
 #include "../querystring_gui.h"
 #include "../slider_func.h"
@@ -78,18 +80,8 @@ static constexpr StockOrderText _stock_order_texts[] = {
 };
 static_assert(std::size(_stock_order_texts) == to_underlying(StockOrder::End));
 
-/** Descriptions of the orders, in #StockOrder order. */
-static constexpr StringID _stock_order_descriptions[] = {
-	STR_STOCK_ORDER_IPO_DESCRIPTION,
-	STR_STOCK_ORDER_ISSUE_DESCRIPTION,
-	STR_STOCK_ORDER_BUYBACK_DESCRIPTION,
-	STR_STOCK_ORDER_INJECT_DESCRIPTION,
-	STR_STOCK_ORDER_DIVIDEND_DESCRIPTION,
-	STR_STOCK_ORDER_BUY_DESCRIPTION,
-	STR_STOCK_ORDER_SELL_DESCRIPTION,
-	STR_STOCK_ORDER_MERGE_DESCRIPTION,
-};
-static_assert(std::size(_stock_order_descriptions) == to_underlying(StockOrder::End));
+/** Decimals of a typed price: hundredths of the player's currency. */
+static constexpr int ORDER_PRICE_DECIMALS = 2;
 
 /**
  * Get the capital action of an order on the company's own shares.
@@ -116,15 +108,6 @@ static StockCapitalAction GetOrderCapitalAction(StockOrder order)
 static bool IsCapitalOrder(StockOrder order)
 {
 	return order <= StockOrder::Dividend;
-}
-
-/**
- * Get the player's currency rate, as typed money amounts are converted (as upstream's "give money" does).
- * @return Units of the local currency per pound; at least one.
- */
-static int64_t GetOrderCurrencyRate()
-{
-	return std::max<int64_t>(GetCurrency().rate, 1);
 }
 
 /** The order dialog of the stock exchange. Only one is open at a time; its parent is the shares window it was opened from. */
@@ -178,7 +161,7 @@ struct StockOrderWindow : Window {
 	 */
 	StockRange GetRange() const
 	{
-		if (IsCapitalOrder(this->order)) return GetStockCapitalActionRange(this->issuer, GetOrderCapitalAction(this->order));
+		if (IsCapitalOrder(this->order)) return GetStockCapitalActionRange(this->issuer, GetOrderCapitalAction(this->order), StockQueryBasis::LastValuation);
 		if (this->order == StockOrder::Buy) return GetStockTradeRange(this->actor, StockTradeAction::Buy, this->issuer);
 		if (this->order == StockOrder::Sell) return GetStockTradeRange(this->actor, StockTradeAction::Sell, this->issuer);
 		return {0, 0};
@@ -204,7 +187,7 @@ struct StockOrderWindow : Window {
 				break;
 
 			case StockAmountKind::Money:
-				this->amount_editbox.text.Assign(fmt::format("{}", MulDivSaturating(this->amount, GetOrderCurrencyRate(), 1, Rounding::Down)));
+				this->amount_editbox.text.Assign(fmt::format("{}", MulDivSaturating(this->amount, GetLocalCurrencyRate(), 1, Rounding::Down)));
 				break;
 
 			case StockAmountKind::Price: {
@@ -216,28 +199,6 @@ struct StockOrderWindow : Window {
 			default:
 				break;
 		}
-	}
-
-	/**
-	 * Read a typed price with up to two decimals, "12", "12.5" or "12,50".
-	 * @param typed The text.
-	 * @return Hundredths of the local currency, if the text is a valid price.
-	 */
-	static std::optional<int64_t> ParseTypedPrice(std::string_view typed)
-	{
-		const size_t point = typed.find_first_of(".,");
-		const std::optional<int64_t> whole = typed.substr(0, point).empty() ? std::optional<int64_t>{0} : ParseInteger<int64_t>(typed.substr(0, point));
-		if (!whole.has_value() || *whole < 0) return std::nullopt;
-		int64_t fraction = 0;
-		if (point != std::string_view::npos) {
-			std::string digits{typed.substr(point + 1)};
-			if (digits.size() > 2) return std::nullopt;
-			digits.resize(2, '0');
-			const std::optional<int64_t> parsed = ParseInteger<int64_t>(digits);
-			if (!parsed.has_value()) return std::nullopt;
-			fraction = *parsed;
-		}
-		return *whole * 100 + fraction;
 	}
 
 	/** Read the amount from the editbox. */
@@ -252,11 +213,11 @@ struct StockOrderWindow : Window {
 
 			case StockAmountKind::Money:
 				value = ParseInteger<int64_t>(typed);
-				if (value.has_value()) value = *value / GetOrderCurrencyRate();
+				if (value.has_value()) value = *value / GetLocalCurrencyRate();
 				break;
 
 			case StockAmountKind::Price: {
-				const std::optional<int64_t> hundredths = ParseTypedPrice(typed);
+				const std::optional<int64_t> hundredths = ParseDecimal(typed, ORDER_PRICE_DECIMALS);
 				if (hundredths.has_value()) value = GetSharePriceFromLocalHundredths(*hundredths).base();
 				break;
 			}
@@ -274,8 +235,8 @@ struct StockOrderWindow : Window {
 		switch (this->order) {
 			case StockOrder::Buy: this->preview = PreviewStockTrade(this->actor, StockTradeAction::Buy, this->issuer, ShareCount{this->amount}); break;
 			case StockOrder::Sell: this->preview = PreviewStockTrade(this->actor, StockTradeAction::Sell, this->issuer, ShareCount{this->amount}); break;
-			case StockOrder::Merge: this->preview = PreviewStockMerger(this->actor, this->issuer); break;
-			default: this->preview = PreviewStockCapitalAction(this->issuer, GetOrderCapitalAction(this->order), this->amount); break;
+			case StockOrder::Merge: this->preview = PreviewStockMerger(this->actor, this->issuer, StockQueryBasis::LastValuation); break;
+			default: this->preview = PreviewStockCapitalAction(this->issuer, GetOrderCapitalAction(this->order), this->amount, StockQueryBasis::LastValuation); break;
 		}
 		this->BuildTerms();
 		this->BuildVerdict();
@@ -305,7 +266,7 @@ struct StockOrderWindow : Window {
 		};
 		const bool allowed = q.IsAllowed();
 		const std::string na = GetCorporateNotApplicableString();
-		if (!allowed && q.refusal != StockRefusal::NotEnoughCash) {
+		if (!allowed && q.refusal != StockRefusal::NotEnoughCash && q.refusal != StockRefusal::DividendNotCovered) {
 			/* Refused before it was priced: the labels say what the order would show, the values are unknown. */
 			this->BuildTermLabels();
 			return;
@@ -352,12 +313,15 @@ struct StockOrderWindow : Window {
 
 			case StockOrder::Dividend: {
 				const StockQuoteInfo current = GetStockQuote(this->issuer);
+				const StockDividendCoverage coverage = GetStockDividendCoverage(this->issuer);
 				add(STR_STOCK_ORDER_TERM_CURRENT_DIVIDEND, GetStockPriceString(current.dividend_per_share));
 				add(STR_STOCK_ORDER_TERM_NEW_DIVIDEND, GetStockPriceString(q.price));
 				add(STR_STOCK_ORDER_TERM_QUARTERLY_PAYOUT, GetCorporateMoneyString(q.value));
+				add(STR_STOCK_ORDER_TERM_RETAINED, GetCorporateMoneyString(coverage.retained_earnings), coverage.retained_earnings < 0 ? TC_RED : TC_WHITE);
+				add(STR_STOCK_ORDER_TERM_DISTRIBUTABLE, GetStockPriceString(coverage.by_profits), allowed ? TC_WHITE : TC_RED);
 				add(STR_STOCK_ORDER_TERM_TO_FORTUNE, allowed ? GetCorporateMoneyString(p.founder_income) : na);
 				add(STR_STOCK_ORDER_TERM_YIELD, allowed ? GetCorporatePercentString(p.dividend_yield) : na);
-				const bool covered = !this->range.IsEmpty() && this->amount <= this->range.max;
+				const bool covered = this->amount <= coverage.by_cash.base();
 				add(STR_STOCK_ORDER_TERM_COVERED, GetString(covered ? STR_STOCK_ORDER_COVERED_YES : STR_STOCK_ORDER_COVERED_NO), covered ? TC_WHITE : TC_ORANGE);
 				break;
 			}
@@ -371,7 +335,7 @@ struct StockOrderWindow : Window {
 				add(STR_STOCK_ORDER_TERM_BROKER_FEE, GetCorporateMoneyString(q.fee));
 				add(buy ? STR_STOCK_ORDER_TERM_TOTAL_COST : STR_STOCK_ORDER_TERM_YOU_RECEIVE, GetCorporateMoneyString(buy ? -q.cash : q.cash));
 				add(STR_STOCK_ORDER_TERM_STAKE_AFTER, allowed ? GetStakeText(p.actor_stake_after, p.actor_level_after) : na);
-				add(STR_STOCK_ORDER_TERM_PRICE_AFTER, GetStockPriceString(q.price_after));
+				add(STR_STOCK_ORDER_TERM_NEXT_PRICE, GetStockPriceString(q.price_after));
 				break;
 			}
 
@@ -401,6 +365,11 @@ struct StockOrderWindow : Window {
 			this->verdict = GetString(STR_STOCK_ORDER_VERDICT_CASH, this->order == StockOrder::Merge ? q.value : -q.cash);
 			return;
 		}
+		if (q.refusal == StockRefusal::DividendNotCovered) {
+			const StockDividendCoverage coverage = GetStockDividendCoverage(this->issuer);
+			this->verdict = GetString(STR_STOCK_ORDER_VERDICT_NOT_COVERED, std::max<Money>(coverage.retained_earnings, 0), GetStockPriceString(coverage.by_profits));
+			return;
+		}
 		if (!q.IsAllowed()) {
 			this->verdict = GetString(STR_STOCK_ORDER_VERDICT_REFUSED, GetStockRefusalReason(q.refusal));
 			return;
@@ -417,7 +386,7 @@ struct StockOrderWindow : Window {
 			case StockOrder::Issue:
 			case StockOrder::Buyback: this->verdict = GetString(STR_STOCK_ORDER_VERDICT_COOLING_OFF, GetStockRefusalReason(StockRefusal::CapitalCoolingOff)); break;
 			case StockOrder::Dividend: {
-				const bool covered = !this->range.IsEmpty() && this->amount <= this->range.max;
+				const bool covered = this->amount <= GetStockDividendCoverage(this->issuer).by_cash.base();
 				this->verdict = GetString(covered ? STR_STOCK_ORDER_VERDICT_DIVIDEND : STR_STOCK_ORDER_VERDICT_DIVIDEND_UNCOVERED);
 				if (!covered) this->verdict_colour = TC_ORANGE;
 				break;
@@ -448,9 +417,9 @@ struct StockOrderWindow : Window {
 			{STR_STOCK_ORDER_TERM_OFFER_PRICE, STR_STOCK_ORDER_TERM_NEW_SHARES, STR_STOCK_ORDER_TERM_PUBLIC_PAYS, STR_STOCK_ORDER_TERM_UNDERWRITING_FEE, STR_STOCK_ORDER_TERM_CASH_TO_COMPANY, STR_STOCK_ORDER_TERM_FOUNDER_AFTER},
 			{STR_STOCK_ORDER_TERM_AVERAGE_PRICE, STR_STOCK_ORDER_TERM_SHARES, STR_STOCK_ORDER_TERM_VALUE, STR_STOCK_ORDER_TERM_BROKER_FEE, STR_STOCK_ORDER_TERM_COMPANY_PAYS, STR_STOCK_ORDER_TERM_FOUNDER_AFTER, STR_STOCK_ORDER_TERM_PRICE_AFTER},
 			{STR_STOCK_ORDER_TERM_FROM_FORTUNE, STR_STOCK_ORDER_TERM_PRICE_PER_NEW_SHARE, STR_STOCK_ORDER_TERM_NEW_FOUNDER_SHARES, STR_STOCK_ORDER_TERM_FOUNDER_AFTER, STR_STOCK_ORDER_TERM_FORTUNE_AFTER},
-			{STR_STOCK_ORDER_TERM_CURRENT_DIVIDEND, STR_STOCK_ORDER_TERM_NEW_DIVIDEND, STR_STOCK_ORDER_TERM_QUARTERLY_PAYOUT, STR_STOCK_ORDER_TERM_TO_FORTUNE, STR_STOCK_ORDER_TERM_YIELD, STR_STOCK_ORDER_TERM_COVERED},
-			{STR_STOCK_ORDER_TERM_AVERAGE_PRICE, STR_STOCK_ORDER_TERM_SHARES, STR_STOCK_ORDER_TERM_VALUE, STR_STOCK_ORDER_TERM_BROKER_FEE, STR_STOCK_ORDER_TERM_TOTAL_COST, STR_STOCK_ORDER_TERM_STAKE_AFTER, STR_STOCK_ORDER_TERM_PRICE_AFTER},
-			{STR_STOCK_ORDER_TERM_AVERAGE_PRICE, STR_STOCK_ORDER_TERM_SHARES, STR_STOCK_ORDER_TERM_VALUE, STR_STOCK_ORDER_TERM_BROKER_FEE, STR_STOCK_ORDER_TERM_YOU_RECEIVE, STR_STOCK_ORDER_TERM_STAKE_AFTER, STR_STOCK_ORDER_TERM_PRICE_AFTER},
+			{STR_STOCK_ORDER_TERM_CURRENT_DIVIDEND, STR_STOCK_ORDER_TERM_NEW_DIVIDEND, STR_STOCK_ORDER_TERM_QUARTERLY_PAYOUT, STR_STOCK_ORDER_TERM_RETAINED, STR_STOCK_ORDER_TERM_DISTRIBUTABLE, STR_STOCK_ORDER_TERM_TO_FORTUNE, STR_STOCK_ORDER_TERM_YIELD, STR_STOCK_ORDER_TERM_COVERED},
+			{STR_STOCK_ORDER_TERM_AVERAGE_PRICE, STR_STOCK_ORDER_TERM_SHARES, STR_STOCK_ORDER_TERM_VALUE, STR_STOCK_ORDER_TERM_BROKER_FEE, STR_STOCK_ORDER_TERM_TOTAL_COST, STR_STOCK_ORDER_TERM_STAKE_AFTER, STR_STOCK_ORDER_TERM_NEXT_PRICE},
+			{STR_STOCK_ORDER_TERM_AVERAGE_PRICE, STR_STOCK_ORDER_TERM_SHARES, STR_STOCK_ORDER_TERM_VALUE, STR_STOCK_ORDER_TERM_BROKER_FEE, STR_STOCK_ORDER_TERM_YOU_RECEIVE, STR_STOCK_ORDER_TERM_STAKE_AFTER, STR_STOCK_ORDER_TERM_NEXT_PRICE},
 			{STR_STOCK_ORDER_TERM_BUYOUT_PRICE, STR_STOCK_ORDER_TERM_SHARES_BOUGHT_OUT, STR_STOCK_ORDER_TERM_TOTAL_COST, STR_STOCK_ORDER_TERM_TO_FOUNDER, STR_STOCK_ORDER_TERM_CASH_TAKEN_OVER, STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER},
 		}};
 		this->terms.clear();
@@ -507,7 +476,7 @@ struct StockOrderWindow : Window {
 		switch (widget) {
 			case WID_SO_EXPLANATION:
 				size.width = std::max<uint>(size.width, width);
-				size.height = std::max<uint>(size.height, GetStringHeight(_stock_order_descriptions[to_underlying(this->order)], width));
+				size.height = std::max<uint>(size.height, GetStringHeight(GetStockOrderDescription(this->order), width));
 				break;
 
 			case WID_SO_TERMS:
@@ -529,7 +498,7 @@ struct StockOrderWindow : Window {
 	{
 		switch (widget) {
 			case WID_SO_EXPLANATION:
-				DrawStringMultiLine(r, _stock_order_descriptions[to_underlying(this->order)], TC_BLACK);
+				DrawStringMultiLine(r, GetStockOrderDescription(this->order), TC_BLACK);
 				break;
 
 			case WID_SO_SLIDER:

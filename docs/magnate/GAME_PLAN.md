@@ -176,33 +176,50 @@ sold). Other shares are held by the **public** (anonymous NPC investors providin
 **Listing and issues.**
 * *IPO*: allowed after two full financial years and with positive book value. The company creates
   new shares (5–40 % of the post-issue total) and sells them to the public at fair value less a
-  10 % IPO discount and a 3 % underwriting fee. Cash goes to the company.
-* *Follow-on issue*: up to 20 % of shares outstanding per year; discount grows with size. An issue
-  and a buyback must be at least twelve months apart.
-* *Buyback*: the company buys public shares at the market (with price impact), but never below
-  fair value, and cancels them.
+  10 % IPO discount and a 3 % underwriting fee. Cash goes to the company. The new listing opens at
+  its market value (the fair value with the proceeds), not at the discounted offer price: the
+  subscribers gain the discount, a raider buying afterwards pays the market.
+* *Follow-on issue*: up to 20 % of shares outstanding per year; discount grows with size, taken off
+  the fair value or, in a cool market, off the lower market price. An issue and a buyback must be
+  at least twelve months apart.
+* *Buyback*: the company buys public shares at the market (with its own price impact), but never
+  below fair value, and cancels them. It does not move the founder's score.
 * *Founder capital injection*: the founder may pay banked fortune into the company in return for
   new founder shares at the market price (never below fair value) — the anti-dilution and rescue
   lever.
 
-**Price formation** (daily, deterministic, integer maths).
+**Price formation** (daily, deterministic, integer maths). One price, the *settled price*, is
+quoted, charted, used for every valuation of holdings and for the score.
 * *Fair value per share* = book value **plus** 60 % of trailing four-quarter earnings × a P/E
   multiple. (Book value counts in full: weighting cash at less than its face value would make
   paying it out as dividends raise the score.) Book value takes vehicles at sale value, omits
   stations, and counts shareholdings at the issuer's fair value.
-  The multiple depends on market sentiment (climate), profit trend, dividend record, credit rating
-  and reputation.
+  The multiple depends on the climate's P/E, the profit trend, the dividend record, credit rating
+  and reputation. The dividend record's bonus (up to 8 %) grows with its length (full after three
+  years) and with the share of earnings it pays out (full at 50 %): a token dividend earns nothing.
 * A *private* (unlisted) company is valued on the same fundamentals, less a 5 % private-company
   discount on the earnings part (nobody can buy or sell its shares; the book value counts in full,
   so paying dividends to its founder changes nothing). Listing removes the discount but sells new
   shares below fair value and opens the company to raiders: it is a trade-off of capital and
   liquidity against dilution and exposure, and a company whose value is mostly book value gains
   nothing by it.
-* The *market price* moves a fraction of the way to fair value each day, plus climate-dependent
-  noise, plus decaying *order pressure* from actual trades. Quarterly earnings cause a visible
-  jump ("earnings surprise").
-* Trades execute against the public float with slippage proportional to trade size / float, plus
-  a 1 % broker fee. A monthly volume cap (5 % of total shares per trader and company, buys and
+* *Settled price* = fair value × (1 + the company's **market sentiment**). The sentiment is a slow,
+  bounded opinion of the market (±25 % in all), saved per company and moved by the game's random
+  generator: a *mood* that drifts daily with climate-dependent noise and fades only over decades
+  (±20 %), plus a *news* part (±10 %) that fades by 3 % a month and comes from readable events — a
+  dividend raised (if the earnings cover it), cut or missed; quarterly earnings well above or below
+  their trend ("earnings surprise"); a disclosed stake whose holder could win control (takeover
+  speculation, and its fading when the stake is sold); a merger (the acquirer's market doubts the
+  price). The shares window shows the sentiment in words ("warm", "gloomy"), the latest news with
+  their effect, and where the news part leaves the price in a year.
+* Why so slow: if the price returned to fair value faster than the fees, "buy below fair value,
+  sell at fair value" would be a sure gain. Played over 200 seeded ten-year runs it loses 3.9 %
+  after fees; the best remaining edge (buy ≥ 10 % below fair, hold until fair) earns 1.6 % over
+  ten years, less than a year of the lowest base rate.
+* Trades execute against the public float with a price impact proportional to trade size / float,
+  plus a 1 % broker fee. The impact is the trader's own: it raises (or lowers) only that trader's
+  further trades in the month and leaves the price everyone else sees alone, so buying cannot pump
+  a score and a large sale leaves no dip to pick up. A monthly volume cap (5 % of total shares per trader and company, buys and
   sells together) means stake-building takes time and is visible: control from nothing takes most
   of a year, and the 5 / 10 / 25 / 50 % disclosures arrive months apart, so the target can react.
   (A daily cap, as first planned, let a raider reach control within a real minute.)
@@ -210,7 +227,10 @@ sold). Other shares are held by the **public** (anonymous NPC investors providin
 **Dividends.** The board sets a dividend per share per quarter. Payments go to all shares:
 the public's part leaves the economy, other companies' part is their investment income, and the
 **founder's part is banked as fortune** — permanent score that survives bankruptcy and takeover.
-Raising or maintaining the dividend lifts the multiple; cutting it hurts.
+Dividends are paid **out of retained earnings only** (operating profit kept, less dividends paid;
+share issues, injections and loans never count), and out of cash: a company cannot borrow to pay
+out, and the order dialog says how much its profits can pay. Maintaining a real dividend builds
+the record (multiple); raising it is good news, cutting or missing it bad news (sentiment).
 
 > **Core tension:** money left in the company compounds but is at risk; money paid out is safe
 > score but no longer works for you.
@@ -460,8 +480,11 @@ ports strategic.
 
 ### 5.9 Score and victory
 
-* **Score = founder's net worth** = banked fortune + founder's stake × share price (while unlisted,
-  the private value per share: fair value with a 5 % discount on the earnings part, §5.2). Shown in
+* **Score = founder's net worth** = banked fortune + founder's stake × settled share price (while
+  unlisted, the private value per share: fair value with a 5 % discount on the earnings part,
+  §5.2). One function prices it, and the league, the footer and the retired founders all read it.
+  Order pressure never enters it: no buyback, friendly purchase or price impact moves a score, and
+  a dividend can only be paid from profits, so borrowing to bank fortune is impossible. Shown in
   the league table next to vanilla's performance rating.
 * Being taken over ends your company but pays out your stake — you can lose control and still
   place well. Bankruptcy without banked dividends is the only true zero.
@@ -473,7 +496,10 @@ ports strategic.
 Script AIs (NoAI) know nothing of the corporate layer, so every AI company is additionally run by a
 built-in **finance director** (C++, deterministic). Once a month it reviews the company and issues
 ordinary commands: list when it needs capital or a listing pays the founder, issue or buy back,
-set dividends, pick banks, buy undervalued shares, attempt and defend against takeovers, buy the
+set dividends its profits cover, pick banks, invest in rivals whose dividend and sentiment outlook
+promise clearly more than the fees (a share below fair value is no bargain for that alone; it holds
+an investment at least a year and sells only well below its buying threshold), attempt and defend
+against takeovers, buy the
 industries it serves, and later lobby, bid for tenders and react to hostility. Each AI gets a **personality** (Conservative,
 Opportunist, Raider; Politician with M5), drawn so that a game's AIs differ, and the directors share
 an aggression setting (passive: no raids; normal: raids on AI and human companies whose founders
@@ -503,6 +529,8 @@ these decisions themselves.
 | Debt → interest → losses → rating fall → dearer debt | reinforcing (downward) | death spiral | Crown Savings never calls; restructuring resets the spiral once; founder injection |
 | Size → attack surface → security and legal cost | balancing | — | This is the intended late-game drag |
 | Slump → cheap assets → buyers with cash recover first | balancing | — | Rewards prudence; creates comeback moments |
+| Price below fair value → buy → price returns | balancing | sure-thing arbitrage | Sentiment returns slowly (the mood over decades, news over about two years), so waiting for it pays less than the fees; a trade's price impact is the trader's own and leaves no dip or spike behind |
+| Dividend → record → multiple → score | reinforcing | pay out borrowed money or a token dividend for a higher price | Dividends only out of retained earnings; the record's bonus scales with the share of earnings paid out |
 | Covert ops → retaliation → corporate war | escalating | griefing | Effects are temporary; exposure has heavy cost; war depresses both share prices |
 | Army → blockades → rival's income falls → bigger army | reinforcing | military snowball | Upkeep per unit; force cap; police in towns; units are visible, so defence can be positioned; nothing is destroyed permanently |
 
@@ -674,7 +702,11 @@ there is something worth fighting over.
 | Stock | Fair value | book value + 60 % × earnings × P/E |
 | Stock | Private-company discount | 5 % of the earnings part of the fair value |
 | Stock | P/E by climate | Depression 6 · Recession 8 · Recovery 11 · Expansion 13 · Boom 16 |
-| Stock | Daily convergence to fair value / noise | 5 % of the gap / ±0.5–2 % |
+| Stock | Market sentiment: mood / news / total | ±20 %, fades 0.6 %/month, daily noise ±0.2–0.5 % / ±10 %, fades 3 %/month / ±25 % |
+| Stock | Sentiment news | dividend raise +yield added (≤ 3 %), cut −1 % − yield removed (≤ 5 %), miss −5 %; earnings vs trend beyond ±5 %: ×10 % (≤ 2.5 %); takeover speculation ±1 % per threshold; acquirer −3 % |
+| Stock | Price impact of a trade | 50 % × shares / float, the trader's own, reset monthly |
+| Stock | Dividend record bonus | up to 8 % of the multiple: × min(streak, 12 quarters) / 12 × min(payout, 50 %) / 50 % |
+| Stock | Dividends | at most the retained earnings (and the cash) |
 | Stock | Disclosure / tender / control thresholds | 5 % / 25 % / > 50 % |
 | Stock | Merger buy-out premium | 15 % over market, floor at fair value |
 | Stock | Gap between an issue and a buyback | 12 months |
@@ -714,4 +746,6 @@ Open questions for later milestones: fractional industry stakes; the source of t
 (base-set sprites first; whether the sprite file of the earlier "Corporate Warfare" build may be
 reused); armoured trains and patrol boats; whether script AIs or the built-in director should have
 priority when both want to act; multiplayer etiquette settings (e.g. disabling covert operations
-or offensive units on public servers).
+or offensive units on public servers); whether an earnings surprise should be measured against an
+extrapolated trend rather than the trailing mean (in M1-F soaks a growing company's news is good
+news quarter after quarter, and listed prices sit 2–8 % above fair value on average).

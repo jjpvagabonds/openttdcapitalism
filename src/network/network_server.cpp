@@ -1798,13 +1798,16 @@ void NetworkServer_Tick(bool send_frame)
 			/* Check if we can send command, and if we have anything in the queue */
 			NetworkHandleCommandQueue(cs);
 
-			/* Send an updated _frame_counter_max to the client */
-			if (send_frame) cs->SendFrame();
-
 #ifndef ENABLE_NETWORK_SYNC_EVERY_FRAME
-			/* Send a sync-check packet */
+			/* Send a sync-check packet; MAGNATE: before the frame that allows the client to play the
+			 * checked frame. A client that polls faster than the packets arrive (a headless one, as in
+			 * dev/multiplayer_check.sh) otherwise plays the frame before it learns of the check, misses
+			 * every check, never sends its first ack and is dropped for taking too long to join. */
 			if (send_sync) cs->SendSync();
 #endif
+
+			/* Send an updated _frame_counter_max to the client */
+			if (send_frame) cs->SendFrame();
 		}
 	}
 }

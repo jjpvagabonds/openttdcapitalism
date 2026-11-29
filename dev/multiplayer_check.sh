@@ -1,0 +1,290 @@
+#!/bin/sh
+# Multiplayer check of the corporate layer (docs/magnate/DEV_NOTES.md, "Multiplayer check"): a
+# dedicated server and a client on this machine play a network game, and the client must stay in
+# step with the server to the end. Prints MULTIPLAYER CHECK OK.
+#
+#   directors  a new game with four script AIs (CluelessPlus, NoNoCAB, WrightAI) whose finance
+#              directors run in the game loop of the server and of the client, while the AIs'
+#              construction commands come over the network; the client plays a company of its
+#              own, which buys and sells shares through the network from scheduled console scripts
+#              and tries a dividend the exchange refuses (it has no profits).
+#   human      the GUI scenario's savegame (a listed human company with a rival on its register);
+#              the client joins with the map the server loaded (made by an older build, the save is
+#              migrated on the server's load and the client gets the migrated state); the server
+#              moves the client into the listed company, which posts its capital actions (dividend,
+#              issue, buyback, injection) and trades.
+#
+# The verdict uses upstream's desync debugging (docs/debugging_desyncs.md): both processes run at
+# desync debug level 1 and write their commands-out.log. Upstream's client compares the random
+# generator with the server's every sync frame and disconnects on a desync (sync_err in its log);
+# the corporate layer adds a digest of its whole state, written by every process once per economy
+# day (CorporateOnStateGameLoopEnd()), so a difference that leaves the random generator alone (a
+# trade with other terms, another valuation) shows too. The check passes when the client played to
+# the server's last day without a sync error and every day both logged has the same digest.
+# MP_DESYNC_LEVEL=2 also logs the full state on the first day of every month, to find a difference.
+#
+# The server is bound to 127.0.0.1 only (TCP and UDP) and is a "local" game (server_game_type), so it
+# registers with no game coordinator, uses no relay and is visible nowhere; neither process takes
+# part in the survey or contacts the content service. Loopback-only sockets do not trigger the
+# firewall's permission prompt. The dedicated server opens a console window of its own (upstream
+# allocates one on Windows); it is started hidden and closes when the server quits. The client runs
+# headless. The check ends by itself with a verdict on every path: the server quits after its last
+# month; a deadline (MP_TIMEOUT, wall-clock time, so a system sleep counts) bounds every wait; a trap
+# stops what the script started on any exit, Ctrl-C and termination included; a watchdog process
+# (dev/multiplayer_process.ps1 -Watch) stops the games should the script be killed outright, and
+# stops the script itself should it hang past the deadline. At the end no game of the check may run.
+#
+# Usage (Git Bash, from the repository root):  sh dev/multiplayer_check.sh [seed]
+#   Needs build/openttd.exe, CluelessPlus, NoNoCAB and WrightAI in build/ai, and
+#   build/gui_scenario/gui.sav (sh dev/stock_scenario.sh && sh dev/gui_scenario.sh).
+#   MP_YEARS (default 4; the second phase plays at most 2), MP_SPEED (game speed of the server in
+#   percent, default 2000; the client follows its frames), MP_PORT (default 3999), MP_TIMEOUT
+#   (seconds for the whole check, default 300 + 90 per year). About 4 minutes.
+set -e
+
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+EXE="$REPO/build/openttd.exe"
+WORK="$REPO/build/multiplayer"
+SAVE="$REPO/build/gui_scenario/gui.sav"
+SEED=${1:-4242}
+YEARS=${MP_YEARS:-4}
+SPEED=${MP_SPEED:-2000}
+PORT=${MP_PORT:-3999}
+LEVEL=${MP_DESYNC_LEVEL:-1}
+# More debug output of the client in its client.log, e.g. MP_CLIENT_DEBUG=net=7. It is set from the
+# client's autoexec.scr: "-d" on the command line would open a console window on Windows.
+CLIENT_DEBUG=${MP_CLIENT_DEBUG:-corporate=1}
+# Seconds the whole check may take, measured on the clock: a system sleep counts, and a check
+# suspended for longer fails when the machine wakes up.
+TIMEOUT=${MP_TIMEOUT:-$((300 + 90 * YEARS))}
+DEADLINE=$(($(date +%s) + TIMEOUT))
+
+SERVER_PID=""
+CLIENT_PID=""
+PID_FILE="$WORK/processes"
+HELPER=$(cygpath -w "$REPO/dev/multiplayer_process.ps1")
+
+fail() { echo "MULTIPLAYER CHECK FAILED: $*"; exit 1; }
+
+# check_deadline: fail once the check has run out of time.
+check_deadline() { [ "$(date +%s)" -lt "$DEADLINE" ] || fail "not done within $TIMEOUT seconds (MP_TIMEOUT)"; }
+
+# is_running <pid>
+is_running() { tasklist //FI "PID eq $1" //NH 2> /dev/null | grep -q " $1 "; }
+
+# find_games <text>: the ids of the openttd.exe processes whose command line contains the text.
+find_games() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HELPER" -Find -Match "$1" | tr -d '\r'; }
+
+# remember_processes: the processes the watchdog stops should this script be killed.
+remember_processes() { printf '%s\n%s\n' "$SERVER_PID" "$CLIENT_PID" > "$PID_FILE"; }
+
+# Stop whatever this script started; runs on every exit.
+cleanup() {
+	if [ -n "$CLIENT_PID" ]; then taskkill //F //PID "$CLIENT_PID" > /dev/null 2>&1 || true; fi
+	if [ -n "$SERVER_PID" ]; then taskkill //F //PID "$SERVER_PID" > /dev/null 2>&1 || true; fi
+	CLIENT_PID=""
+	SERVER_PID=""
+	if [ -d "$WORK" ]; then remember_processes; fi
+}
+trap cleanup EXIT
+trap 'echo "MULTIPLAYER CHECK FAILED: interrupted (hang-up)"; exit 129' HUP
+trap 'echo "MULTIPLAYER CHECK FAILED: interrupted"; exit 130' INT
+trap 'echo "MULTIPLAYER CHECK FAILED: terminated"; exit 143' TERM
+
+[ -x "$EXE" ] || fail "$EXE not found; run dev/build.cmd first"
+for ai in CluelessPlus NoNoCAB WrightAI; do
+	ls "$REPO"/build/ai/$ai*.tar > /dev/null 2>&1 || fail "no $ai in build/ai (python dev/fetch_ais.py --dest build/ai CluelessPlus NoNoCAB WrightAI)"
+done
+[ -f "$SAVE" ] || fail "no $SAVE (sh dev/stock_scenario.sh && sh dev/gui_scenario.sh)"
+# Another process listening on the port would take the client: refuse instead of joining a stranger.
+if netstat -an 2> /dev/null | grep -q "127.0.0.1:$PORT .*LISTENING"; then fail "port $PORT is in use; set MP_PORT"; fi
+
+WIN_EXE=$(cygpath -w "$EXE")
+mkdir -p "$WORK"
+remember_processes
+rm -f "$WORK/watchdog.log"
+# The watchdog: a process of its own, so it outlives this shell; it ends with it.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HELPER" -Watch -ShellPid "$(cat /proc/$$/winpid)" -PidFile "$(cygpath -w "$PID_FILE")" -Match multiplayer -TimeoutSeconds $((TIMEOUT + 60)) -Log "$(cygpath -w "$WORK/watchdog.log")" > /dev/null 2>&1 &
+
+# write_config <file> <more [gui] lines> <more [network] lines> <more sections>: the configuration of
+# either process: no network service beyond this machine, no autosaves, patient time-outs.
+write_config() {
+	printf "[gui]\r\nautosave_interval = 0\r\nautosave_on_exit = false\r\nautosave_on_network_disconnect = false\r\n%b[network]\r\nserver_game_type = local\r\nuse_relay_service = never\r\nparticipate_survey = no\r\nmax_lag_time = 5000\r\nmax_join_time = 5000\r\nmax_download_time = 5000\r\nmax_init_time = 5000\r\n%b%b" "$2" "$3" "$4" > "$1"
+}
+
+# start_server <dir> <arguments for loading: "-g" for a new game, or the savegame>
+start_server() {
+	WIN_DIR=$(cygpath -w "$1")
+	if [ "$2" = "-g" ]; then LOAD="'-g','-G','$SEED'"; else LOAD="'-g','$(cygpath -w "$2")'"; fi
+	SERVER_PID=$(powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$HELPER' -Start -Exe '$WIN_EXE' -Dir '$WIN_DIR' -Arguments '-D','127.0.0.1:$PORT',$LOAD,'-x','-c','$WIN_DIR\\openttd.cfg'" | tr -d '\r')
+	[ -n "$SERVER_PID" ] || fail "the server did not start"
+	remember_processes
+}
+
+# wait_listening: until the server accepts connections on the port.
+wait_listening() {
+	for i in $(seq 1 120); do
+		if netstat -an 2> /dev/null | grep -q "127.0.0.1:$PORT .*LISTENING"; then return 0; fi
+		is_running "$SERVER_PID" || fail "the server quit before it listened"
+		check_deadline
+		sleep 1
+	done
+	fail "the server did not listen on 127.0.0.1:$PORT"
+}
+
+# check_loopback_only <pid> <who>: the process listens (TCP) or receives (UDP) on 127.0.0.1 only.
+check_loopback_only() {
+	SOCKETS=$(netstat -ano 2> /dev/null | tr -d '\r' | awk -v pid="$1" '$NF == pid && ($1 == "UDP" || $4 == "LISTENING") { print $1, $2 }')
+	if echo "$SOCKETS" | grep -v "^$" | grep -v " 127\.0\.0\.1:" | grep -q .; then
+		echo "$SOCKETS"
+		fail "the $2 listens on an address other than 127.0.0.1"
+	fi
+}
+
+# start_client <dir> <company to join: 1-based number, 254 for a new company, 255 as a spectator>
+start_client() {
+	(cd "$1" && exec "$EXE" -vnull:ticks=2000000000 -snull -mnull -n "127.0.0.1:$PORT#$2" -x -c "$1/openttd.cfg" 2> client.log) &
+	# The client's process is known by its configuration file, which no other process uses.
+	for i in $(seq 1 20); do
+		CLIENT_PID=$(find_games "$(cygpath -m "$1")/openttd.cfg" | head -1)
+		if [ -n "$CLIENT_PID" ]; then break; fi
+		sleep 1
+	done
+	[ -n "$CLIENT_PID" ] || fail "the client did not start"
+	remember_processes
+}
+
+# wait_server: until the server quits by itself (its scripts quit after the last month).
+wait_server() {
+	while is_running "$SERVER_PID"; do
+		check_deadline
+		sleep 2
+	done
+	SERVER_PID=""
+}
+
+# digest <commands-out.log>: "date hash" of every corporate state digest line.
+digest() {
+	grep -a "corporate state" "$1" | sed 's/.*msg: \([0-9a-f]*\); [0-9a-f]*; corporate state \([0-9a-f]*\).*/\1 \2/' | sort -u
+}
+
+# verdict <phase dir> <name>: compare the client with the server.
+verdict() {
+	S="$1/server/save/autosave/commands-out.log"
+	C="$1/client/save/autosave/commands-out.log"
+	[ -f "$S" ] || fail "$2: the server wrote no desync log"
+	[ -f "$C" ] || fail "$2: the client wrote no desync log (it never joined?)"
+	! grep -a "sync_err" "$C" || fail "$2: the client desynced (upstream's check), see $C"
+	! grep -a "Sync error detected\|desync" "$1/client/client.log" || fail "$2: the client reported a desync, see $1/client/client.log"
+	digest "$S" > "$1/server.digest"
+	digest "$C" > "$1/client.digest"
+	SERVER_DAYS=$(wc -l < "$1/server.digest")
+	CLIENT_DAYS=$(wc -l < "$1/client.digest")
+	[ "$CLIENT_DAYS" -gt 0 ] || fail "$2: the client logged no corporate state"
+	# Every day the client logged must be logged by the server with the same digest.
+	join "$1/client.digest" "$1/server.digest" > "$1/both.digest" || true
+	SAME=$(awk '$2 == $3' "$1/both.digest" | wc -l)
+	DIFFERENT=$(awk '$2 != $3' "$1/both.digest" | wc -l)
+	if [ "$DIFFERENT" -gt 0 ]; then
+		FIRST=$(awk '$2 != $3 { print $1; exit }' "$1/both.digest")
+		fail "$2: the corporate state differs from day $FIRST on ($DIFFERENT of $((SAME + DIFFERENT)) days); rerun with MP_DESYNC_LEVEL=2 and compare the 'corporate' lines of both commands-out.log"
+	fi
+	# The client played to the end: it logged every day the server logged since it joined, up to the last.
+	SERVER_LAST=$(tail -1 "$1/server.digest" | cut -d' ' -f1)
+	CLIENT_LAST=$(tail -1 "$1/client.digest" | cut -d' ' -f1)
+	[ "$CLIENT_LAST" = "$SERVER_LAST" ] || fail "$2: the client stopped at day $CLIENT_LAST, the server played to day $SERVER_LAST"
+	[ "$SAME" -eq "$CLIENT_DAYS" ] || fail "$2: $((CLIENT_DAYS - SAME)) days of the client are missing from the server's log"
+	echo "$2: the client stayed in step for $SAME days ($SERVER_DAYS days on the server), every corporate digest identical"
+}
+
+# write_month_chain <scripts dir> <months> <last script's extra command>: a chain of monthly scripts that ends with a command.
+write_month_chain() {
+	for month in $(seq 1 $(($2 - 1))); do
+		printf 'schedule on-next-calendar-month scripts/m%d.scr\r\n' $((month + 1)) > "$1/m$month.scr"
+	done
+	printf '%b' "$3" > "$1/m$2.scr"
+}
+
+# prepare_phase <name> <client commands each month> <server commands once the client is in>
+prepare_phase() {
+	P="$WORK/$1"
+	rm -rf "$P"
+	mkdir -p "$P/server/scripts" "$P/server/ai" "$P/client/scripts"
+	cp "$REPO"/build/ai/*.tar "$P/server/ai/"
+	# The dedicated server's console is a window of its own (hidden): keep a copy of what it prints.
+	printf 'script server_console.log\r\ndebug_level desync=%s\r\n' "$LEVEL" > "$P/server/scripts/autoexec.scr"
+	printf 'debug_level desync=%s\r\ndebug_level corporate=1\r\ndebug_level %s\r\n' "$LEVEL" "$CLIENT_DEBUG" > "$P/client/scripts/autoexec.scr"
+	# The game runs only once the client has joined, then at speed; after the last month the server quits.
+	printf 'unpause\r\ncorporate speed %s\r\n%b' "$SPEED" "$3" > "$P/server/scripts/on_server_connect.scr"
+	write_month_chain "$P/server/scripts" $((YEARS * 12)) 'quit\r\n'
+	# The client's console script, every month once it is connected.
+	printf 'script client_console.log\r\nschedule on-next-calendar-month scripts/client_month.scr\r\n' > "$P/client/scripts/on_client.scr"
+	# Closing and reopening the log every month writes it out: the client is stopped, not quit.
+	printf "%b" "${2}script\r\nscript client_console.log\r\nschedule on-next-calendar-month scripts/client_month.scr\r\n" > "$P/client/scripts/client_month.scr"
+	write_config "$P/client/openttd.cfg" "" "client_name = Magnate check client\r\n" ""
+}
+
+# run_phase <name> <server load argument> <client company>
+run_phase() {
+	P="$WORK/$1"
+	start_server "$P/server" "$2"
+	wait_listening
+	check_loopback_only "$SERVER_PID" server
+	start_client "$P/client" "$3"
+	sleep 5
+	if [ -n "$CLIENT_PID" ]; then check_loopback_only "$CLIENT_PID" client; fi
+	wait_server
+	# Let the client notice the server is gone, then stop it.
+	sleep 3
+	if [ -n "$CLIENT_PID" ]; then taskkill //F //PID "$CLIENT_PID" > /dev/null 2>&1 || true; fi
+	CLIENT_PID=""
+}
+
+echo "multiplayer check: seed $SEED, $YEARS years at speed ${SPEED}% (0: as fast as it goes), port $PORT (127.0.0.1 only), desync level $LEVEL"
+
+# Phase 1: AI companies with finance directors, a client company trading through the network.
+BUYS=""
+for company in 1 2 3 4 5 6; do BUYS="${BUYS}stock buy me $company 300\r\nstock sell me $company 100\r\n"; done
+prepare_phase directors "stock info\r\nstock dividend me 0.10\r\nstock inject me 1000\r\n$BUYS" ""
+write_config "$WORK/directors/server/openttd.cfg" "pause_on_newgame = true\r\n" "server_name = Magnate multiplayer check\r\n" "[difficulty]\r\nmax_no_competitors = 4\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[ai_players]\r\nWrightAI = \r\nCluelessPlus = \r\nNoNoCAB = \r\nWrightAI = \r\n"
+printf 'schedule on-next-calendar-month scripts/m1.scr\r\n' > "$WORK/directors/server/scripts/game_start.scr"
+# 254: join as a new company.
+run_phase directors -g 254
+verdict "$WORK/directors" directors
+DIRECTOR_ACTIONS=$(grep -a -c "Director [0-9]* (" "$WORK/directors/client/client.log" || true)
+LISTINGS=$(grep -a -c "IPO" "$WORK/directors/client/client.log" || true)
+SENT=$(grep -a -c "Command sent to the server" "$WORK/directors/client/client_console.log" || true)
+[ "$DIRECTOR_ACTIONS" -gt 0 ] || fail "directors: the finance directors did nothing"
+[ "$LISTINGS" -gt 0 ] || fail "directors: nobody listed"
+grep -a -q "not covered\|Refused: dividend not covered" "$WORK/directors/client/client_console.log" || fail "directors: the client's dividend was not refused for want of profits"
+echo "directors: $DIRECTOR_ACTIONS director actions, $LISTINGS listings, $SENT commands of the client's company sent"
+
+# Phase 2: the client plays the GUI scenario's listed human company: capital actions through the network.
+YEARS_SAVED=$YEARS
+YEARS=$(( YEARS > 2 ? 2 : YEARS ))
+# Upstream lets a client into a company only when the company's allow list has the client's key, and
+# a company founded in single player has an empty list: the client joins as a spectator and the
+# server moves it into company 1 (the first client is client #2). The savegame's directors were off
+# (the GUI scenario's script acted for the companies): they are switched on once the client is in.
+prepare_phase human "stock info me\r\nstock dividend me 0.05\r\nstock issue me max\r\nstock buyback me max\r\nstock inject me 1000\r\nstock buy me 2 max\r\nstock sell me 2 100\r\n" "move 2 1\r\nsetting corporate.finance_director true\r\n"
+YEARS=$YEARS_SAVED
+write_config "$WORK/human/server/openttd.cfg" "" "server_name = Magnate multiplayer check\r\n" ""
+# A loaded game runs at once: pause it until the client has joined.
+printf 'pause\r\nschedule on-next-calendar-month scripts/m1.scr\r\n' > "$WORK/human/server/scripts/game_start.scr"
+run_phase human "$SAVE" 255
+verdict "$WORK/human" human
+grep -a "Magnate check client has joined " "$WORK/human/server/server_console.log" | grep -a -q -v "has joined the game" || fail "human: the client was not moved into company 1"
+SENT=$(grep -a -c "Command sent to the server" "$WORK/human/client/client_console.log" || true)
+EXECUTED=$(grep -a -c "Stock: company 0 " "$WORK/human/client/client.log" || true)
+[ "$SENT" -gt 0 ] || fail "human: the client sent no stock command"
+[ "$EXECUTED" -gt 0 ] || fail "human: no stock command of the human company was executed"
+echo "human: $SENT commands of the listed human company sent, $EXECUTED executed by the exchange"
+
+cleanup
+for i in $(seq 1 10); do
+	STRAYS=$(find_games multiplayer)
+	if [ -z "$STRAYS" ]; then break; fi
+	sleep 1
+done
+[ -z "$STRAYS" ] || fail "games of the check still run: $STRAYS"
+echo "MULTIPLAYER CHECK OK"

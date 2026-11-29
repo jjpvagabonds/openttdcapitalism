@@ -4,7 +4,8 @@
 # the loaded game gave the local player a new, human company there. Headless, about 30 seconds:
 #   month 1     an AI gives the human company money, so its book value is positive, and the human
 #               company gets the longest name a company may have (AIs rename themselves on load);
-#   month 24 on the human company lists as soon as it has two years of accounts and sets a dividend;
+#   month 24 on the human company lists as soon as it has two years of accounts (it has made no
+#               profits, so it may pay no dividend; company 2, which has, sets one);
 #               company 2 issues new shares (its float was bought up), the human company
 #               buys some of them every month, and company 2 buys its shares every month.
 # The result, build/gui_scenario/gui.sav, has: a listed human company with a rival on its register
@@ -40,7 +41,7 @@ printf 'corporate give 3 1 60000\r\ncorporate rename 1 "Fudingbridge & Wombleton
 for month in $(seq 2 $((LIST_MONTH - 1))); do
 	printf 'schedule on-next-calendar-month scripts/month%d.scr\r\n' $((month + 1)) > "$WORK/scripts/month$month.scr"
 done
-printf 'stock ipo 1 max\r\nstock dividend 1 0.05\r\nstock issue 2 max\r\nstock buy 1 2 max\r\nstock buy 2 1 max\r\nschedule on-next-calendar-month scripts/month%d.scr\r\n' $LIST_MONTH > "$WORK/scripts/month$LIST_MONTH.scr"
+printf 'stock ipo 1 max\r\nstock dividend 2 0.20\r\nstock issue 2 max\r\nstock buy 1 2 max\r\nstock buy 2 1 max\r\nschedule on-next-calendar-month scripts/month%d.scr\r\n' $LIST_MONTH > "$WORK/scripts/month$LIST_MONTH.scr"
 
 cd "$WORK"
 "$EXE" -vnull:ticks=$((MONTHS * TICKS_PER_MONTH)) -snull -mnull -g start.sav -x -c "$WORK/openttd.cfg" 2> gui_scenario.log || fail "the game exited with an error"

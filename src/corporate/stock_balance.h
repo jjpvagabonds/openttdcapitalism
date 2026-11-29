@@ -68,13 +68,18 @@ static constexpr BasisPoints STOCK_BROKER_FEE{100};
  * to defend itself.
  */
 static constexpr BasisPoints STOCK_MONTHLY_VOLUME_CAP{500};
-/** Price impact of a trade the size of the whole public float (50 %): impact = slippage * shares / (float including the traded shares). */
+/**
+ * Price impact of a trade the size of the whole public float (50 %): impact = slippage * shares /
+ * (float including the traded shares). The impact is the trader's own: it moves the price of the
+ * trader's next trade in the same shares until the month ends, and leaves the price everybody else
+ * sees untouched. Before, every trade pushed a shared order pressure that faded over weeks: a large
+ * sale left the price predictably low for days (a sure gain for whoever bought the dip), and a
+ * friendly purchase or a buyback lifted the founder's score for weeks.
+ */
 static constexpr BasisPoints STOCK_SLIPPAGE{5'000};
-/** Order pressure decays by this share every day (20 %): the market forgets a trade within a few weeks. */
-static constexpr BasisPoints STOCK_ORDER_PRESSURE_DECAY{2'000};
-/** Highest order pressure: trades can at most double the price above its base (+100 %). */
+/** Highest price impact a trader can build up in one issuer in a month: at most double the settled price (+100 %). */
 static constexpr BasisPoints STOCK_MAX_ORDER_PRESSURE{10'000};
-/** Lowest order pressure: trades can at most halve the price below its base (-50 %). */
+/** Lowest price impact a trader can build up in one issuer in a month: at most half the settled price (-50 %). */
 static constexpr BasisPoints STOCK_MIN_ORDER_PRESSURE{-5'000};
 
 /* Valuation. */
@@ -109,36 +114,86 @@ static constexpr BasisPoints STOCK_MAX_MULTIPLE{300'000};
 static constexpr BasisPoints STOCK_TREND_SENSITIVITY{2'500};
 /** Largest multiple adjustment for the profit trend, either way (20 %). */
 static constexpr BasisPoints STOCK_TREND_MAX_ADJUSTMENT{2'000};
-/** Multiple bonus per quarter of the dividend streak (1 %). */
-static constexpr BasisPoints STOCK_DIVIDEND_STREAK_BONUS{100};
-/** Longest dividend streak that counts (8 quarters, so at most +8 %). */
-static constexpr uint8_t STOCK_DIVIDEND_STREAK_MAX = 8;
-/** Multiple penalty while a cut or missed dividend is remembered (15 %). */
-static constexpr BasisPoints STOCK_DIVIDEND_PENALTY{1'500};
-/** Quarters a dividend cut is remembered. */
-static constexpr uint8_t STOCK_DIVIDEND_CUT_PENALTY_QUARTERS = 2;
-/** Quarters a missed dividend (set, but not affordable) is remembered. */
-static constexpr uint8_t STOCK_DIVIDEND_MISS_PENALTY_QUARTERS = 4;
-/** Smallest annual dividend yield that builds the dividend streak (1 %); token dividends do not count. */
-static constexpr BasisPoints STOCK_DIVIDEND_MIN_YIELD{100};
+/**
+ * Largest multiple bonus for a dividend record (8 %), earned by a record of
+ * #STOCK_DIVIDEND_RECORD_FULL_QUARTERS quarters that paid out #STOCK_DIVIDEND_RECORD_FULL_PAYOUT of
+ * the earnings on average; shorter records and smaller payouts earn proportionally less. Before, any
+ * dividend of a 1 % yield earned 1 % per quarter up to 8 %, so a token dividend bought the bonus.
+ */
+static constexpr BasisPoints STOCK_DIVIDEND_RECORD_MAX_BONUS{800};
+/** Quarters of uninterrupted dividends that earn the full record bonus (three years); the streak counter stops there. */
+static constexpr uint8_t STOCK_DIVIDEND_RECORD_FULL_QUARTERS = 12;
+/** Share of the annual earnings a dividend record must pay out on average to earn the full bonus (50 %). */
+static constexpr BasisPoints STOCK_DIVIDEND_RECORD_FULL_PAYOUT{5'000};
 /** Quarters per year, to annualise a quarterly dividend or a short profit history. */
 static constexpr int64_t STOCK_QUARTERS_PER_YEAR = 4;
 
-/* Price dynamics. */
+/* Market sentiment (MarketSentiment): settled price = fair value * (1 + sentiment). */
 
-/** Share of the gap to the fair value the base price closes every day (5 %). */
-static constexpr BasisPoints STOCK_DAILY_CONVERGENCE{500};
-/** Share of the gap to the fair value the base price closes at once when quarterly results are out (25 %): the earnings surprise. */
-static constexpr BasisPoints STOCK_EARNINGS_REACTION{2'500};
-
-/** Largest daily random move of the base price per phase of the business cycle, either way: calm in an expansion, nervous in a depression. */
+/**
+ * Largest daily random move of the sentiment's mood per phase of the business cycle, either way:
+ * calm in an expansion, nervous in a depression. A month of them moves the mood by about 0.6 % to
+ * 1.6 % (standard deviation); with the slow reversion below, a company's mood is typically within
+ * 6 % (expansion) to 14 % (depression) of neutral.
+ */
 inline constexpr std::array<BasisPoints, CLIMATE_PHASE_COUNT> _stock_daily_noise{{
-	BasisPoints{100}, // Recovery: 1 %
-	BasisPoints{50}, // Expansion: 0.5 %
-	BasisPoints{100}, // Boom: 1 %
-	BasisPoints{150}, // Recession: 1.5 %
-	BasisPoints{200}, // Depression: 2 %
+	BasisPoints{30}, // Recovery
+	BasisPoints{20}, // Expansion
+	BasisPoints{30}, // Boom
+	BasisPoints{40}, // Recession
+	BasisPoints{50}, // Depression
 }};
+/**
+ * Share of the mood that fades every month (0.6 %; half of it in about ten years). The mood is
+ * nearly a random walk: it does not come back to neutral at a pace that pays for the broker fees,
+ * so a share below fair value is not a bargain because it is below fair value. Bounded by
+ * #STOCK_SENTIMENT_MOOD_MAX, it does come back over decades.
+ */
+static constexpr BasisPoints STOCK_SENTIMENT_MOOD_REVERSION{60};
+/**
+ * Share of the news part that fades every month (3 %; half of it in about two years). News is
+ * readable, so its fading is predictable; it is slow enough that the recovery from even the worst
+ * news (#STOCK_SENTIMENT_NEWS_MAX) earns little more than the fees of a round trip within a year.
+ */
+static constexpr BasisPoints STOCK_SENTIMENT_NEWS_REVERSION{300};
+/** Largest mood either way (20 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_MOOD_MAX{2'000};
+/** Largest news part either way (10 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_NEWS_MAX{1'000};
+/** Largest sentiment either way (25 %): the settled price stays between three and five quarters of the fair value. */
+static constexpr BasisPoints STOCK_SENTIMENT_MAX{2'500};
+/** Sentiment gained per unit of annual dividend yield a raise adds, if the earnings cover the dividend (100 %: a dividend raised by 1 % of the price lifts the sentiment by 1 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_PER_YIELD{10'000};
+/** Smallest move of the sentiment a dividend raise makes to count as news (0.1 %): a penny's raise is no news. */
+static constexpr BasisPoints STOCK_SENTIMENT_MIN_NEWS{10};
+/** Largest sentiment gained by one dividend raise (3 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_RAISE_MAX{300};
+/** Sentiment lost by any dividend cut (1 %), on top of the yield it removes at #STOCK_SENTIMENT_DIVIDEND_PER_YIELD. */
+static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_CUT_BASE{100};
+/** Largest sentiment lost by one dividend cut (5 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_CUT_MAX{500};
+/** Sentiment lost by a missed dividend (5 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_MISS{500};
+/** Sentiment per unit of earnings surprise, the latest quarter against the average of the four before (10 %: a quarter 20 % above that trend lifts the sentiment by 2 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_EARNINGS_SENSITIVITY{1'000};
+/** Smallest earnings surprise the market reacts to (5 %); smaller ones are the ordinary ups and downs of a business. */
+static constexpr BasisPoints STOCK_SENTIMENT_EARNINGS_MIN_SURPRISE{500};
+/** Largest sentiment one earnings surprise moves, either way (2.5 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_EARNINGS_MAX{250};
+/** Sentiment a disclosed stake moves when its holder could win control from the float (1 % per threshold crossed, up or down, so trading a stake in and out nets nothing). */
+static constexpr BasisPoints STOCK_SENTIMENT_SPECULATION{100};
+/** Sentiment an acquirer loses with a merger (3 %): markets doubt the price paid. */
+static constexpr BasisPoints STOCK_SENTIMENT_TAKEOVER{300};
+/** Pieces of news kept to explain a sentiment. */
+static constexpr size_t STOCK_SENTIMENT_NEWS_KEPT = 3;
+/** Months a piece of news is kept to explain a sentiment. */
+static constexpr uint8_t STOCK_SENTIMENT_NEWS_MONTHS = 24;
+/** Sentiment from which the market is warm (or, below the negative value, cool) on a company (4 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_WARM{400};
+/** Sentiment from which the market is enthusiastic (or, below the negative value, gloomy) about a company (10 %). */
+static constexpr BasisPoints STOCK_SENTIMENT_ENTHUSIASTIC{1'000};
+/** Months the outlook looks ahead: where the sentiment is expected to be then if nothing new happens (a year). */
+static constexpr int STOCK_OUTLOOK_MONTHS = 12;
 
 /* Stakes and control. */
 
@@ -187,9 +242,23 @@ constexpr bool IsStockBalanceValid()
 	if (STOCK_MIN_PRICE <= 0 || STOCK_MIN_PRICE >= STOCK_MAX_PRICE) return false;
 	if (STOCK_IPO_MIN_SIZE <= 0 || STOCK_IPO_MIN_SIZE > STOCK_IPO_MAX_SIZE || STOCK_IPO_MAX_SIZE >= BASIS_POINTS_FULL) return false;
 	for (BasisPoints ratio : {STOCK_IPO_DISCOUNT, STOCK_UNDERWRITING_FEE, STOCK_ISSUE_ALLOWANCE, STOCK_ISSUE_DISCOUNT_BASE, STOCK_BROKER_FEE,
-			STOCK_MONTHLY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_ORDER_PRESSURE_DECAY, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_PRIVATE_COMPANY_DISCOUNT, STOCK_DAILY_CONVERGENCE, STOCK_EARNINGS_REACTION}) {
+			STOCK_MONTHLY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_PRIVATE_COMPANY_DISCOUNT, STOCK_DIVIDEND_RECORD_MAX_BONUS,
+			STOCK_DIVIDEND_RECORD_FULL_PAYOUT, STOCK_SENTIMENT_MOOD_REVERSION, STOCK_SENTIMENT_NEWS_REVERSION, STOCK_SENTIMENT_DIVIDEND_PER_YIELD,
+			STOCK_SENTIMENT_EARNINGS_SENSITIVITY, STOCK_SENTIMENT_EARNINGS_MIN_SURPRISE}) {
 		if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 	}
+	if (STOCK_DIVIDEND_RECORD_FULL_PAYOUT <= 0 || STOCK_DIVIDEND_RECORD_FULL_QUARTERS == 0) return false;
+	/* The sentiment stays far from -100 %, so the settled price stays positive; each part fits in the whole, and every single event fits in the news part. */
+	if (STOCK_SENTIMENT_MAX <= 0 || STOCK_SENTIMENT_MAX.base() >= BASIS_POINTS_PER_UNIT / 2) return false;
+	if (STOCK_SENTIMENT_MOOD_MAX <= 0 || STOCK_SENTIMENT_MOOD_MAX > STOCK_SENTIMENT_MAX || STOCK_SENTIMENT_NEWS_MAX <= 0 || STOCK_SENTIMENT_NEWS_MAX > STOCK_SENTIMENT_MAX) return false;
+	if (STOCK_SENTIMENT_MIN_NEWS <= 0 || STOCK_SENTIMENT_MIN_NEWS > STOCK_SENTIMENT_DIVIDEND_RAISE_MAX) return false;
+	for (BasisPoints impact : {STOCK_SENTIMENT_DIVIDEND_RAISE_MAX, STOCK_SENTIMENT_DIVIDEND_CUT_BASE, STOCK_SENTIMENT_DIVIDEND_CUT_MAX, STOCK_SENTIMENT_DIVIDEND_MISS,
+			STOCK_SENTIMENT_EARNINGS_MAX, STOCK_SENTIMENT_SPECULATION, STOCK_SENTIMENT_TAKEOVER}) {
+		if (impact <= 0 || impact > STOCK_SENTIMENT_NEWS_MAX) return false;
+	}
+	if (STOCK_SENTIMENT_DIVIDEND_CUT_BASE > STOCK_SENTIMENT_DIVIDEND_CUT_MAX) return false;
+	if (STOCK_SENTIMENT_WARM <= 0 || STOCK_SENTIMENT_WARM >= STOCK_SENTIMENT_ENTHUSIASTIC || STOCK_SENTIMENT_ENTHUSIASTIC > STOCK_SENTIMENT_MAX) return false;
+	if (STOCK_SENTIMENT_NEWS_KEPT == 0 || STOCK_SENTIMENT_NEWS_MONTHS == 0 || STOCK_OUTLOOK_MONTHS <= 0) return false;
 	/* A follow-on issue of the whole allowance must still be sold below fair value. */
 	if (STOCK_ISSUE_DISCOUNT_BASE.base() + static_cast<int64_t>(STOCK_ISSUE_DISCOUNT_PER_SIZE.base()) * STOCK_ISSUE_ALLOWANCE.base() / BASIS_POINTS_PER_UNIT >= BASIS_POINTS_PER_UNIT) return false;
 	if (STOCK_MIN_ORDER_PRESSURE > 0 || STOCK_MIN_ORDER_PRESSURE.base() <= -BASIS_POINTS_PER_UNIT || STOCK_MAX_ORDER_PRESSURE < 0) return false;

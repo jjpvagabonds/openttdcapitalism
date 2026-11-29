@@ -11,8 +11,9 @@
  *
  * Script AIs know nothing of the corporate layer, so every AI company gets a built-in finance
  * director. Once a month a pure decision function (finance_director_calc.h) looks at a
- * #DirectorSnapshot of the company and the market and returns #DirectorAction%s; the shell
- * (finance_director.cpp) executes them through the same commands a player uses.
+ * #DirectorSnapshot of the company and the market, asks a #DirectorExchange for every price, and
+ * returns #DirectorAction%s; the shell (finance_director.cpp) executes them through the same
+ * commands a player uses.
  */
 
 #ifndef FINANCE_DIRECTOR_TYPE_H
@@ -24,7 +25,7 @@
 /** The character of a finance director. Saved: append only. */
 enum class DirectorPersonality : uint8_t {
 	Conservative, ///< Lists late and small, never gives up control, pays high and steady dividends, invests in dividend payers only, never raids, defends early.
-	Opportunist, ///< Times the market: lists and issues while shares are dear, buys back and buys rivals while they are cheap, sells them when dear; raids bargains only when directors are aggressive.
+	Opportunist, ///< Times the market: lists and issues while shares are dear, buys rivals whose outlook pays, sells them when dear; raids bargains only when directors are aggressive.
 	Raider, ///< Lists at once and big to raise capital, pays little, builds stakes in companies whose founders gave up control and merges them.
 
 	End, ///< End marker; number of personalities.
@@ -97,14 +98,15 @@ enum class DirectorReason : uint8_t {
 	DividendRaise, ///< Dividend: earnings and cash allow a higher dividend.
 	DividendTrim, ///< Dividend: earnings no longer cover the dividend.
 	DividendCutCashTight, ///< Dividend: the payout would eat into the cash the business needs.
+	DividendCutProfits, ///< Dividend: the retained earnings no longer cover a quarter of it; cut before it is missed.
 	DividendDefence, ///< Dividend: raised to make a threatening stake dearer to complete.
-	BuybackShareCheap, ///< Buyback: cash to spare, and the shares trade below fair value.
 	BuybackDefence, ///< Buyback: lifts the founder's stake against a threatening holder.
 	InjectDefence, ///< Injection: the founder's fortune buys back control against a threatening holder.
-	BuyUndervalued, ///< Buy: an investment in a rival trading below fair value.
+	BuyOutlook, ///< Buy: an investment in a rival whose dividend and fading news promise clearly more than the fees.
 	BuyTowardsControl, ///< Buy: a raid; the stake grows towards control of the target.
 	BuyToehold, ///< Buy: a raid's first stage; a stake in a company whose founder is close to giving up control, held until the founder dilutes.
-	SellOvervalued, ///< Sell: the holding trades above fair value.
+	SellOvervalued, ///< Sell: the holding trades well above fair value.
+	SellOutlook, ///< Sell: the holding's outlook turned negative, after the minimum holding period.
 	SellForCash, ///< Sell: the company is short of cash.
 	SellWeakIssuer, ///< Sell: a conservative leaves an issuer that stopped paying or makes losses.
 	MergeControlled, ///< Merge: the director controls the target and can pay the buy-out and carry its debts.
@@ -123,12 +125,16 @@ struct DirectorAction {
 	BasisPoints detail{0}; ///< The figure behind the reason, for the log: a gap to fair value, a stake, a payout ratio.
 };
 
+/** A number of months per company, indexed by the company. */
+using CompanyMonths = TypedIndexContainer<std::array<uint8_t, MAX_COMPANIES>, CompanyID>;
+
 /** What a director remembers from month to month. Saved with the director's state. */
 struct DirectorMemory {
 	CompanyID raid_target = CompanyID::Invalid(); ///< The company whose control the director is buying towards; invalid when it is not raiding.
 	uint8_t months_eligible = 0; ///< Months the company could have listed but has not (saturating).
 	uint8_t months_since_dividend_cut = UINT8_MAX; ///< Months since the director last cut the dividend (saturating).
 	uint8_t months_since_defence = UINT8_MAX; ///< Months since the director last answered a threat with a dividend rise (saturating).
+	CompanyMonths months_held{}; ///< Per other company: months since the director last bought its shares while it holds them (saturating); 0 when it holds none.
 
 	/**
 	 * Compare two memories field by field.
@@ -153,9 +159,11 @@ struct DirectorOwnCompany {
 	Money quarterly_costs = 0; ///< Operating costs (running costs, property maintenance, interest) per quarter, averaged over the last year; positive.
 	uint8_t quarters = 0; ///< Complete quarters of accounts.
 	Money annual_earnings = 0; ///< Trailing earnings as the exchange values them; may be negative.
+	Money retained_earnings = 0; ///< Profits since founding less dividends paid: dividends are paid out of them only.
 	bool listed = false; ///< Whether the company is listed.
-	SharePrice price{0}; ///< Market price (the private value per share while unlisted).
+	SharePrice price{0}; ///< Settled price (the private value per share while unlisted).
 	SharePrice fair_value{0}; ///< The exchange's fair value per share.
+	BasisPoints sentiment{0}; ///< The market's sentiment on the company: the settled price is the fair value times (1 + sentiment).
 	ShareCount total_shares{0}; ///< Shares outstanding.
 	ShareCount founder_shares{0}; ///< Shares of the founder.
 	ShareCount public_float{0}; ///< Shares held by the public.
@@ -166,7 +174,7 @@ struct DirectorOwnCompany {
 	StockRange issue_range{}; ///< Share counts a follow-on issue accepts now.
 	StockRange buyback_range{}; ///< Share counts a buyback accepts now (float, monthly volume, cash).
 	StockRange injection_range{}; ///< Amounts of money a founder injection accepts now.
-	SharePrice injection_price{0}; ///< Price per share of new founder shares: the market price or fair value, whichever is higher.
+	StockRange dividend_range{}; ///< Dividends per share the exchange accepts now: up to what the retained earnings pay for one quarter.
 };
 
 /** Another company, as a director sees it in a monthly review. */
@@ -174,8 +182,11 @@ struct DirectorRival {
 	CompanyID id = CompanyID::Invalid(); ///< The company.
 	bool human = false; ///< Whether a human plays it (it has no finance director).
 	bool listed = false; ///< Whether it is listed.
-	SharePrice price{0}; ///< Market price.
+	SharePrice price{0}; ///< Settled price.
 	SharePrice fair_value{0}; ///< Fair value per share.
+	BasisPoints sentiment{0}; ///< The market's sentiment on it.
+	BasisPoints sentiment_change{0}; ///< Change of the sentiment over the last month; a director does not buy into a falling market.
+	BasisPoints outlook{0}; ///< Where the exchange expects the settled price in a year if nothing changes (the fading of the sentiment).
 	ShareCount total_shares{0}; ///< Shares outstanding.
 	ShareCount founder_shares{0}; ///< Shares of its founder.
 	ShareCount public_float{0}; ///< Shares held by the public.
@@ -184,6 +195,7 @@ struct DirectorRival {
 	BasisPoints dividend_yield{0}; ///< Annual dividend yield.
 	Money cash = 0; ///< Its cash, which a merger hands to the acquirer (even when negative).
 	Money loan = 0; ///< Its loan, which a merger hands to the acquirer.
+	Money toehold_cost = 0; ///< What the shares missing to a toehold (#DIRECTOR_TOEHOLD_STAKE) cost, one monthly volume at a time, as the exchange estimates it; zero when held already.
 	int64_t buy_max = 0; ///< Most shares the director's company may buy now (float, monthly volume, cash); 0 when none.
 	int64_t sell_max = 0; ///< Most shares it may sell now (holding, monthly volume); 0 when none.
 	bool merger_allowed = false; ///< Whether a merger is allowed now (control, cash, vehicle limits); only asked when the director holds more than half.
@@ -201,6 +213,34 @@ struct DirectorSnapshot {
 	std::vector<DirectorRival> rivals{}; ///< Every other company, in company order.
 	DirectorMemory memory{}; ///< What the director remembers.
 	uint32_t random = 0; ///< A full-range random number of the game, drawn for this review.
+};
+
+/**
+ * The stock exchange as a director asks it. Every price, cost and proceeds a decision rule uses
+ * comes from here, so a director never re-derives the exchange's pricing: the shell answers with
+ * the exchange's own quotes and previews (stock_func.h), the tests with the exchange's formulas.
+ * The quotes are for the director's company as things stand at the start of the review.
+ */
+class DirectorExchange {
+public:
+	virtual ~DirectorExchange() = default;
+
+	/**
+	 * Quote a trade of the director's company in another company's shares.
+	 * @param action Buy or sell.
+	 * @param issuer The company whose shares are traded.
+	 * @param shares The shares.
+	 * @return The exchange's quote.
+	 */
+	virtual StockQuote QuoteTrade(StockTradeAction action, CompanyID issuer, ShareCount shares) const = 0;
+
+	/**
+	 * Preview a capital action of the director's company.
+	 * @param action The action.
+	 * @param amount Its amount.
+	 * @return The exchange's preview: its quote and what the action leaves behind.
+	 */
+	virtual StockOrderPreview PreviewCapital(StockCapitalAction action, int64_t amount) const = 0;
 };
 
 /** What a review decided: the actions, in the order they are executed, and the memory for the next review. */

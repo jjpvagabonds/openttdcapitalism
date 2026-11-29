@@ -24,30 +24,6 @@
 static constexpr int64_t LOCAL_PRICE_HUNDREDTHS = 100;
 
 /**
- * Make a refused quote.
- * @param refusal Why the action is refused.
- * @return The quote.
- */
-static StockQuote MakeRefusedQuote(StockRefusal refusal)
-{
-	StockQuote quote;
-	quote.refusal = refusal;
-	return quote;
-}
-
-/**
- * Make an empty range.
- * @param refusal Why no amount is possible.
- * @return The range.
- */
-static StockRange MakeRefusedRange(StockRefusal refusal)
-{
-	StockRange range;
-	range.refusal = refusal;
-	return range;
-}
-
-/**
  * Make the preview of a refused action.
  * @param refusal Why the action is refused.
  * @return The preview.
@@ -76,9 +52,17 @@ StockQuoteInfo GetStockQuote(CompanyID company)
 	info.annual_earnings = issuer.valuation.annual_earnings;
 	info.fair_value = issuer.valuation.fair_value;
 	info.book_value_per_share = GetBookValuePerShare(issuer.valuation.book_value, issuer.total_shares);
-	info.price = issuer.GetScorePrice();
-	info.previous_close = issuer.listed ? issuer.previous_close : info.price;
-	if (info.previous_close > 0) info.day_change = ToBasisPoints((info.price - info.previous_close).base(), info.previous_close.base(), Rounding::Nearest);
+	info.price = issuer.GetSettledPrice();
+	info.previous_close = issuer.listed && issuer.previous_close > 0 ? issuer.previous_close : info.price;
+	info.day_change = GetPriceGap(info.price, info.previous_close);
+	info.sentiment = issuer.GetSentiment();
+	if (issuer.listed) {
+		info.sentiment_news = issuer.sentiment.news;
+		info.sentiment_change = info.sentiment - issuer.sentiment.month_ago;
+		const BasisPoints expected = GetExpectedSentiment(issuer.sentiment, STOCK_OUTLOOK_MONTHS);
+		info.outlook = ToBasisPoints(expected.base() - info.sentiment.base(), BASIS_POINTS_PER_UNIT + info.sentiment.base(), Rounding::Nearest);
+	}
+	info.sentiment_level = GetSentimentLevel(info.sentiment);
 	info.market_cap = GetSharesValue(issuer.total_shares, info.price, Rounding::Down);
 	info.earnings_per_share = GetPricePerShare(info.annual_earnings, issuer.total_shares, Rounding::Down);
 	info.earnings_multiple = issuer.valuation.multiple;
@@ -86,7 +70,37 @@ StockQuoteInfo GetStockQuote(CompanyID company)
 	info.dividend_per_share = issuer.dividend_per_share;
 	info.dividend_yield = GetDividendYield(issuer.dividend_per_share, info.price);
 	info.dividend_record = issuer.dividend_record;
+	info.dividend_record_bonus = GetDividendRecordAdjustment(issuer.dividend_record);
+	info.retained_earnings = issuer.retained_earnings;
 	return info;
+}
+
+/**
+ * Get the latest news that moved a listed company's market sentiment, to explain it.
+ * @param company The company.
+ * @return The news, newest first; empty for an unlisted or unknown company. Valid until the next change of game state.
+ */
+std::span<const SentimentNews> GetStockSentimentNews(CompanyID company)
+{
+	if (!_stock_market.HasCompany(company)) return {};
+	return _stock_market.Get(company).sentiment.recent;
+}
+
+/**
+ * Get what a company's dividend may be and what pays for it: dividends are paid out of the retained
+ * earnings only, and only while the cash covers them.
+ * @param company The company.
+ * @return The coverage; all zero for a company the exchange does not know.
+ */
+StockDividendCoverage GetStockDividendCoverage(CompanyID company)
+{
+	StockDividendCoverage coverage;
+	if (!_stock_market.HasCompany(company) || !Company::IsValidID(company)) return coverage;
+	const StockIssuer &issuer = _stock_market.Get(company);
+	coverage.retained_earnings = issuer.retained_earnings;
+	coverage.by_profits = GetLargestDividendCovered(issuer.retained_earnings, issuer.total_shares);
+	coverage.by_cash = GetLargestDividendCovered(GetAvailableMoney(company), issuer.total_shares);
+	return coverage;
 }
 
 /**
@@ -147,7 +161,7 @@ std::vector<StockPosition> GetStockPortfolio(CompanyID holder)
 		position.shares = shares;
 		position.stake = GetStakeShare(shares, issuer.total_shares);
 		position.level = GetStakeLevel(shares, issuer.total_shares);
-		position.market_value = GetSharesValue(shares, issuer.GetMarketPrice(), Rounding::Down);
+		position.market_value = GetSharesValue(shares, issuer.GetSettledPrice(), Rounding::Down);
 		portfolio.push_back(position);
 	}
 	return portfolio;
@@ -192,47 +206,51 @@ size_t GetStockPriceHistoryCapacity(StockHistoryPeriod period)
 }
 
 /**
- * Check and price a capital action exactly as #CMD_STOCK_CAPITAL would.
+ * Check and price a capital action as #CMD_STOCK_CAPITAL would.
  * @param company The acting company.
  * @param action The action.
  * @param amount Its amount (see #StockCapitalAction).
+ * @param basis StockQueryBasis::Now for exactly the command's terms, StockQueryBasis::LastValuation for a window.
  * @return The quote.
  */
-StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount)
+StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis)
 {
 	const StockRefusal refusal = CheckStockActor(company);
-	if (refusal != StockRefusal::None) return MakeRefusedQuote(refusal);
-	return _stock_market.QuoteCapitalAction(MakeStockCapitalRequest(company, action, amount));
+	if (refusal != StockRefusal::None) return StockQuote::Refused(refusal);
+	return _stock_market.QuoteCapitalAction(MakeStockCapitalRequest(company, action, amount, basis));
 }
 
 /**
  * Get the amounts a capital action accepts now: the share counts of an IPO or issue, the shares a
  * buyback can still take this month and pay for, the fortune an injection can use, and the largest dividend
- * per share the current cash pays for one quarter (higher dividends are accepted, but may be missed).
+ * per share the retained earnings pay for one quarter (whether the cash pays for it is decided every quarter).
  * @param company The acting company.
  * @param action The action.
+ * @param basis StockQueryBasis::Now for exactly the command's limits, StockQueryBasis::LastValuation for a window.
  * @return The range; empty when the action is not possible now (QuoteStockCapitalAction() tells why).
  */
-StockRange GetStockCapitalActionRange(CompanyID company, StockCapitalAction action)
+StockRange GetStockCapitalActionRange(CompanyID company, StockCapitalAction action, StockQueryBasis basis)
 {
 	const StockRefusal refusal = CheckStockActor(company);
-	if (refusal != StockRefusal::None) return MakeRefusedRange(refusal);
-	return _stock_market.GetCapitalActionRange(MakeStockCapitalRequest(company, action, 0));
+	if (refusal != StockRefusal::None) return StockRange::Refused(refusal);
+	return _stock_market.GetCapitalActionRange(MakeStockCapitalRequest(company, action, 0, basis));
 }
 
 /**
  * Preview a capital action for an order dialog: the quote QuoteStockCapitalAction() gives, and the
- * founder's share, fortune and dividend income the action would leave behind.
+ * founder's share, fortune and dividend income the action would leave behind, and the settled price
+ * once it is in the company's books.
  * @param company The acting company.
  * @param action The action.
  * @param amount Its amount (see #StockCapitalAction).
+ * @param basis StockQueryBasis::Now for exactly the command's terms, StockQueryBasis::LastValuation for a window.
  * @return The preview; only the quote when the action is refused.
  */
-StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount)
+StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis)
 {
 	const StockRefusal refusal = CheckStockActor(company);
 	if (refusal != StockRefusal::None) return MakeRefusedPreview(refusal);
-	return _stock_market.PreviewCapitalAction(MakeStockCapitalRequest(company, action, amount));
+	return _stock_market.PreviewCapitalAction(MakeStockCapitalRequest(company, action, amount, basis));
 }
 
 /**
@@ -246,8 +264,8 @@ StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalActio
 StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares)
 {
 	const StockRefusal refusal = CheckStockActor(trader);
-	if (refusal != StockRefusal::None) return MakeRefusedQuote(refusal);
-	if (!Company::IsValidID(issuer)) return MakeRefusedQuote(StockRefusal::InvalidCompany);
+	if (refusal != StockRefusal::None) return StockQuote::Refused(refusal);
+	if (!Company::IsValidID(issuer)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 	return _stock_market.QuoteTrade(MakeStockTradeRequest(trader, action, issuer, shares));
 }
 
@@ -261,8 +279,8 @@ StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID 
 StockRange GetStockTradeRange(CompanyID trader, StockTradeAction action, CompanyID issuer)
 {
 	const StockRefusal refusal = CheckStockActor(trader);
-	if (refusal != StockRefusal::None) return MakeRefusedRange(refusal);
-	if (!Company::IsValidID(issuer)) return MakeRefusedRange(StockRefusal::InvalidCompany);
+	if (refusal != StockRefusal::None) return StockRange::Refused(refusal);
+	if (!Company::IsValidID(issuer)) return StockRange::Refused(StockRefusal::InvalidCompany);
 	return _stock_market.GetTradeRange(MakeStockTradeRequest(trader, action, issuer, ShareCount{0}));
 }
 
@@ -283,18 +301,33 @@ StockOrderPreview PreviewStockTrade(CompanyID trader, StockTradeAction action, C
 }
 
 /**
- * Check and price a merger exactly as #CMD_STOCK_CONTROL would.
+ * Estimate what buying more of a company's shares costs, one monthly volume at a time at today's
+ * settled price (StockMarket::EstimateStakeCost()), e.g. to size a raid.
+ * @param trader The buyer.
+ * @param issuer The company whose shares are bought.
+ * @param shares The shares to buy.
+ * @return The estimated cost with fees; saturated when it cannot be bought from the float.
+ */
+Money GetStockStakeCost(CompanyID trader, CompanyID issuer, ShareCount shares)
+{
+	if (!_stock_market.HasCompany(issuer) || !_stock_market.Get(issuer).listed) return std::numeric_limits<int64_t>::max();
+	return _stock_market.EstimateStakeCost(trader, issuer, shares);
+}
+
+/**
+ * Check and price a merger as #CMD_STOCK_CONTROL would.
  * @param acquirer The controlling shareholder.
  * @param target The company to absorb.
+ * @param basis StockQueryBasis::Now for exactly the command's terms, StockQueryBasis::LastValuation for a window.
  * @return The quote; StockQuote::value is what the acquirer pays.
  */
-StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target)
+StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasis basis)
 {
 	const StockRefusal refusal = CheckStockActor(acquirer);
-	if (refusal != StockRefusal::None) return MakeRefusedQuote(refusal);
-	if (!Company::IsValidID(target)) return MakeRefusedQuote(StockRefusal::InvalidCompany);
+	if (refusal != StockRefusal::None) return StockQuote::Refused(refusal);
+	if (!Company::IsValidID(target)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 
-	StockQuote quote = _stock_market.QuoteMerger(MakeStockMergerRequest(acquirer, target));
+	StockQuote quote = _stock_market.QuoteMerger(MakeStockMergerRequest(acquirer, target, basis));
 	if (quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
 	return quote;
 }
@@ -304,15 +337,16 @@ StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target)
  * founder is paid, and the cash and loan the acquirer takes over.
  * @param acquirer The controlling shareholder.
  * @param target The company to absorb.
+ * @param basis StockQueryBasis::Now for exactly the command's terms, StockQueryBasis::LastValuation for a window.
  * @return The preview; only the quote when the merger is refused.
  */
-StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target)
+StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasis basis)
 {
 	const StockRefusal refusal = CheckStockActor(acquirer);
 	if (refusal != StockRefusal::None) return MakeRefusedPreview(refusal);
 	if (!Company::IsValidID(target)) return MakeRefusedPreview(StockRefusal::InvalidCompany);
 
-	StockOrderPreview preview = _stock_market.PreviewMerger(MakeStockMergerRequest(acquirer, target));
+	StockOrderPreview preview = _stock_market.PreviewMerger(MakeStockMergerRequest(acquirer, target, basis));
 	if (preview.quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) {
 		StockOrderPreview refused;
 		refused.quote = preview.quote;
@@ -320,6 +354,42 @@ StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target)
 		return refused;
 	}
 	return preview;
+}
+
+/**
+ * Gather a company's fundamentals once, for many quotes of its capital actions.
+ * @param company The company.
+ */
+StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), refusal(CheckStockActor(company))
+{
+	if (this->refusal != StockRefusal::None) return;
+	const StockCapitalRequest request = MakeStockCapitalRequest(company, StockCapitalAction::End, 0, StockQueryBasis::Now);
+	this->fundamentals = request.fundamentals;
+	this->available_cash = request.available_cash;
+	this->market_multiple = request.market_multiple;
+}
+
+/**
+ * Preview a capital action of the company, as PreviewStockCapitalAction() does with StockQueryBasis::Now.
+ * @param action The action.
+ * @param amount Its amount.
+ * @return The preview; only the quote when the action is refused.
+ */
+StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t amount) const
+{
+	if (this->refusal != StockRefusal::None) return MakeRefusedPreview(this->refusal);
+	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple});
+}
+
+/**
+ * Get the amounts a capital action of the company accepts now, as GetStockCapitalActionRange() does with StockQueryBasis::Now.
+ * @param action The action.
+ * @return The range; empty when the action is not possible now.
+ */
+StockRange StockCapitalQuotes::Range(StockCapitalAction action) const
+{
+	if (this->refusal != StockRefusal::None) return StockRange::Refused(this->refusal);
+	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple});
 }
 
 /**
@@ -352,6 +422,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::NoControl: return STR_ERROR_STOCK_NO_CONTROL;
 		case StockRefusal::VehicleLimit: return STR_ERROR_TOO_MANY_VEHICLES_IN_GAME;
 		case StockRefusal::DividendTooHigh: return STR_ERROR_STOCK_DIVIDEND_TOO_HIGH;
+		case StockRefusal::DividendNotCovered: return STR_ERROR_STOCK_DIVIDEND_NOT_COVERED;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -385,6 +456,7 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::NoControl: return GetString(STR_STOCK_REFUSAL_NO_CONTROL, GetStakeThreshold(StakeLevel::Control).base() / BASIS_POINTS_PER_PERCENT);
 		case StockRefusal::VehicleLimit: return GetString(STR_STOCK_REFUSAL_VEHICLE_LIMIT);
 		case StockRefusal::DividendTooHigh: return GetString(STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH);
+		case StockRefusal::DividendNotCovered: return GetString(STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -462,10 +534,10 @@ std::string GetRetiredCompanyName(const RetiredFounder &founder)
 }
 
 /**
- * Get the currency rate prices are shown at.
+ * Get the currency rate prices and amounts of money are shown and typed in, as upstream's "give money" converts them.
  * @return Units of the local currency per pound; at least one.
  */
-static int64_t GetLocalCurrencyRate()
+int64_t GetLocalCurrencyRate()
 {
 	return std::max<int64_t>(GetCurrency().rate, 1);
 }
