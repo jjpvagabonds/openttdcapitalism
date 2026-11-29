@@ -14,6 +14,13 @@ add_files(
     corporate_settings_type.h
     corporate_subsystem.h
     corporate_type.h
+    finance_director.cpp
+    finance_director_balance.h
+    finance_director_base.h
+    finance_director_calc.cpp
+    finance_director_calc.h
+    finance_director_func.h
+    finance_director_type.h
     ledger.cpp
     ledger_base.h
     ledger_calc.cpp

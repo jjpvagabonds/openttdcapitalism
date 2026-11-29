@@ -22,4 +22,6 @@ void AddCorporateSettingsPage(SettingsContainer &main)
 	corporate->Add(new SettingEntry("corporate.enabled"));
 	corporate->Add(new SettingEntry("corporate.business_cycle"));
 	corporate->Add(new SettingEntry("corporate.stock_exchange"));
+	corporate->Add(new SettingEntry("corporate.finance_director"));
+	corporate->Add(new SettingEntry("corporate.ai_finance_aggression"));
 }

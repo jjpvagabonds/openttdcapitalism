@@ -12,6 +12,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../corporate/corporate_hooks.h"
+#include "../corporate/finance_director_type.h"
 #include "../settingentry_gui.h"
 #include "../settings_internal.h"
 #include "../settings_type.h"
@@ -70,6 +71,36 @@ TEST_CASE("Corporate settings - stock exchange switch is registered", "[corporat
 	CheckNewgameBoolSetting("corporate.stock_exchange", _settings_game.corporate.stock_exchange, STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE);
 }
 
+TEST_CASE("Corporate settings - finance director settings are registered", "[corporate]")
+{
+	/* The directors' switch may change during a game: they only stop or start acting. */
+	const SettingDesc *sd = GetSettingFromName("corporate.finance_director");
+	REQUIRE(sd != nullptr);
+	REQUIRE(sd->IsIntSetting());
+	const IntSettingDesc *toggle = sd->AsIntSetting();
+	CHECK(toggle->IsBoolSetting());
+	CHECK(toggle->GetDefaultValue() == 1);
+	CHECK_FALSE(toggle->flags.Test(SettingFlag::NewgameOnly));
+	CHECK(toggle->str == STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR);
+
+	/* The aggression is a drop-down over every DirectorAggression, normal by default. */
+	sd = GetSettingFromName("corporate.ai_finance_aggression");
+	REQUIRE(sd != nullptr);
+	REQUIRE(sd->IsIntSetting());
+	const IntSettingDesc *aggression = sd->AsIntSetting();
+	CHECK(aggression->flags.Test(SettingFlag::GuiDropdown));
+	CHECK(aggression->min == 0);
+	CHECK(aggression->max == static_cast<uint32_t>(DIRECTOR_AGGRESSION_COUNT - 1));
+	CHECK(aggression->GetDefaultValue() == to_underlying(DirectorAggression::Normal));
+	CHECK(aggression->str_val == STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_PASSIVE);
+	CHECK(STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_AGGRESSIVE == aggression->str_val + to_underlying(DirectorAggression::Aggressive));
+
+	const uint8_t backup = _settings_game.corporate.ai_finance_aggression;
+	_settings_game.corporate.ai_finance_aggression = to_underlying(DirectorAggression::Aggressive);
+	CHECK(aggression->Read(&_settings_game) == to_underlying(DirectorAggression::Aggressive));
+	_settings_game.corporate.ai_finance_aggression = backup;
+}
+
 TEST_CASE("Corporate settings - settings window page", "[corporate]")
 {
 	SettingsContainer main;
@@ -81,7 +112,7 @@ TEST_CASE("Corporate settings - settings window page", "[corporate]")
 	REQUIRE(page != nullptr);
 	CHECK(page->title == STR_CORPORATE_CONFIG_SETTING_PAGE);
 
-	const std::array<std::string_view, 3> expected{"corporate.enabled", "corporate.business_cycle", "corporate.stock_exchange"};
+	const std::array<std::string_view, 5> expected{"corporate.enabled", "corporate.business_cycle", "corporate.stock_exchange", "corporate.finance_director", "corporate.ai_finance_aggression"};
 	REQUIRE(page->entries.size() == expected.size());
 	for (size_t i = 0; i < expected.size(); i++) {
 		const SettingEntry *entry = dynamic_cast<const SettingEntry *>(page->entries[i]);

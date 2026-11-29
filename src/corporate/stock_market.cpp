@@ -335,7 +335,7 @@ StockQuote StockMarket::QuoteBuyback(const StockCapitalRequest &request) const
 	const ShareCount shares{request.amount};
 	if (shares <= 0) return Refuse(StockRefusal::InvalidAmount);
 	if (shares > issuer.public_shares) return Refuse(StockRefusal::NotEnoughFloat);
-	if (shares > GetDailyVolumeCap(issuer.total_shares) - issuer.traded_today[request.company]) return Refuse(StockRefusal::DailyVolumeExceeded);
+	if (shares > GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.company]) return Refuse(StockRefusal::MonthlyVolumeExceeded);
 
 	const Valuation valuation = this->Value(request.company, request.fundamentals, request.market_multiple);
 	const TradeExecution execution = ExecuteAgainstFloat(issuer.base_price, issuer.order_pressure, shares, issuer.public_shares, StockTradeAction::Buy);
@@ -473,7 +473,7 @@ void StockMarket::ExecuteBuyback(const StockCapitalRequest &request, const Stock
 	issuer.public_shares -= quote.shares;
 	issuer.total_shares -= quote.shares;
 	issuer.order_pressure = execution.order_pressure;
-	issuer.traded_today[request.company] += quote.shares;
+	issuer.traded_this_month[request.company] += quote.shares;
 	issuer.months_since_buyback = 0;
 
 	this->BookCompanyFlow(settlement, request.company, LedgerCategory::ShareIssue, -quote.value);
@@ -529,7 +529,7 @@ StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request
 			return FindAcceptedRange(1, GetIssueAllowance(issuer.issue_allowance_base, issuer.issued_this_year).base(), accepts);
 
 		case StockCapitalAction::Buyback: {
-			const ShareCount volume_left = GetDailyVolumeCap(issuer.total_shares) - issuer.traded_today[request.company];
+			const ShareCount volume_left = GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.company];
 			return FindAcceptedRange(1, std::min(issuer.public_shares, volume_left).base(), accepts);
 		}
 
@@ -570,7 +570,7 @@ StockQuote StockMarket::QuoteTrade(const StockTradeRequest &request) const
 	if (shares <= 0) return Refuse(StockRefusal::InvalidAmount);
 	if (buy && shares > issuer.public_shares) return Refuse(StockRefusal::NotEnoughFloat);
 	if (!buy && shares > issuer.holdings[request.trader]) return Refuse(StockRefusal::NotEnoughShares);
-	if (shares > GetDailyVolumeCap(issuer.total_shares) - issuer.traded_today[request.trader]) return Refuse(StockRefusal::DailyVolumeExceeded);
+	if (shares > GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader]) return Refuse(StockRefusal::MonthlyVolumeExceeded);
 
 	const TradeExecution execution = ExecuteAgainstFloat(issuer.base_price, issuer.order_pressure, shares, issuer.public_shares, request.action);
 	StockQuote quote;
@@ -609,7 +609,7 @@ StockSettlement StockMarket::ExecuteTrade(const StockTradeRequest &request)
 		issuer.holdings[request.trader] -= quote.shares;
 	}
 	issuer.order_pressure = execution.order_pressure;
-	issuer.traded_today[request.trader] += quote.shares;
+	issuer.traded_this_month[request.trader] += quote.shares;
 
 	this->BookCompanyFlow(settlement, request.trader, LedgerCategory::ShareTrading, buy ? -quote.value : quote.value);
 	this->BookCompanyFlow(settlement, request.trader, LedgerCategory::BrokerFees, -quote.fee);
@@ -620,7 +620,7 @@ StockSettlement StockMarket::ExecuteTrade(const StockTradeRequest &request)
 }
 
 /**
- * Get the accepted share counts of a trade: up to the float (or the holding), the daily volume left and what the cash pays for.
+ * Get the accepted share counts of a trade: up to the float (or the holding), the monthly volume left and what the cash pays for.
  * @param request The trade; its share count is ignored.
  * @return The range; empty when the trade is not possible at all.
  */
@@ -629,7 +629,7 @@ StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer) || request.trader == request.issuer) return {};
 	const StockIssuer &issuer = this->Get(request.issuer);
 	const ShareCount available = request.action == StockTradeAction::Buy ? issuer.public_shares : issuer.holdings[request.trader];
-	const ShareCount volume_left = GetDailyVolumeCap(issuer.total_shares) - issuer.traded_today[request.trader];
+	const ShareCount volume_left = GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader];
 
 	StockTradeRequest probe = request;
 	return FindAcceptedRange(1, std::min(available, volume_left).base(), [&](int64_t shares) {
@@ -765,21 +765,17 @@ void StockMarket::AdvanceDay(CompanyID company, BasisPoints noise)
 	issuer.order_pressure = ClampOrderPressure(DecayOrderPressure(issuer.order_pressure), issuer.base_price);
 }
 
-/** Start a new day of trading: every trader's daily volume is available again. */
-void StockMarket::ResetDailyVolumes()
-{
-	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
-		if (this->HasCompany(id)) this->GetMutable(id).traded_today.fill(ShareCount{0});
-	}
-}
-
-/** Let a month pass: record the monthly closes and age the cooling-off between issues and buybacks. Run after the day's AdvanceDay(). */
+/**
+ * Let a month pass: record the monthly closes, make every trader's monthly volume available again
+ * and age the cooling-off between issues and buybacks. Run after the day's AdvanceDay().
+ */
 void StockMarket::AdvanceMonth()
 {
 	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
 		if (!this->HasCompany(id)) continue;
 		StockIssuer &issuer = this->GetMutable(id);
 		if (issuer.listed) AppendPriceSample(issuer.monthly_closes, issuer.previous_close, STOCK_HISTORY_MONTHS);
+		issuer.traded_this_month.fill(ShareCount{0});
 		if (issuer.months_since_issue < UINT8_MAX) issuer.months_since_issue++;
 		if (issuer.months_since_buyback < UINT8_MAX) issuer.months_since_buyback++;
 	}
@@ -965,7 +961,7 @@ void StockMarket::RemoveIssuer(CompanyID company)
 {
 	this->issuers.Remove(company);
 	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
-		if (this->HasCompany(id)) this->GetMutable(id).traded_today[company] = ShareCount{0};
+		if (this->HasCompany(id)) this->GetMutable(id).traded_this_month[company] = ShareCount{0};
 	}
 }
 

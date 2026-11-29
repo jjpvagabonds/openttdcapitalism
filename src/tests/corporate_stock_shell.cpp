@@ -148,8 +148,9 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	CHECK(GetStockHoldingsMarketValue(beta_id) == GetSharesValue(ShareCount{buy_range.max}, buy.price_after, Rounding::Down));
 	REQUIRE(GetStockPortfolio(beta_id).size() == 1);
 	CHECK(GetStockPortfolio(beta_id)[0].issuer == alpha_id);
-	/* The daily volume is used up until the next day. */
-	CHECK(QuoteStockTrade(beta_id, StockTradeAction::Buy, alpha_id, ShareCount{1}).refusal == StockRefusal::DailyVolumeExceeded);
+	/* The monthly volume is used up until the next month, however many days pass. */
+	_stock_subsystem.economy_day();
+	CHECK(QuoteStockTrade(beta_id, StockTradeAction::Buy, alpha_id, ShareCount{1}).refusal == StockRefusal::MonthlyVolumeExceeded);
 
 	/* Dividends at the quarter: Beta's part is operating income, the founder's part is banked. */
 	REQUIRE(RunCommand(alpha_id, [](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE); }).Succeeded());
@@ -159,12 +160,13 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	CHECK(beta->cur_economy.income - beta_income == Money{buy_range.max});
 	CHECK(GetFounderFortune(alpha_id) == Money{STOCK_FOUNDER_SHARES.base()});
 
-	/* Beta builds control day by day. (Executing the merger needs upstream's acquisition, whose news
+	/* Beta builds control month by month. (Executing the merger needs upstream's acquisition, whose news
 	 * formats company names; without a language pack that does not return, so the headless game
 	 * verifies the execution, see DEV_NOTES.md.) */
 	const ShareCount total = GetStockShareholders(alpha_id).total;
-	for (int day = 0; day < 100 && GetStockShareholders(alpha_id).companies[beta_id.base()].base() * 2 <= total.base(); day++) {
+	for (int month = 0; month < 100 && GetStockShareholders(alpha_id).companies[beta_id.base()].base() * 2 <= total.base(); month++) {
 		_stock_subsystem.economy_day();
+		_stock_subsystem.economy_month();
 		const StockRange range = GetStockTradeRange(beta_id, StockTradeAction::Buy, alpha_id);
 		REQUIRE_FALSE(range.IsEmpty());
 		REQUIRE(RunCommand(beta_id, [&](DoCommandFlags flags) { return CmdStockTrade(flags, StockTradeAction::Buy, alpha_id, ShareCount{range.max}); }).Succeeded());

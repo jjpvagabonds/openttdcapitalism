@@ -196,8 +196,10 @@ sold). Other shares are held by the **public** (anonymous NPC investors providin
   noise, plus decaying *order pressure* from actual trades. Quarterly earnings cause a visible
   jump ("earnings surprise").
 * Trades execute against the public float with slippage proportional to trade size / float, plus
-  a 1 % broker fee. A daily volume cap (5 % of total shares) means stake-building takes time and is
-  visible.
+  a 1 % broker fee. A monthly volume cap (5 % of total shares per trader and company, buys and
+  sells together) means stake-building takes time and is visible: control from nothing takes most
+  of a year, and the 5 / 10 / 25 / 50 % disclosures arrive months apart, so the target can react.
+  (A daily cap, as first planned, let a raider reach control within a real minute.)
 
 **Dividends.** The board sets a dividend per share per quarter. Payments go to all shares:
 the public's part leaves the economy, other companies' part is their investment income, and the
@@ -466,8 +468,11 @@ built-in **finance director** (C++, deterministic). Once a month it reviews the 
 ordinary commands: list when eligible, issue or buy back, set dividends, pick banks, buy
 undervalued shares, attempt and defend against takeovers, buy the industries it serves, and later
 lobby, bid for tenders and react to hostility. Each AI gets a **personality** (Conservative,
-Opportunist, Raider, Politician) and an aggression level from the difficulty settings. The script
-API is extended later so script AIs can take these decisions themselves.
+Opportunist, Raider; Politician with M5), drawn so that a game's AIs differ, and the directors share
+an aggression setting (passive: no raids; normal: raids on AI and human companies whose founders
+gave up control; aggressive: sooner and with more cash). The director never spends borrowed money
+or the cash its transport business needs. The script API is extended later so script AIs can take
+these decisions themselves.
 
 ### 5.11 Interface
 
@@ -658,7 +663,7 @@ there is something worth fighting over.
 | Stock | IPO eligibility | 2 full financial years, positive book value |
 | Stock | IPO size / discount / fee | 5–40 % of post-issue shares / 10 % / 3 % |
 | Stock | Follow-on issue cap | 20 % of shares outstanding per year |
-| Stock | Broker fee / daily volume cap | 1 % / 5 % of total shares |
+| Stock | Broker fee / monthly volume cap | 1 % / 5 % of total shares per trader and company |
 | Stock | Fair value | book value + 60 % × earnings × P/E |
 | Stock | P/E by climate | Depression 6 · Recession 8 · Recovery 11 · Expansion 13 · Boom 16 |
 | Stock | Daily convergence to fair value / noise | 5 % of the gap / ±0.5–2 % |

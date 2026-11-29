@@ -59,8 +59,15 @@ static constexpr uint8_t STOCK_CAPITAL_COOLING_OFF_MONTHS = 12;
 
 /** Broker fee on the value of every trade and buyback (1 %). */
 static constexpr BasisPoints STOCK_BROKER_FEE{100};
-/** Shares of one issuer a trader may buy and sell per day together, as a share of the issuer's total shares (5 %). */
-static constexpr BasisPoints STOCK_DAILY_VOLUME_CAP{500};
+/**
+ * Shares of one issuer a trader may buy and sell per month together, as a share of the issuer's
+ * total shares (5 %); a company's buybacks of its own shares count the same way. Per month, not per
+ * day as the plan first had it: a game day lasts about two real seconds, so a daily cap let a raider
+ * go from nothing to control in well under a minute. Per month, control from nothing takes eleven
+ * months and the 5, 10, 25 and 50 % disclosures arrive months apart, which leaves the target time
+ * to defend itself.
+ */
+static constexpr BasisPoints STOCK_MONTHLY_VOLUME_CAP{500};
 /** Price impact of a trade the size of the whole public float (50 %): impact = slippage * shares / (float including the traded shares). */
 static constexpr BasisPoints STOCK_SLIPPAGE{5'000};
 /** Order pressure decays by this share every day (20 %): the market forgets a trade within a few weeks. */
@@ -149,7 +156,7 @@ constexpr bool IsStockBalanceValid()
 	if (STOCK_MIN_PRICE <= 0 || STOCK_MIN_PRICE >= STOCK_MAX_PRICE) return false;
 	if (STOCK_IPO_MIN_SIZE <= 0 || STOCK_IPO_MIN_SIZE > STOCK_IPO_MAX_SIZE || STOCK_IPO_MAX_SIZE >= BASIS_POINTS_FULL) return false;
 	for (BasisPoints ratio : {STOCK_IPO_DISCOUNT, STOCK_UNDERWRITING_FEE, STOCK_ISSUE_ALLOWANCE, STOCK_ISSUE_DISCOUNT_BASE, STOCK_BROKER_FEE,
-			STOCK_DAILY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_ORDER_PRESSURE_DECAY, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_DAILY_CONVERGENCE, STOCK_EARNINGS_REACTION}) {
+			STOCK_MONTHLY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_ORDER_PRESSURE_DECAY, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_DAILY_CONVERGENCE, STOCK_EARNINGS_REACTION}) {
 		if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 	}
 	/* A follow-on issue of the whole allowance must still be sold below fair value. */

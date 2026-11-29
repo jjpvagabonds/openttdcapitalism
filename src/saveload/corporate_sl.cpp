@@ -24,6 +24,7 @@
 #include "../corporate/climate_base.h"
 #include "../corporate/climate_calc.h"
 #include "../corporate/corporate_save_version.h"
+#include "../corporate/finance_director_base.h"
 #include "../corporate/ledger_base.h"
 #include "../corporate/stock_base.h"
 
@@ -191,7 +192,7 @@ struct CPCLChunkHandler : ChunkHandler {
 	}
 };
 
-/** One shareholding (or one trader's daily volume) of a stock issuer. */
+/** One shareholding (or one trader's monthly volume) of a stock issuer. */
 struct SlStockSharesEntry {
 	CompanyID company = CompanyID::Invalid(); ///< The holder or trader.
 	ShareCount shares{0}; ///< The shares.
@@ -207,7 +208,7 @@ static SharePrice _sl_stock_price;
 static Money _sl_stock_profit_adjustment;
 
 /**
- * Shares of an issuer held (or traded today) by each company, saved as a list of the non-zero entries.
+ * Shares of an issuer held (or traded this month) by each company, saved as a list of the non-zero entries.
  * @tparam TMember The member of #StockIssuer.
  */
 template <CompanyShares StockIssuer::*TMember>
@@ -340,7 +341,8 @@ static const SaveLoad _stock_issuer_desc[] = {
 	SLE_VAR(StockIssuer, issue_allowance_base, SLE_INT64),
 	SLE_VAR(StockIssuer, months_since_issue, SLE_UINT8),
 	SLE_VAR(StockIssuer, months_since_buyback, SLE_UINT8),
-	SLEG_STRUCTLIST("traded_today", SlStockCompanyShares<&StockIssuer::traded_today>),
+	/* Before #CSV_FINANCE_DIRECTOR the volume was counted per day, as "traded_today"; that field is skipped, so such a savegame starts the month with the full volume. */
+	SLEG_STRUCTLIST("traded_this_month", SlStockCompanyShares<&StockIssuer::traded_this_month>),
 	SLEG_STRUCTLIST("profit_adjustments", SlStockProfitAdjustments),
 	SLE_VAR(StockIssuer, fortune, SLE_INT64),
 	SLEG_STRUCTLIST("daily_closes", SlStockPriceSeries<&StockIssuer::daily_closes>),
@@ -424,17 +426,62 @@ struct CPSFChunkHandler : ChunkHandler {
 	}
 };
 
+/** Description of a company's finance director. */
+static const SaveLoad _finance_director_desc[] = {
+	SLE_VAR(DirectorState, personality, SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.raid_target, "raid_target", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_eligible, "months_eligible", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_since_dividend_cut, "months_since_dividend_cut", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_since_defence, "months_since_defence", SLE_UINT8),
+};
+
+/**
+ * The finance directors: one entry per company, indexed by #CompanyID. Savegames before
+ * #CSV_FINANCE_DIRECTOR lack it; the director's after_load derives every company's personality.
+ */
+struct CPFDChunkHandler : ChunkHandler {
+	CPFDChunkHandler() : ChunkHandler('CPFD', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_finance_director_desc);
+
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (!_director_states.Has(company)) continue;
+			SlSetArrayIndex(company.base());
+			SlObject(&_director_states.Get(company), _finance_director_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_finance_director_desc);
+
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			if (index >= MAX_COMPANIES) SlErrorCorrupt("Invalid company in CPFD");
+			const CompanyID company{static_cast<CompanyID::BaseType>(index)};
+			if (_director_states.Has(company)) SlErrorCorrupt("Duplicate company in CPFD");
+			DirectorState &state = _director_states.Create(company);
+			SlObject(&state, slt);
+			if (to_underlying(state.personality) >= DIRECTOR_PERSONALITY_COUNT) SlErrorCorrupt("Invalid personality in CPFD");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
 static const CPSMChunkHandler CPSM;
 static const CPSFChunkHandler CPSF;
+static const CPFDChunkHandler CPFD;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
 	CPCL,
 	CPSM,
 	CPSF,
+	CPFD,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

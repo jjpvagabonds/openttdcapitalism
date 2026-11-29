@@ -1,0 +1,433 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file finance_director.cpp The shell around the finance directors: personalities, the monthly
+ * review of every AI company, the execution of the decided actions and the diagnostics.
+ *
+ * The review builds a #DirectorSnapshot from the stock exchange's queries and the company's
+ * accounts, lets DecideDirectorActions() decide, and executes each action as an ordinary command
+ * of the company: Command<>::Do() under a backup of #_current_company, the way upstream's game loop
+ * acts for other companies (autoreplace in CallVehicleTicks(), towns building roads). It runs on
+ * every client in the same game-loop tick on the same game state, decides on game state only and
+ * draws from the game's random generator, so every client executes the same commands; nothing goes
+ * over the network.
+ */
+
+#include "../stdafx.h"
+#include "climate_func.h"
+#include "finance_director_base.h"
+#include "finance_director_calc.h"
+#include "finance_director_func.h"
+#include "stock_cmd.h"
+#include "stock_func.h"
+
+#include "../ai/ai_info.hpp"
+#include "../command_func.h"
+#include "../company_base.h"
+#include "../company_func.h"
+#include "../core/backup_type.hpp"
+#include "../core/random_func.hpp"
+#include "../debug.h"
+#include "../settings_type.h"
+#include "../timer/timer_game_economy.h"
+
+#include "../safeguards.h"
+
+CompanyStateTable<DirectorState> _director_states;
+
+/**
+ * Check whether the finance directors run: the corporate layer, the stock exchange and the
+ * directors' own setting are all on.
+ * @return True when AI companies have finance directors.
+ */
+bool IsFinanceDirectorEnabled()
+{
+	return _settings_game.corporate.enabled && _settings_game.corporate.finance_director && IsStockExchangeEnabled();
+}
+
+/**
+ * Get how readily the finance directors raid.
+ * @return The setting corporate.ai_finance_aggression.
+ */
+DirectorAggression GetFinanceDirectorAggression()
+{
+	const uint8_t value = _settings_game.corporate.ai_finance_aggression;
+	return value < DIRECTOR_AGGRESSION_COUNT ? static_cast<DirectorAggression>(value) : DirectorAggression::Normal;
+}
+
+/**
+ * Get the personality of a company's finance director.
+ * @param company The company.
+ * @return The personality; std::nullopt for an unknown company.
+ */
+std::optional<DirectorPersonality> GetFinanceDirectorPersonality(CompanyID company)
+{
+	if (!_director_states.Has(company)) return std::nullopt;
+	return _director_states.Get(company).personality;
+}
+
+/**
+ * Get the name of a personality, for the log and the console.
+ * @param personality The personality.
+ * @return Its name.
+ */
+std::string_view GetDirectorPersonalityName(DirectorPersonality personality)
+{
+	return GetDirectorProfile(personality).name;
+}
+
+/* The snapshot. */
+
+/**
+ * Get a company's operating costs per quarter, averaged over the last year.
+ * @param c The company.
+ * @return The costs; positive. The current quarter so far for a company without complete quarters.
+ */
+static Money GetQuarterlyOperatingCosts(const Company *c)
+{
+	const size_t quarters = std::min<size_t>(c->num_valid_stat_ent, DIRECTOR_COST_AVERAGE_QUARTERS);
+	if (quarters == 0) return std::max<Money>(-c->cur_economy.expenses, 0);
+	Money costs = 0;
+	for (size_t quarter = 0; quarter < quarters; quarter++) costs -= c->old_economy[quarter].expenses;
+	return std::max<Money>(MulDivSaturating(static_cast<int64_t>(costs), 1, static_cast<int64_t>(quarters), Rounding::Up), 0);
+}
+
+/**
+ * Get the largest amount of a range, as a count the director may use.
+ * @param range The range.
+ * @return Its maximum; 0 when empty.
+ */
+static int64_t GetRangeMax(const StockRange &range)
+{
+	return range.IsEmpty() ? 0 : range.max;
+}
+
+/**
+ * Describe a director's own company from its accounts and the exchange's queries.
+ * @param c The company.
+ * @return What its director sees of it.
+ */
+static DirectorOwnCompany GatherOwnCompany(const Company *c)
+{
+	const CompanyID id = c->index;
+	const StockQuoteInfo quote = GetStockQuote(id);
+	const StockShareholders holders = GetStockShareholders(id);
+
+	DirectorOwnCompany own;
+	own.id = id;
+	own.cash = c->money;
+	own.loan = c->current_loan;
+	own.max_loan = c->GetMaxLoan();
+	own.quarterly_costs = GetQuarterlyOperatingCosts(c);
+	own.quarters = c->num_valid_stat_ent;
+	own.annual_earnings = quote.annual_earnings;
+	own.listed = quote.listed;
+	own.price = quote.price;
+	own.fair_value = quote.fair_value;
+	own.total_shares = holders.total;
+	own.founder_shares = holders.founder;
+	own.public_float = holders.public_float;
+	own.held_by = holders.companies;
+	own.dividend_per_share = quote.dividend_per_share;
+	own.fortune = GetFounderFortune(id);
+	if (own.listed) {
+		own.issue_range = GetStockCapitalActionRange(id, StockCapitalAction::Issue);
+		own.buyback_range = GetStockCapitalActionRange(id, StockCapitalAction::Buyback);
+		own.injection_price = std::max(quote.price, quote.fair_value);
+	} else {
+		own.ipo_range = GetStockCapitalActionRange(id, StockCapitalAction::Ipo);
+	}
+	if (own.fortune > 0) own.injection_range = GetStockCapitalActionRange(id, StockCapitalAction::InjectFortune);
+	return own;
+}
+
+/**
+ * Describe another company as a director sees it.
+ * @param self The director's company.
+ * @param c The other company.
+ * @return What the director sees of it.
+ */
+static DirectorRival GatherRival(CompanyID self, const Company *c)
+{
+	const CompanyID id = c->index;
+	const StockQuoteInfo quote = GetStockQuote(id);
+	const StockShareholders holders = GetStockShareholders(id);
+
+	DirectorRival rival;
+	rival.id = id;
+	rival.human = !c->is_ai;
+	rival.listed = quote.listed;
+	rival.price = quote.price;
+	rival.fair_value = quote.fair_value;
+	rival.total_shares = holders.total;
+	rival.founder_shares = holders.founder;
+	rival.public_float = holders.public_float;
+	rival.held = holders.companies[self.base()];
+	rival.annual_earnings = quote.annual_earnings;
+	rival.dividend_yield = quote.dividend_yield;
+	rival.cash = c->money;
+	rival.loan = c->current_loan;
+	if (!rival.listed) return rival;
+
+	rival.buy_max = GetRangeMax(GetStockTradeRange(self, StockTradeAction::Buy, id));
+	if (rival.held > 0) rival.sell_max = GetRangeMax(GetStockTradeRange(self, StockTradeAction::Sell, id));
+	/* A merger quote values the target from its vehicles: ask only when the director controls it. */
+	if (GetStockStakeLevel(self, id) == StakeLevel::Control) {
+		const StockQuote merger = QuoteStockMerger(self, id);
+		rival.merger_allowed = merger.IsAllowed();
+		rival.merger_cost = merger.value;
+	}
+	return rival;
+}
+
+/**
+ * Check whether a company's board meets this month. Boards meet quarterly, each company in the
+ * month its index gives, so that not every director lists or sets dividends in the same month.
+ * @param company The company.
+ * @return True in the company's board month.
+ */
+static bool IsBoardMonth(CompanyID company)
+{
+	return (TimerGameEconomy::month + company.base()) % DIRECTOR_BOARD_INTERVAL_MONTHS == 0;
+}
+
+/**
+ * Build everything a director decides on.
+ * @param c The director's company.
+ * @param state Its director.
+ * @return The snapshot; draws one random number of the game.
+ */
+static DirectorSnapshot BuildSnapshot(const Company *c, const DirectorState &state)
+{
+	DirectorSnapshot snapshot;
+	snapshot.personality = state.personality;
+	snapshot.aggression = GetFinanceDirectorAggression();
+	snapshot.board_meeting = IsBoardMonth(c->index);
+	snapshot.phase = GetClimatePhase();
+	snapshot.market_multiple = GetMarketPriceEarningsMultiple();
+	snapshot.own = GatherOwnCompany(c);
+	for (const Company *other : Company::Iterate()) {
+		if (other->index != c->index) snapshot.rivals.push_back(GatherRival(c->index, other));
+	}
+	snapshot.memory = state.memory;
+	snapshot.random = Random();
+	return snapshot;
+}
+
+/* Execution. */
+
+/**
+ * Get the capital action of the exchange that executes a director's action on its own shares.
+ * @param kind The director's action; one on the company's own shares.
+ * @return The capital action.
+ */
+static StockCapitalAction GetCapitalAction(DirectorActionKind kind)
+{
+	switch (kind) {
+		case DirectorActionKind::Ipo: return StockCapitalAction::Ipo;
+		case DirectorActionKind::Issue: return StockCapitalAction::Issue;
+		case DirectorActionKind::Buyback: return StockCapitalAction::Buyback;
+		case DirectorActionKind::InjectFortune: return StockCapitalAction::InjectFortune;
+		case DirectorActionKind::SetDividend: return StockCapitalAction::SetDividend;
+		default: NOT_REACHED();
+	}
+}
+
+/**
+ * Ask the exchange whether it accepts an action now, as the command will.
+ * @param company The director's company.
+ * @param action The action.
+ * @return The exchange's quote.
+ */
+static StockQuote QuoteDirectorAction(CompanyID company, const DirectorAction &action)
+{
+	switch (action.kind) {
+		case DirectorActionKind::Buy: return QuoteStockTrade(company, StockTradeAction::Buy, action.other, ShareCount{action.amount});
+		case DirectorActionKind::Sell: return QuoteStockTrade(company, StockTradeAction::Sell, action.other, ShareCount{action.amount});
+		case DirectorActionKind::Merge: return QuoteStockMerger(company, action.other);
+		default: return QuoteStockCapitalAction(company, GetCapitalAction(action.kind), action.amount);
+	}
+}
+
+/**
+ * Execute an action as a command of the company, as the game loop does for other actors.
+ * @param company The director's company.
+ * @param action The action.
+ * @return The command's result.
+ */
+static CommandCost ExecuteDirectorAction(CompanyID company, const DirectorAction &action)
+{
+	AutoRestoreBackup cur_company(_current_company, company);
+	const DoCommandFlags execute{DoCommandFlag::Execute};
+	switch (action.kind) {
+		case DirectorActionKind::Buy: return Command<CMD_STOCK_TRADE>::Do(execute, StockTradeAction::Buy, action.other, ShareCount{action.amount});
+		case DirectorActionKind::Sell: return Command<CMD_STOCK_TRADE>::Do(execute, StockTradeAction::Sell, action.other, ShareCount{action.amount});
+		case DirectorActionKind::Merge: return Command<CMD_STOCK_CONTROL>::Do(execute, StockControlAction::Merge, action.other);
+		default: return Command<CMD_STOCK_CAPITAL>::Do(execute, GetCapitalAction(action.kind), action.amount);
+	}
+}
+
+/**
+ * Review one AI company: decide, remember, and execute the actions in order. Every action is
+ * logged at debug level 1 with its reason; an action the exchange refuses (which the decision
+ * rules should never produce) is logged and skipped.
+ * @param c The company.
+ */
+static void ReviewCompany(const Company *c)
+{
+	const CompanyID id = c->index;
+	DirectorState &state = _director_states.Get(id);
+	const DirectorSnapshot snapshot = BuildSnapshot(c, state);
+	const DirectorDecision decision = DecideDirectorActions(snapshot);
+	state.memory = decision.memory;
+
+	const std::string_view personality = GetDirectorPersonalityName(state.personality);
+	for (const DirectorAction &action : decision.actions) {
+		const StockQuote quote = QuoteDirectorAction(id, action);
+		if (!quote.IsAllowed()) {
+			Debug(corporate, 1, "Director {} ({}): refused ({}): {}", id, personality, GetStockRefusalName(quote.refusal), DescribeDirectorAction(action, snapshot));
+			continue;
+		}
+		/* The log shows the price the exchange charges, which values the company afresh, instead of the decision's estimate. */
+		DirectorAction executed = action;
+		if (action.kind != DirectorActionKind::SetDividend && action.kind != DirectorActionKind::InjectFortune && action.kind != DirectorActionKind::Merge) executed.price = quote.price;
+		Debug(corporate, 1, "Director {} ({}): {}", id, personality, DescribeDirectorAction(executed, snapshot));
+		const CommandCost result = ExecuteDirectorAction(id, action);
+		if (result.Failed()) Debug(corporate, 0, "Director {} ({}): the command failed after its quote was accepted", id, personality);
+		/* A merger ends the review: the target is gone, and so is part of the snapshot. */
+		if (action.kind == DirectorActionKind::Merge) break;
+	}
+}
+
+/** Monthly: every AI company's director reviews its company, in company order. */
+static void RunFinanceDirectors()
+{
+	if (!IsFinanceDirectorEnabled()) return;
+
+	/* A merger deletes a company: collect the reviewers first. */
+	std::vector<CompanyID> companies;
+	for (const Company *c : Company::Iterate()) {
+		if (c->is_ai && _director_states.Has(c->index)) companies.push_back(c->index);
+	}
+	for (CompanyID id : companies) {
+		if (Company::IsValidAiID(id)) ReviewCompany(Company::Get(id));
+	}
+}
+
+/* Lifecycle. */
+
+/**
+ * Format a director's raid target for the log.
+ * @param target The target, or invalid.
+ * @return The company number, or "none".
+ */
+static std::string FormatRaidTarget(CompanyID target)
+{
+	return target == CompanyID::Invalid() ? std::string{"none"} : fmt::format("{}", target);
+}
+
+/** Drop every director before a new game or a savegame load. */
+static void ResetFinanceDirectors()
+{
+	_director_states.ResetAll();
+}
+
+/**
+ * Give a new company its finance director, with a personality drawn from the game's random
+ * generator among those the fewest other AI companies have.
+ * @param company The new company.
+ */
+static void AddFinanceDirector(CompanyID company)
+{
+	DirectorPersonalityCounts existing{};
+	for (const Company *c : Company::Iterate()) {
+		if (c->index != company && c->is_ai && _director_states.Has(c->index)) existing[to_underlying(_director_states.Get(c->index).personality)]++;
+	}
+	DirectorState &state = _director_states.Create(company);
+	state.personality = DrawDirectorPersonality(Random(), existing);
+	Debug(corporate, 1, "Director {}: personality {}", company, GetDirectorPersonalityName(state.personality));
+}
+
+/**
+ * Drop a company's director, and every raid that aimed at the company.
+ * @param company The company being deleted.
+ */
+static void RemoveFinanceDirector(CompanyID company)
+{
+	_director_states.Remove(company);
+	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
+		if (_director_states.Has(id) && _director_states.Get(id).memory.raid_target == company) _director_states.Get(id).memory.raid_target = CompanyID::Invalid();
+	}
+}
+
+/**
+ * Give every company of a savegame without director data a director. Its personality is derived
+ * from the random part of the founder's name (CompanyProperties::president_name_2), which upstream
+ * drew when the company was founded and saves: identical on every client, so no client draws from
+ * the game's random generator during the load and none can fall out of step with the others.
+ */
+static void AfterLoadFinanceDirectors()
+{
+	uint derived = 0;
+	for (const Company *c : Company::Iterate()) {
+		if (_director_states.Has(c->index)) continue;
+		_director_states.Create(c->index).personality = DeriveDirectorPersonality(c->president_name_2 ^ c->index.base());
+		derived++;
+	}
+	const auto result = _director_states.Reconcile([](CompanyID company) { return Company::IsValidID(company); });
+	if (derived != 0) Debug(corporate, 1, "Director: {} companies without director data get personalities derived from their founders' names", derived);
+	if (result.dropped != 0) Debug(corporate, 0, "Director: dropped the directors of {} companies that do not exist", result.dropped);
+
+	for (CompanyID id = CompanyID::Begin(); id < MAX_COMPANIES; ++id) {
+		if (!_director_states.Has(id)) continue;
+		DirectorState &state = _director_states.Get(id);
+		if (state.memory.raid_target != CompanyID::Invalid() && !Company::IsValidID(state.memory.raid_target)) state.memory.raid_target = CompanyID::Invalid();
+		Debug(corporate, 2, "Director loaded: company {} {} raid target {} months eligible {} since cut {} since defence {}", id, GetDirectorPersonalityName(state.personality),
+				FormatRaidTarget(state.memory.raid_target), state.memory.months_eligible, state.memory.months_since_dividend_cut, state.memory.months_since_defence);
+	}
+}
+
+/**
+ * Get the name of the script that plays a company, for the log.
+ * @param c The company.
+ * @return The script's name; "human" for a company without one.
+ */
+static std::string_view GetScriptName(const Company *c)
+{
+	if (!c->is_ai) return "human";
+	if (c->ai_info == nullptr) return "unknown script";
+	return c->ai_info->GetName();
+}
+
+/** Yearly: one line per company with its director's view of it, to judge the simulation in headless runs. */
+static void LogFinanceDirectors()
+{
+	if (!IsFinanceDirectorEnabled()) return;
+	for (const Company *c : Company::Iterate()) {
+		if (!_director_states.Has(c->index)) continue;
+		const DirectorState &state = _director_states.Get(c->index);
+		const DirectorOwnCompany own = GatherOwnCompany(c);
+		const DirectorFinances finances = AssessDirectorFinances(own);
+		const BasisPoints founder = ToBasisPoints(own.founder_shares.base(), own.total_shares.base(), Rounding::Down);
+		Debug(corporate, 1, "Director {}: company {} ({}, {}): cash {}, loan {}, reserve {}, spare {}, {} founder {}.{:02}%, fortune {}, net worth {}, holdings {}, raid target {}",
+				TimerGameEconomy::year, c->index, GetDirectorPersonalityName(state.personality), GetScriptName(c), FormatDirectorMoney(own.cash), FormatDirectorMoney(own.loan),
+				FormatDirectorMoney(finances.reserve), FormatDirectorMoney(finances.spare), own.listed ? "listed" : "unlisted", founder.base() / BASIS_POINTS_PER_PERCENT,
+				founder.base() % BASIS_POINTS_PER_PERCENT, FormatDirectorMoney(own.fortune), FormatDirectorMoney(GetFounderNetWorth(c->index)),
+				FormatDirectorMoney(GetStockHoldingsMarketValue(c->index)), FormatRaidTarget(state.memory.raid_target));
+	}
+}
+
+extern const CorporateSubsystem _finance_director_subsystem{
+	.name = "finance director",
+	.reset = ResetFinanceDirectors,
+	.company_created = AddFinanceDirector,
+	.company_removed = RemoveFinanceDirector,
+	.after_load = AfterLoadFinanceDirectors,
+	.economy_month = RunFinanceDirectors,
+	.economy_year = LogFinanceDirectors,
+};

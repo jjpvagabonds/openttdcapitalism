@@ -117,7 +117,7 @@ struct TradeExecution {
 	Money fee = 0; ///< Broker fee on the value.
 };
 
-ShareCount GetDailyVolumeCap(ShareCount total_shares);
+ShareCount GetMonthlyVolumeCap(ShareCount total_shares);
 TradeExecution ExecuteAgainstFloat(SharePrice base_price, SharePrice order_pressure, ShareCount shares, ShareCount public_float, StockTradeAction side);
 SharePrice GetBuybackPrice(const TradeExecution &execution, SharePrice fair_value);
 

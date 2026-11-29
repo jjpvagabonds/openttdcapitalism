@@ -78,7 +78,7 @@ enum class StockRefusal : uint8_t {
 	CapitalCoolingOff, ///< Issues and buybacks must be some months apart, so no round trip goes through the public.
 	TooManyShares, ///< The company would have more shares than the exchange allows.
 	NotEnoughFloat, ///< The public does not hold that many shares.
-	DailyVolumeExceeded, ///< The trader has reached its daily volume in these shares.
+	MonthlyVolumeExceeded, ///< The trader has reached its monthly volume in these shares.
 	NotEnoughShares, ///< The trader does not hold that many shares.
 	NotEnoughCash, ///< The company cannot pay for the action.
 	NotEnoughFortune, ///< The founder's banked fortune is too small.

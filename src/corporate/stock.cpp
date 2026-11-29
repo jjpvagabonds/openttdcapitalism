@@ -26,6 +26,7 @@
 #include "../core/backup_type.hpp"
 #include "../core/random_func.hpp"
 #include "../debug.h"
+#include "../network/network.h"
 #include "../news_func.h"
 #include "../openttd.h"
 #include "../settings_type.h"
@@ -235,7 +236,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 	static constexpr std::array<std::string_view, to_underlying(StockRefusal::End)> NAMES{
 		"allowed", "exchange disabled", "invalid company", "invalid action", "invalid amount", "already listed", "not listed",
 		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
-		"too many shares", "not enough float", "daily volume exceeded", "not enough shares", "not enough cash",
+		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
@@ -289,7 +290,7 @@ static std::string DumpStock(CompanyID company)
 	std::string holdings;
 	for (CompanyID holder = CompanyID::Begin(); holder < MAX_COMPANIES; ++holder) {
 		if (issuer.holdings[holder] != 0) holdings += fmt::format(" {}:{}", holder, issuer.holdings[holder].base());
-		if (issuer.traded_today[holder] != 0) holdings += fmt::format(" today {}:{}", holder, issuer.traded_today[holder].base());
+		if (issuer.traded_this_month[holder] != 0) holdings += fmt::format(" month {}:{}", holder, issuer.traded_this_month[holder].base());
 	}
 	int64_t daily_sum = 0;
 	for (SharePrice price : issuer.daily_closes) daily_sum += price.base();
@@ -487,8 +488,57 @@ static void AbsorbCompany(CompanyID acquirer, CompanyID target)
 	DoAcquireCompany(t, true);
 }
 
+/** Whether a takeover moved the local player to the spectators since the end of the last game loop (see SyncCurrentCompanyAfterTakeover()). */
+static bool _local_player_bought_out = false;
+
 /**
- * Execute a merger; the command has checked it.
+ * Make the local player a spectator before upstream's acquisition absorbs their company. In a
+ * network game upstream does this itself (NetworkClientsToSpectators(), called from
+ * ChangeOwnershipOfCompanyItems()); in single player upstream would instead switch the player into
+ * another company, as if they had cheated their way into it.
+ */
+static void MoveLocalPlayerToSpectators()
+{
+	_local_player_bought_out = true;
+	if (_networking) return;
+	/* SetLocalCompany() expects the current company to be the local company. */
+	Backup<CompanyID> cur_company(_current_company, _local_company);
+	SetLocalCompany(COMPANY_SPECTATOR);
+	cur_company.Restore();
+}
+
+/**
+ * Re-synchronise the current company with the local company at the end of the game loop, after a
+ * takeover of the local player's company. A takeover executed inside the game loop (by a finance
+ * director, or by a console script scheduled for the next month) changes the local company there,
+ * but the game loop restores the current company it started with, the company that is gone.
+ * Upstream's network command queue resets the current company in the same way after commands that
+ * may change the local company.
+ */
+void SyncCurrentCompanyAfterTakeover()
+{
+	if (!_local_player_bought_out) return;
+	_local_player_bought_out = false;
+	_current_company = _local_company;
+}
+
+/**
+ * Tell the local player that their company was taken over, by whom and what it paid them.
+ * Local display only: every client executes the merger, each tells its own player.
+ * @param acquirer The company that took it over.
+ * @param payout What the founder's shares were bought out for, paid into the fortune.
+ * @param net_worth The founder's final net worth: the whole fortune.
+ */
+static void AnnounceLocalPlayerBoughtOut(CompanyID acquirer, Money payout, Money net_worth)
+{
+	Debug(corporate, 1, "Stock: the local player's company was taken over by company {}; the founder was paid {} and retires with {}, the player is a spectator now", acquirer, payout, net_worth);
+	if (_game_mode == GM_MENU) return;
+	AddNewsItem(GetEncodedString(STR_STOCK_NEWS_LOCAL_COMPANY_TAKEN_OVER, GetStockCompanyName(acquirer), payout, net_worth), NewsType::Economy, NewsStyle::Normal, {});
+}
+
+/**
+ * Execute a merger; the command has checked it. When the target is the local player's company,
+ * the player becomes a spectator and is told what happened; their founder retires with the payout.
  * @param acquirer The controlling shareholder.
  * @param target The company to absorb.
  */
@@ -496,14 +546,23 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 {
 	const StockMergerRequest request = MakeStockMergerRequest(acquirer, target);
 	const StockQuote quote = _stock_market.QuoteMerger(request);
+	const Money fortune_before = _stock_market.Get(target).fortune;
 	const StockSettlement settlement = _stock_market.ExecuteMerger(request, DescribeFounder(target, FounderExit::Merger));
 	BookStockCashFlows(settlement);
 	Debug(corporate, 1, "Stock: company {} merges company {}: {} shares bought out at {}, paid {}", acquirer, target, quote.shares.base(), FormatSharePrice(quote.price), quote.value);
+
+	Money founder_payout = 0;
+	for (const StockCashFlow &flow : settlement.flows) {
+		if (flow.party == StockParty::Founder && flow.company == target) founder_payout += flow.amount;
+	}
+	const bool local_player = target == _local_company;
+	if (local_player) MoveLocalPlayerToSpectators();
 
 	AbsorbCompany(acquirer, target);
 
 	RevalueStockParties(settlement);
 	AnnounceStakeChanges(settlement);
+	if (local_player) AnnounceLocalPlayerBoughtOut(acquirer, founder_payout, fortune_before + founder_payout);
 	CheckStockConsistency("after a merger");
 }
 
@@ -582,7 +641,7 @@ static void AfterLoadStockMarket()
 
 /* Periodic work. */
 
-/** Daily: prices step towards fair value with climate-dependent noise; daily volumes reset. */
+/** Daily: prices step towards fair value with climate-dependent noise. */
 static void StockEconomyDay()
 {
 	if (!IsStockExchangeEnabled()) return;
@@ -591,10 +650,13 @@ static void StockEconomyDay()
 		if (!_stock_market.HasCompany(c->index) || !_stock_market.Get(c->index).listed) continue;
 		_stock_market.AdvanceDay(c->index, DrawDailyNoise(Random(), amplitude));
 	}
-	_stock_market.ResetDailyVolumes();
 }
 
-/** Monthly: record the monthly closes and value every company (on quarter days the quarterly work does, after the dividends). */
+/**
+ * Monthly: record the monthly closes, renew every trader's monthly volume and value every company
+ * (on quarter days the quarterly work does, after the dividends). Runs before the finance directors,
+ * which therefore trade with the whole volume of the new month.
+ */
 static void StockEconomyMonth()
 {
 	_stock_market.AdvanceMonth();

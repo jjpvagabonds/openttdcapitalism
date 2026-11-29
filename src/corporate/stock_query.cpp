@@ -146,7 +146,7 @@ StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action,
 
 /**
  * Get the amounts a capital action accepts now: the share counts of an IPO or issue, the shares a
- * buyback can take today and pay for, the fortune an injection can use, and the largest dividend
+ * buyback can still take this month and pay for, the fortune an injection can use, and the largest dividend
  * per share the current cash pays for one quarter (higher dividends are accepted, but may be missed).
  * @param company The acting company.
  * @param action The action.
@@ -175,7 +175,7 @@ StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID 
 }
 
 /**
- * Get the share counts a trade accepts now: limited by the float (or the holding), the daily volume and the cash.
+ * Get the share counts a trade accepts now: limited by the float (or the holding), the volume left this month and the cash.
  * @param trader The trading company.
  * @param action Buy or sell.
  * @param issuer The company whose shares are traded.
@@ -225,7 +225,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::CapitalCoolingOff: return STR_ERROR_STOCK_COOLING_OFF;
 		case StockRefusal::TooManyShares: return STR_ERROR_STOCK_TOO_MANY_SHARES;
 		case StockRefusal::NotEnoughFloat: return STR_ERROR_STOCK_NOT_ENOUGH_FLOAT;
-		case StockRefusal::DailyVolumeExceeded: return STR_ERROR_STOCK_DAILY_VOLUME;
+		case StockRefusal::MonthlyVolumeExceeded: return STR_ERROR_STOCK_MONTHLY_VOLUME;
 		case StockRefusal::NotEnoughShares: return STR_ERROR_STOCK_NOT_ENOUGH_SHARES;
 		case StockRefusal::NotEnoughCash: return STR_ERROR_STOCK_NOT_ENOUGH_CASH;
 		case StockRefusal::NotEnoughFortune: return STR_ERROR_STOCK_NOT_ENOUGH_FORTUNE;

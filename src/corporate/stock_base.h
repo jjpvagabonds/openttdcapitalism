@@ -36,9 +36,9 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target);
 void ExecuteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount);
 void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
 void ExecuteStockMerger(CompanyID acquirer, CompanyID target);
+void SyncCurrentCompanyAfterTakeover();
 
 std::string FormatSharePrice(SharePrice price);
-std::string_view GetStockRefusalName(StockRefusal refusal);
 
 void RegisterStockConsoleCommands();
 

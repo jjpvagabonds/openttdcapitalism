@@ -81,6 +81,7 @@
 #include "timer/timer_game_tick.h"
 #include "social_integration.h"
 #include "core/string_consumer.hpp"
+#include "corporate/corporate_hooks.h" // MAGNATE: fork hook at the end of the game loop
 
 #include "linkgraph/linkgraphschedule.h"
 
@@ -1280,6 +1281,7 @@ void StateGameLoop()
 		CallWindowGameTickEvent();
 		NewsLoop();
 		cur_company.Restore();
+		CorporateOnStateGameLoopEnd(); // MAGNATE: a takeover of the local company in the game loop made the player a spectator; current company follows
 	}
 
 	assert(IsLocalCompany());

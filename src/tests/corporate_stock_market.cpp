@@ -232,12 +232,11 @@ public:
 			for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
 				if (this->market.HasCompany(company)) this->market.AdvanceDay(company, BasisPoints{0});
 			}
-			this->market.ResetDailyVolumes();
 		}
 	}
 
 	/**
-	 * Let months pass (cooling-off, monthly closes).
+	 * Let months pass (monthly volumes, cooling-off, monthly closes).
 	 * @param months Number of months.
 	 */
 	void Months(int months)
@@ -257,20 +256,27 @@ public:
 		return result;
 	}
 
+	/** Let a month of thirty days pass. */
+	void NextMonth()
+	{
+		this->Days(30);
+		this->Months(1);
+	}
+
 	/**
-	 * Buy shares of an issuer day by day, as much as allowed, until a stake is reached.
+	 * Buy shares of an issuer month by month, as much as allowed, until a stake is reached.
 	 * @param trader The buyer.
 	 * @param issuer The issuer.
 	 * @param target_shares The stake to reach.
 	 */
 	void BuildStake(CompanyID trader, CompanyID issuer, int64_t target_shares)
 	{
-		for (int day = 0; day < 1'000 && this->market.Get(issuer).holdings[trader] < target_shares; day++) {
+		for (int month = 0; month < 1'000 && this->market.Get(issuer).holdings[trader] < target_shares; month++) {
 			const StockRange range = this->market.GetTradeRange({trader, StockTradeAction::Buy, issuer, ShareCount{0}, this->cash[trader]});
 			REQUIRE_FALSE(range.IsEmpty());
 			const int64_t missing = target_shares - this->market.Get(issuer).holdings[trader].base();
 			REQUIRE(this->Trade(trader, StockTradeAction::Buy, issuer, std::min(range.max, missing)).IsAllowed());
-			this->Days(1);
+			this->NextMonth();
 		}
 		REQUIRE(this->market.Get(issuer).holdings[trader] >= target_shares);
 	}
@@ -381,7 +387,7 @@ TEST_CASE("Stock market - lifecycle: IPO, trading, dividends, stake building and
 	CHECK(economy.public_money - public_before == Money{economy.market.Get(ALPHA).public_shares.base() / 2});
 	CHECK(economy.TotalMoney() == total);
 
-	/* Beta builds a controlling stake, 5 % of the shares a day at most; every threshold is announced. */
+	/* Beta builds a controlling stake, 5 % of the shares a month at most; every threshold is announced. */
 	const int64_t control = alpha_total.base() / 2 + 1;
 	economy.BuildStake(BETA, ALPHA, control);
 	std::vector<StakeLevel> levels;
@@ -434,7 +440,7 @@ TEST_CASE("Stock market - merger settles cross-holdings", "[corporate]")
 	REQUIRE(economy.Trade(ALPHA, StockTradeAction::Buy, BETA, 300).IsAllowed());
 	REQUIRE(economy.Trade(ALPHA, StockTradeAction::Buy, GAMMA, 400).IsAllowed());
 	REQUIRE(economy.Trade(GAMMA, StockTradeAction::Buy, ALPHA, 500).IsAllowed());
-	economy.Days(1);
+	economy.NextMonth();
 	/* Beta holds 22 % of Gamma, so Alpha's 400 will lift it to the tender threshold of 25 %. */
 	economy.BuildStake(BETA, GAMMA, 3'100);
 	economy.BuildStake(BETA, ALPHA, economy.market.Get(ALPHA).total_shares.base() / 2 + 1);
@@ -483,25 +489,63 @@ TEST_CASE("Stock market - a merger needs control and the cash for it", "[corpora
 	CHECK(economy.Merge(ALPHA, BETA).refusal == StockRefusal::NotListed);
 }
 
-TEST_CASE("Stock market - daily volume cap", "[corporate]")
+TEST_CASE("Stock market - monthly volume cap", "[corporate]")
 {
 	TestEconomy economy;
 	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
 	economy.Found(BETA, 20'000'000, 0, 0);
 	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, 6'000).IsAllowed());
 
-	const int64_t cap = GetDailyVolumeCap(economy.market.Get(ALPHA).total_shares).base();
+	const int64_t cap = GetMonthlyVolumeCap(economy.market.Get(ALPHA).total_shares).base();
 	CHECK(cap == 800);
-	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, cap + 1).refusal == StockRefusal::DailyVolumeExceeded);
+	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, cap + 1).refusal == StockRefusal::MonthlyVolumeExceeded);
 	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, cap - 100).IsAllowed());
-	/* Sales count towards the same daily volume. */
+	/* Sales count towards the same volume. */
 	REQUIRE(economy.Trade(BETA, StockTradeAction::Sell, ALPHA, 50).IsAllowed());
-	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 51).refusal == StockRefusal::DailyVolumeExceeded);
+	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 51).refusal == StockRefusal::MonthlyVolumeExceeded);
 	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 50).IsAllowed());
-	/* The next day the volume is available again. */
-	economy.Days(1);
+	CHECK(economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]}).IsEmpty());
+	/* Days pass, but the volume is per month. */
+	economy.Days(30);
+	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 1).refusal == StockRefusal::MonthlyVolumeExceeded);
+	/* A new month makes the whole volume available again, to the trade and to its range. */
+	economy.Months(1);
+	CHECK(economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]}).max == cap);
 	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, cap).IsAllowed());
-	CHECK(economy.Trade(BETA, StockTradeAction::Sell, ALPHA, 1).refusal == StockRefusal::DailyVolumeExceeded);
+	CHECK(economy.Trade(BETA, StockTradeAction::Sell, ALPHA, 1).refusal == StockRefusal::MonthlyVolumeExceeded);
+
+	/* The issuer's buybacks have a monthly volume of their own. */
+	economy.Months(STOCK_CAPITAL_COOLING_OFF_MONTHS);
+	const StockRange buyback = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::Buyback, 0));
+	CHECK(buyback.max == cap);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Buyback, cap).IsAllowed());
+	CHECK(economy.Capital(ALPHA, StockCapitalAction::Buyback, 1).refusal == StockRefusal::MonthlyVolumeExceeded);
+}
+
+TEST_CASE("Stock market - control from nothing takes most of a year, the disclosures months apart", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 50'000'000, 0, 0);
+	FloatMajority(economy, ALPHA);
+
+	/* Beta buys the whole monthly volume every month and notes when it crosses each threshold. */
+	std::vector<std::pair<StakeLevel, int>> crossings;
+	int month = 0;
+	for (; month < 24 && GetStakeLevel(economy.market.Get(ALPHA).holdings[BETA], economy.market.Get(ALPHA).total_shares) < StakeLevel::Control; month++) {
+		economy.stake_changes.clear();
+		const StockRange range = economy.market.GetTradeRange({BETA, StockTradeAction::Buy, ALPHA, ShareCount{0}, economy.cash[BETA]});
+		REQUIRE_FALSE(range.IsEmpty());
+		REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, range.max).IsAllowed());
+		for (const StakeChange &change : economy.stake_changes) crossings.emplace_back(change.after, month);
+		economy.NextMonth();
+	}
+	/* Control takes eleven monthly purchases; every threshold is crossed in a month of its own, the last two most of a year after the first. */
+	CHECK(month == 11);
+	REQUIRE(crossings.size() == 4);
+	for (size_t i = 0; i < crossings.size(); i++) CHECK(crossings[i].first == static_cast<StakeLevel>(i + 1));
+	for (size_t i = 1; i < crossings.size(); i++) CHECK(crossings[i].second > crossings[i - 1].second);
+	CHECK(crossings.back().second - crossings.front().second >= 8);
 }
 
 TEST_CASE("Stock market - a buy and sell round trip loses at least the fees", "[corporate]")
@@ -555,7 +599,7 @@ TEST_CASE("Stock market - issue then buyback: no round trip through the public",
 		CHECK(buyback.price >= net_issue_price);
 		spent -= buyback.cash;
 		bought += buyback.shares;
-		economy.Days(1);
+		economy.Months(1);
 	}
 	CHECK(spent > ipo.cash);
 	/* And an issue right after a buyback is refused too. */
@@ -621,7 +665,7 @@ TEST_CASE("Stock market - colluding companies cannot extract money from the publ
 	const Money colluders = economy.cash[BETA] + economy.cash[GAMMA];
 	const Money public_before = economy.public_money;
 
-	/* Beta pumps, Gamma sells into the pump, then they swap roles; a hundred days of it. */
+	/* Beta pumps, Gamma sells into the pump, then they swap roles; a hundred months of it. */
 	StockTestRandom random(77);
 	for (int day = 0; day < 100; day++) {
 		const CompanyID buyer = day % 2 == 0 ? BETA : GAMMA;
@@ -630,15 +674,15 @@ TEST_CASE("Stock market - colluding companies cannot extract money from the publ
 		economy.Trade(buyer, StockTradeAction::Buy, ALPHA, shares);
 		const int64_t held = economy.market.Get(ALPHA).holdings[seller].base();
 		if (held > 0) economy.Trade(seller, StockTradeAction::Sell, ALPHA, std::min<int64_t>(held, shares));
-		economy.Days(1);
+		economy.NextMonth();
 	}
 	/* Sell everything left and see where the money went. */
-	for (int day = 0; day < 20; day++) {
+	for (int month = 0; month < 20; month++) {
 		for (CompanyID seller : {BETA, GAMMA}) {
-			const int64_t held = std::min(economy.market.Get(ALPHA).holdings[seller].base(), GetDailyVolumeCap(economy.market.Get(ALPHA).total_shares).base());
+			const int64_t held = std::min(economy.market.Get(ALPHA).holdings[seller].base(), GetMonthlyVolumeCap(economy.market.Get(ALPHA).total_shares).base());
 			if (held > 0) REQUIRE(economy.Trade(seller, StockTradeAction::Sell, ALPHA, held).IsAllowed());
 		}
-		economy.Days(1);
+		economy.NextMonth();
 	}
 	REQUIRE(economy.market.Get(ALPHA).holdings[BETA] == 0);
 	REQUIRE(economy.market.Get(ALPHA).holdings[GAMMA] == 0);
@@ -738,7 +782,7 @@ TEST_CASE("Stock market - holdings are valued at fair value, so trades cannot in
 	const SharePrice fair_value = economy.market.Get(ALPHA).valuation.fair_value;
 	CHECK(economy.market.GetHoldingsFairValue(BETA) == GetSharesValue(ShareCount{800}, fair_value, Rounding::Down));
 	/* Buying more pushes the market price up, but neither the issuer's fair value nor what the shares count for. */
-	economy.Days(1);
+	economy.Months(1);
 	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 800).IsAllowed());
 	CHECK(economy.market.Get(ALPHA).valuation.fair_value == fair_value);
 	CHECK(economy.market.GetHoldingsFairValue(BETA) == GetSharesValue(ShareCount{1'600}, fair_value, Rounding::Down));

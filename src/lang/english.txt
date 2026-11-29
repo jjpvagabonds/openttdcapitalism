@@ -5988,6 +5988,13 @@ STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE                     :Business cycle:
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy go through recovery, expansion, boom, recession and depression, which move interest rates, share prices and demand. While it is on, the cycle decides when recessions happen; the "Recessions" setting still decides whether production drops during a depression. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, a founder's net worth is the company's book value. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR                   :Finance directors for AI companies: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR_HELPTEXT          :AI scripts know nothing of the stock exchange. When on, a built-in finance director runs the corporate finances of every AI company: it lists the company, pays dividends, issues and buys back shares, invests in rivals, takes over vulnerable companies and defends against raiders, through the same orders a player gives. Each director has a personality: conservative, opportunist or raider
+STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION              :Aggression of AI finance directors: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_HELPTEXT     :How readily AI finance directors build stakes in other companies to take them over. Passive: never; they still list, pay dividends, invest and defend. Normal: raiders take over AI and human companies whose founders hold less than half of the shares. Aggressive: raids start on dearer targets and commit more cash, and opportunists raid bargains too
+STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_PASSIVE      :Passive
+STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_NORMAL       :Normal
+STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION_AGGRESSIVE   :Aggressive
 
 # Economic climate news
 STR_CLIMATE_NEWS_RECOVERY                                       :{BIG_FONT}{BLACK}Economy on the Mend!{}{}Interest rates are low and share prices are cheap: a good time to borrow and invest
@@ -6003,6 +6010,7 @@ STR_STOCK_NEWS_STAKE_RAISED                                     :{BIG_FONT}{BLAC
 STR_STOCK_NEWS_STAKE_REDUCED                                    :{BIG_FONT}{BLACK}Stake Reduced!{}{}{RAW_STRING} now holds less than {NUM}% of {RAW_STRING}
 STR_STOCK_NEWS_CONTROL_GAINED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Takes Control of {RAW_STRING}!{}{}With more than half of the shares it may now merge the two companies
 STR_STOCK_NEWS_CONTROL_LOST                                     :{BIG_FONT}{BLACK}Control Lost!{}{}{RAW_STRING} no longer holds more than half of {RAW_STRING}
+STR_STOCK_NEWS_LOCAL_COMPANY_TAKEN_OVER                         :{BIG_FONT}{BLACK}Your Company Has Been Taken Over!{}{}{RAW_STRING} bought your shares for {CURRENCY_LONG}. You retire with {CURRENCY_LONG} and watch as a spectator
 
 # Stock exchange errors
 STR_ERROR_STOCK_ACTION_FAILED                                   :{WHITE}Stock exchange order failed...
@@ -6020,7 +6028,7 @@ STR_ERROR_STOCK_ISSUE_ALLOWANCE                                 :{WHITE}... the 
 STR_ERROR_STOCK_COOLING_OFF                                     :{WHITE}... too soon after the last share issue or buyback
 STR_ERROR_STOCK_TOO_MANY_SHARES                                 :{WHITE}... the company would have too many shares
 STR_ERROR_STOCK_NOT_ENOUGH_FLOAT                                :{WHITE}... the public does not hold that many shares
-STR_ERROR_STOCK_DAILY_VOLUME                                    :{WHITE}... today's trading limit in these shares is reached
+STR_ERROR_STOCK_MONTHLY_VOLUME                                  :{WHITE}... this month's trading limit in these shares is reached
 STR_ERROR_STOCK_NOT_ENOUGH_SHARES                               :{WHITE}... the company does not hold that many shares
 STR_ERROR_STOCK_NOT_ENOUGH_CASH                                 :{WHITE}... not enough cash
 STR_ERROR_STOCK_NOT_ENOUGH_FORTUNE                              :{WHITE}... the founder's fortune is too small

@@ -53,7 +53,7 @@ struct StockIssuer {
 	ShareCount issue_allowance_base = STOCK_FOUNDER_SHARES; ///< Shares outstanding at the start of the economy year (or at the IPO); the issue allowance is a share of it.
 	uint8_t months_since_issue = UINT8_MAX; ///< Months since the last issue or IPO (saturating).
 	uint8_t months_since_buyback = UINT8_MAX; ///< Months since the last buyback (saturating).
-	CompanyShares traded_today{}; ///< Shares of this issuer each company bought and sold today; the issuer's own entry counts its buybacks.
+	CompanyShares traded_this_month{}; ///< Shares of this issuer each company bought and sold this month; the issuer's own entry counts its buybacks.
 
 	/**
 	 * Corrections of upstream's quarterly profit for valuations, per quarter ([0] the current quarter,
@@ -147,7 +147,6 @@ public:
 	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
 
 	void AdvanceDay(CompanyID company, BasisPoints noise);
-	void ResetDailyVolumes();
 	void AdvanceMonth();
 	void ShiftQuarter();
 	DividendResult PayDividend(CompanyID company, Money available_cash);

@@ -74,6 +74,7 @@ StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID 
 StockRange GetStockTradeRange(CompanyID trader, StockTradeAction action, CompanyID issuer);
 StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target);
 StringID GetStockRefusalMessage(StockRefusal refusal);
+std::string_view GetStockRefusalName(StockRefusal refusal);
 
 Money GetFounderFortune(CompanyID company);
 Money GetFounderNetWorth(CompanyID company);

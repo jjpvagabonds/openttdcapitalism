@@ -13,6 +13,7 @@
 #include "corporate_hooks.h"
 #include "corporate_save_version.h"
 #include "corporate_subsystem.h"
+#include "finance_director_base.h"
 #include "ledger_base.h"
 #include "stock_base.h"
 #include "stock_func.h"
@@ -33,6 +34,7 @@ static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_ledger_subsystem,
 	&_climate_subsystem,
 	&_stock_subsystem,
+	&_finance_director_subsystem,
 };
 
 /**
@@ -107,6 +109,11 @@ bool CorporateBlocksHostileTakeover()
 void CorporateRegisterConsoleCommands()
 {
 	RegisterStockConsoleCommands();
+}
+
+void CorporateOnStateGameLoopEnd()
+{
+	SyncCurrentCompanyAfterTakeover();
 }
 
 /**

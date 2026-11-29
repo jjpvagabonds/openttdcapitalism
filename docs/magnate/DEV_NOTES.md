@@ -17,7 +17,8 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/ledger_*.h`, `ledger.cpp`, `ledger_calc.cpp` | Corporate ledger and the money gateway |
 | `src/corporate/climate_*.h`, `climate.cpp`, `climate_calc.cpp` | Economic climate: business cycle, base rate, sentiment, demand (see "Climate") |
 | `src/corporate/stock_*.h`, `stock*.cpp` | Stock exchange (see "Stock exchange") |
-| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders) |
+| `src/corporate/finance_director*.h/.cpp` | Finance directors of the AI companies (see "Finance director") |
+| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
 ## Upstream touchpoints (`git grep -n "MAGNATE:"`)
@@ -37,6 +38,7 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` | The three commands of the exchange. |
 | `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
 | `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console command `stock`. |
+| `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
 | `timer/timer_game_common.h` | `Priority::CORPORATE` | Last priority, see "Timing" below. |
 | `saveload/saveload.cpp` | `_corporate_chunk_handlers` (extern + last table entry) | Last, so `PLYR` (companies) is loaded before fork chunks. |
@@ -65,10 +67,14 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 * `economy_year` runs after upstream shifted `yearly_expenses`. The ledger is first in the subsystem
   table, so it shifts first; later systems' yearly flows land in the new year. Month/quarter flows on
   the first day of a year run before the shift and land in the closing year (as upstream's).
-* One timer per (trigger, priority) is asserted (`TimerManager::Validate`) — but asserts are off in
-  the dev build, and timers with equal priority are ordered by object address (ASLR: differs between
-  clients, i.e. a desync). **Never add another `IntervalTimer<TimerGameEconomy>` with
-  `Priority::CORPORATE`**; use the subsystem callbacks, whose order the subsystem table fixes.
+* One timer per (trigger, priority) is asserted (`TimerManager::Validate`), and timers with equal
+  priority are ordered by object address (ASLR: differs between clients, i.e. a desync). **Never
+  add another `IntervalTimer<TimerGameEconomy>` with `Priority::CORPORATE`**; use the subsystem
+  callbacks, whose order the subsystem table fixes.
+* On the first day of a quarter all `economy_month` callbacks run before all `economy_quarter`
+  callbacks: the finance directors (month) review before the dividends are paid and before the
+  quarterly revaluation (quarter). On those days the stored valuations are a month old, by design:
+  nobody trades on quarterly results before the market has reacted to them.
 * Periodic callbacks are skipped while `_settings_game.corporate.enabled` is false (it is
   `NewgameOnly`, so it cannot flip during a game). Lifecycle callbacks always run.
 
@@ -79,7 +85,7 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    Designated initialisers must follow member order; unused callbacks stay nullptr.
 3. Declare it in `<sys>_base.h`; add `&_foo_subsystem,` to `_corporate_subsystems[]` in
    `corporate_hooks.cpp` after every subsystem it depends on. Removal runs in reverse order.
-   Table today: ledger, climate, stock.
+   Table today: ledger, climate, stock, finance director.
 4. `after_load` must cope with its chunk being absent (stock or older fork save): call
    `table.Reconcile([](CompanyID c) { return Company::IsValidID(c); })` and fill globals with defaults.
    It must change nothing for a complete savegame of the current version: a client joining a
@@ -176,7 +182,7 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    ranges, ownership) and return `CommandCost(STR_ERROR_…)`; change state only under
    `if (flags.Test(DoCommandFlag::Execute))`. Money: see "move money". GUI: `Command<CMD_FOO>::Post(STR_ERROR_…, args…)`.
 6. Test run and execution must return **the same** `CommandCost` (cost and failure):
-   `InternalExecuteProcessResult` asserts it (compiled out in the dev build, so nothing tells you).
+   `InternalExecuteProcessResult` asserts it (a message box in the dev build, see Traps).
    The pattern that guarantees it: one query function computes the quote (validation and terms)
    from game state; the command calls it in both runs and executes the same request under
    `Execute`; the GUI calls the same query. Money moved through the ledger means returning
@@ -184,8 +190,10 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 7. Unit-test a command by calling `CmdFoo(DoCommandFlags{}, …)` and then
    `CmdFoo(DoCommandFlags{DoCommandFlag::Execute}, …)` under an `AutoRestoreBackup` of
    `_current_company` (see `src/tests/corporate_stock_shell.cpp`).
-8. Game-loop code (the finance director) runs a command with `Command<CMD_FOO>::Do(DoCommandFlag::Execute, …)`
-   under a backup of `_current_company`; players' actions are `Post`ed.
+8. Game-loop code (the finance director) runs a command with `Command<CMD_FOO>::Do(DoCommandFlags{DoCommandFlag::Execute}, …)`
+   under a backup of `_current_company` (`ExecuteDirectorAction()` in `finance_director.cpp`), as
+   upstream's autoreplace (`CallVehicleTicks()`) and towns do: every client runs it in the same tick,
+   nothing goes over the network. Players' actions are `Post`ed. `Do()` runs the test run first.
 
 ## Recipe: add a string
 
@@ -300,7 +308,12 @@ months (`GetStockPriceHistory`).
   **12 months apart** (plan: no such rule) — otherwise issue-then-buyback after a dip is a pump.
 * Founder injection: listed → new founder shares at **max(market, fair value)** (plan: market) so
   dumping the price first gains nothing; unlisted → cash only (the founder owns it all already).
-* Trades: 1 % broker fee, 5 % of total shares per trader per issuer per day (buys and sells count).
+* Trades: 1 % broker fee, 5 % of total shares per trader per issuer per **month** (buys and sells
+  count; a company's buybacks count against its own monthly volume). The plan had it per day, but a
+  game day lasts about two real seconds, so a raider went from nothing to control within a minute.
+  Per month, control from nothing takes eleven months and the 5/10/25/50 % disclosures arrive
+  months apart. The volumes renew in the stock exchange's `economy_month`, before the finance
+  directors trade.
 * Dividends: paid at the quarter in company order; founder → fortune, public → out, companies →
   `DividendsReceived`; unaffordable → missed (record penalty). A token dividend (< 1 % yield)
   builds no streak.
@@ -310,6 +323,14 @@ months (`GetStockPriceHistory`).
   move to the acquirer, then upstream's `DoAcquireCompany()` absorbs it. Upstream's hostile
   takeover is blocked while the exchange is open; a bankruptcy sale writes the shares off and gives
   the target's holdings to the buyer. A deleted company's holdings return to the public float.
+* Merger of the local player's company (`ExecuteStockMerger()`): upstream's acquisition would switch
+  a single player into another company (`ChangeOwnershipOfCompanyItems()`, "cheated to AI
+  company"), so the shell makes the player a spectator first; in a network game upstream itself
+  moves the company's clients to the spectators (`NetworkClientsToSpectators()`, also on the
+  affected client). Either way the player's founder retires with the payout, a news item tells the
+  player who bought them out and for how much, and `CorporateOnStateGameLoopEnd()` re-synchronises
+  the current company when this happened inside the game loop. A later load of that single-player
+  save gives the player a new, empty company (upstream's "first playable company").
 * Fair value = book + 60 % × earnings value (plan: 40 % book + 60 % earnings value): with only 40 %
   of book value, cash counts 40 pence in the pound, so paying a dividend *raised* the founder's net
   worth and an issue followed by a buyback made money from the public.
@@ -339,25 +360,123 @@ quotes walk the vehicles: call them on demand, not every frame.
 **Off** (`corporate.stock_exchange`, new-game only, default on): every action is refused with
 `ExchangeDisabled`, prices stand still, valuations still run monthly so the net worth is the book
 value. **Saves**: `CPSM` (one entry per company: registry, prices, valuation, dividend record,
-allowances, daily volumes, profit adjustments, fortune, histories), `CPSF` (retired founders);
+allowances, monthly volumes, profit adjustments, fortune, histories), `CPSF` (retired founders);
 `CSV_STOCK_EXCHANGE`. Savegames without them (stock, M0, M1-A) start every company unlisted with
-founder shares only, valued from the game state; a complete save loads unchanged.
+founder shares only, valued from the game state; a complete save loads unchanged. M1-B saves kept
+the volume of the current day as `traded_today`; it is skipped on load (`CSV_FINANCE_DIRECTOR`), so
+such a save starts its month with the whole volume.
 
 **How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_stock_calc.cpp` (formulas),
 `corporate_stock_market.cpp` (scenarios on the model, with exact conservation of money and the
 round-trip and manipulation tests), `corporate_stock_shell.cpp` (commands with real companies, the
 ledger, upstream's company value). In a real game: fetch WrightAI (see Traps) into
-`build/stock_scenario/ai`, then `sh dev/stock_scenario.sh` (prints `STOCK SCENARIO OK`; ~10 s): eight
+`build/stock_scenario/ai`, then `sh dev/stock_scenario.sh` (prints `STOCK SCENARIO OK`; ~1.5 min): eight
 headless years with IPOs, monthly stake building, issues, an injection, dividends and a merger through
-`DoAcquireCompany()`, then save → load → save must give an identical level-2 dump. Logs and saves
-are in `build/stock_scenario/runs/`. By hand: `stock` in the console (`stock` alone prints the usage;
+`DoAcquireCompany()`, then save → load → save must give an identical level-2 dump. Twelve extra AIs
+fill every slot in the last month of the first four years, so the loaded game has no slot for a
+human company and the local player plays company 1, which the merger takes over (the spectator
+fix, with assertions on). The finance directors are off there (`[corporate] finance_director =
+false` in its `openttd.cfg`). Logs and saves are in `build/stock_scenario/runs/`. By hand: `stock` in the console (`stock` alone prints the usage;
 company ids as in the company list; `max` takes the largest amount allowed now). An M1-A save prints
 `Stock: N companies without stock data start unlisted` at debug level 1.
 
+## Finance director (`finance_director_func.h`)
+
+Script AIs know nothing of the corporate layer; every AI company gets a built-in finance director
+that acts on the exchange through the same commands a player posts.
+
+| File | Role |
+|------|------|
+| `finance_director_type.h` | Personalities, aggression levels, `DirectorSnapshot` (what a director sees), `DirectorAction` (kind, amount, reason, the figure behind it), `DirectorMemory`, `DirectorState` |
+| `finance_director_balance.h` | Every tunable: one row per personality (`_director_profiles`), one per aggression level (`_director_aggression_profiles`), the reserve, dividend, raid and defence constants |
+| `finance_director_calc.h/.cpp` | **The rules.** `DecideDirectorActions(snapshot)` is a pure function; `DirectorReview` applies the rules in order, one method each, each with a comment saying why. Also the spare-cash and threat assessments, the cost estimates and the log text |
+| `finance_director.cpp` + `_base.h` | **The shell.** Personalities at founding, the monthly review of every AI company, execution of the actions as commands, diagnostics, lifecycle |
+
+**Decide → act.** Once a month (`economy_month`, after the stock exchange renewed the monthly
+volumes and valued the companies) the shell builds a `DirectorSnapshot` for each AI company in
+company order: its accounts (cash, loan, maximum loan, operating costs), its quote, shareholders,
+fortune and the amounts the exchange accepts now (`GetStockCapitalActionRange()`), every other
+company's quote, shareholders, the director's holding, what it may buy or sell
+(`GetStockTradeRange()`) and, when it controls one, the merger quote; the climate, the setting, the
+memory and one `Random()`. `DecideDirectorActions()` returns the actions and the new memory. The
+shell quotes each action again, executes it with `Command<>::Do()` as the company (see the command
+recipe, item 8) and logs it. Each director sees what the directors before it did this month. The
+rules keep every action within the snapshot's ranges, so a refusal (logged as `refused (reason)`)
+is a bug in the rules.
+
+**Rules, in order** (`DirectorReview::Run()`): 1 liquidity (a dividend whose payout exceeds the spare
+cash plus half the reserve is cut; investments are sold when the business needs cash), 2 defence
+(by threat level: injection, buyback, dividend rise), 3 board meeting (quarterly, staggered by
+company index: listing, follow-on issue, dividend policy), 4 buyback of cheap shares (at the board
+meeting), 5 raid (toehold, stake towards control, merger), 6 investments (sell dear holdings, buy
+the cheapest rival).
+
+**Spare cash** = cash − loan − reserve, the reserve being half the maximum loan or two quarters of
+operating costs, whichever is more. Borrowed money is never spare: script AIs sit on large loans
+while they build. The review's budget starts at the spare cash less the next quarter's dividend;
+every purchase, buyback and merger (net of the target's cash and loan) comes out of it. A company
+is *short of capital* with negative spare cash and at least 75 % of its maximum loan used (it lists
+or issues), and *needs cash* when short of capital or below its reserve (it sells investments).
+
+**Personalities** (drawn at founding among those the fewest other AIs have, so three AIs are one of
+each; older saves derive one from the founder's saved name, `president_name_2`, without the RNG):
+
+| | Conservative | Opportunist | Raider |
+|-|--------------|-------------|--------|
+| Listing | when calm, after 6 months; 15 % | when shares are dear (≥ 13×); 30 % | at once; 40 % |
+| Issues | for capital only; founder ≥ 60 % | also the yearly allowance in a dear market (≥ 15×); founder ≥ 45 % | for capital only; founder ≥ 55 % |
+| Dividends | 50 % of earnings, kept through dips | 25 %, trimmed with earnings | 10 % |
+| Buybacks | in defence | also when ≥ 5 % below fair value | in defence |
+| Investing | dividend payers at or below fair value, < 5 %, sold at +15 % | ≥ 3 % below fair value, ≤ 15 %, sold at +4 % | ≥ 5 % below, ≤ 10 %, sold at +8 % |
+| Raids | never | bargains (≥ 10 % below fair value) when aggressive | founder and other companies < 50 %: towards 51 %; < 60 %: a toehold of 25 % |
+| Defence from | contest (≥ 10 % that could win): injection, buyback, dividend | serious (≥ 25 %): injection, buyback | disclosure: buyback; contest: injection |
+
+**Aggression** (`corporate.ai_finance_aggression`): passive — nobody raids; normal — raiders raid AI
+and human companies, trading at most 5 % above fair value, with up to 80 % of the spare cash;
+aggressive — 15 % and 100 %, and opportunists raid bargains. `corporate.finance_director` switches
+the directors off (they keep what they hold). The board meeting staggering: company `c` meets in
+months where `(month + c) % 3 == 0`.
+
+**Add a behaviour.** A new `DirectorReason` (and, for a new command, a `DirectorActionKind` with its
+mapping in `QuoteDirectorAction()` / `ExecuteDirectorAction()`), a method of `DirectorReview` with a
+comment saying why it acts, called from `Run()` at its place in the order; its tunables in
+`finance_director_balance.h` (a profile column if personalities differ); spend only through
+`Buy()`, `BuyBack()`, `SetDividend()` or the budget; keep amounts within the snapshot's ranges;
+describe it in `DescribeWhy()`; test it in `corporate_finance_director.cpp` (the property test checks
+every decision against the spare cash and the ranges). Data the rule needs goes into the snapshot,
+gathered in `finance_director.cpp` from `*_func.h` queries only.
+
+**Read the log** (debug level 1; `dev/smoke.cmd` writes `build/smoke/newgame.log`):
+
+```
+Director 3: personality Raider                          (at founding)
+Director 3 (Raider): buys 480 of company 1 at 212.50 - raid: stake 31% after the purchase, spare cash 1.2M
+Director 1 (Opportunist): sets the dividend to 1.24 (was 0.99) - earnings 285k allow 25% payout, spare cash 499k
+Director 1957: company 3 (Raider, NoNoCAB): cash 2.1M, loan 0, reserve 150k, spare 1.9M, listed founder 60.00%, fortune 0, net worth 2.3M, holdings 1.7M, raid target 1
+```
+
+One line per executed action: what (with the exchange's price) and why (the rule and its figure:
+gap to fair value, stake, payout ratio, spare cash). Once a year one line per company with the
+director's view of it (`raid target 255` = none). The exchange's own lines (`Stock: …`) show the
+executions, threshold crossings and mergers. `grep -a "Director [0-9]* (" newgame.log` lists the
+actions; `grep -a "Director 19"` the yearly lines. Debug level 2 dumps the loaded director states.
+
+**Saves**: `CPFD` (per company: personality, raid target, months eligible, months since the last
+dividend cut and defence), `CSV_FINANCE_DIRECTOR`.
+
+**Multiplayer.** The review runs in the game loop on every client from game state only (company
+order, `is_ai`, the game RNG, the game settings) and executes with `Command<>::Do()`, so every
+client executes the same commands in the same tick; nothing goes over the network and nothing
+depends on the local company. Only the news of a takeover of the local company is worded for the
+local player.
+
 ## Traps
 
-* **Asserts are compiled out** in the dev build (configure prints `Option Use assert - OFF`). Never rely
-  on `assert` for validation; tests cannot observe it.
+* **Assertions are on** in the dev build (`-DOPTION_USE_ASSERTS=ON` in `dev/build.cmd`), but release
+  builds may have them off: never rely on `assert` for validation. A failed assertion opens a
+  message box, also in `openttd_test` and in headless runs, and **the process then waits for ever**:
+  a test or a headless run that never finishes is most likely an assertion. Pools assert that
+  `CanAllocateItem()` was asked before every `new` (`REQUIRE(Company::CanAllocateItem())` in tests).
 * `Money` (`OverflowSafeInt64`) saturates. `Money * int64_t` silently narrows the factor to `int`
   (`operator*=` takes `int`): use `MulDivSaturating`. `Money::base()` is not `constexpr` (use
   `static_cast<int64_t>(m)`). `Money > int64_t` is ambiguous: compare with `Money{x}`.
@@ -374,11 +493,13 @@ company ids as in the company list; `max` takes the largest amount allowed now).
   console window and rebinds stderr to it (so `SMOKE_ARGS=-d…` output is lost too). To capture debug
   output, put `debug_level corporate=N` in `scripts/autoexec.scr` under the *working directory*, run
   from there without `-d`, and redirect stderr (see "Verification").
-* Debug levels used: 0 = data damage (also a broken invariant of the stock market), 1 = lifecycle
-  (company founded/removed/merged, after load), the climate (phase changes, one line per year) and
-  the stock exchange (every action, threshold crossing, missed dividend, one line per company per
-  year), 2 = loaded ledger summary and full stock dump per company, paid dividends, 4 = every
-  ledger flow, 5 = periodic dispatch, 6 = per subsystem.
+* Debug levels used: 0 = data damage (also a broken invariant of the stock market, a director's
+  command failing after its quote was accepted), 1 = lifecycle (company founded/removed/merged,
+  after load, a director's personality), the climate (phase changes, one line per year), the stock
+  exchange (every action, threshold crossing, missed dividend, one line per company per year) and
+  the finance directors (every action with its reason, a refused action, one line per company per
+  year), 2 = loaded ledger summary, full stock dump and director state per company, paid
+  dividends, 4 = every ledger flow, 5 = periodic dispatch, 6 = per subsystem.
 * With `-c <cfg>` the personal directory is the config file's directory (the smoke run relies on it).
 * Rebuild triggers (full or near-full): `english.txt`, `settings_type.h` and anything it includes
   (`corporate_settings_type.h`), `command_type.h`, `timer_game_common.h`, `debug.h`, `company_type.h`,
@@ -417,6 +538,11 @@ cp build/smoke/openttd.cfg $W/ && cd $W && /path/to/build/openttd.exe -vnull:tic
 mkdir -p $W/scripts && printf 'debug_level corporate=1\r\n' > $W/scripts/autoexec.scr
 printf '[difficulty]\r\neconomy = true\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n' > $W/openttd.cfg
 cd $W && /path/to/build/openttd.exe -vnull:ticks=810300 -snull -mnull -g -G 4242 -x -c $W/openttd.cfg 2> climate.log; grep Climate climate.log
+# Judge the finance directors: 25 headless years with four AIs (about 3 minutes); the AIs come from
+# build/ai (python dev/fetch_ais.py --dest build/ai CluelessPlus NoNoCAB WrightAI).
+cmd.exe //c "dev\\smoke.cmd 25 4242"
+grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame.log
+sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
 ```
 
 A stock save prints `corporate save version 0` and `opened empty ledgers for N companies`; a fork

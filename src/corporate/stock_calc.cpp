@@ -216,13 +216,13 @@ SharePrice ReactToResults(SharePrice base_price, SharePrice fair_value)
 }
 
 /**
- * Get how many shares of an issuer a trader may buy and sell per day.
+ * Get how many shares of an issuer a trader may buy and sell per month.
  * @param total_shares The issuer's total shares.
- * @return #STOCK_DAILY_VOLUME_CAP of \a total_shares, rounded down.
+ * @return #STOCK_MONTHLY_VOLUME_CAP of \a total_shares, rounded down.
  */
-ShareCount GetDailyVolumeCap(ShareCount total_shares)
+ShareCount GetMonthlyVolumeCap(ShareCount total_shares)
 {
-	return ShareCount{MulDivSaturating(total_shares.base(), STOCK_DAILY_VOLUME_CAP.base(), BASIS_POINTS_PER_UNIT, Rounding::Down)};
+	return ShareCount{MulDivSaturating(total_shares.base(), STOCK_MONTHLY_VOLUME_CAP.base(), BASIS_POINTS_PER_UNIT, Rounding::Down)};
 }
 
 /**

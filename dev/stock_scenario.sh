@@ -5,6 +5,12 @@
 # issues, a founder injection and a merger through upstream's acquisition. Finally a save -> load ->
 # save round trip must give an identical dump of the market. Prints STOCK SCENARIO OK.
 #
+# In the last month of the first four years twelve more AIs fill every company slot, so a loaded
+# game has no slot for a human company and the local player plays company 1. The merger takes that
+# company over, which must leave the player a spectator (with assertions on, a current company
+# left pointing at the absorbed company stops the game). The finance directors are off: the
+# console script acts for the companies instead.
+#
 # Usage (Git Bash, from the repository root):  sh dev/stock_scenario.sh [work dir]
 #   work dir  default build/stock_scenario; it needs WrightAI (an AI without library
 #             dependencies) in <work dir>/ai:  python dev/fetch_ais.py --dest <work dir>/ai WrightAI
@@ -24,7 +30,7 @@ ls "$WORK"/ai/WrightAI*.tar > /dev/null 2>&1 || fail "no WrightAI in $WORK/ai (p
 cd "$WORK"
 rm -rf runs scripts save
 mkdir -p runs scripts
-printf '[gui]\r\nautosave_on_exit = true\r\n[difficulty]\r\nmax_no_competitors = 3\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[ai_players]\r\nWrightAI = \r\nWrightAI = \r\nWrightAI = \r\n' > openttd.cfg
+printf '[gui]\r\nautosave_on_exit = true\r\n[difficulty]\r\nmax_no_competitors = 3\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[corporate]\r\nfinance_director = false\r\n[ai_players]\r\nWrightAI = \r\nWrightAI = \r\nWrightAI = \r\n' > openttd.cfg
 
 # run <name> <save to load, or -g for a new game> <ticks> <debug level>
 run() {
@@ -38,9 +44,16 @@ run() {
 	! grep -a "inconsistent market" "runs/$1.log" || fail "run $1 broke an invariant of the market"
 }
 
-# Four years of accounts for the AIs, so they may list.
-rm -f scripts/game_start.scr
+# Four years of accounts for the AIs, so they may list. A chain of monthly scripts waits until the
+# last month and then starts twelve more AIs, one for every free slot.
+FILL_MONTH=47
+printf 'schedule on-next-calendar-month scripts/wait1.scr\r\n' > scripts/game_start.scr
+for month in $(seq 1 $((FILL_MONTH - 1))); do
+	printf 'schedule on-next-calendar-month scripts/wait%d.scr\r\n' $((month + 1)) > "scripts/wait$month.scr"
+done
+for slot in $(seq 1 12); do printf 'start_ai\r\n'; done > "scripts/wait$FILL_MONTH.scr"
 run start -g $((4 * TICKS_PER_YEAR)) 1
+[ "$(grep -a -c "Company [0-9]* founded" runs/start.log)" -eq 15 ] || fail "the new game did not fill all fifteen company slots"
 
 # A loaded game is still paused while scripts/game_start.scr runs (MoneyManagement commands fail):
 # act at the start of the next month instead. Only one script can be scheduled at a time.
@@ -56,22 +69,28 @@ run b runs/a.sav $TICKS_PER_YEAR 1
 # Year 3: second follow-on issue; company 3 takes control of company 1.
 printf 'stock issue 1 max\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly.scr\r\n' > scripts/phase.scr
 run c runs/b.sav $TICKS_PER_YEAR 1
-# Year 4: the merger. The AIs spend their cash, so upstream's sandbox setting "infinite money"
-# stands in for a rich acquirer; the merger itself is the real command.
+# Year 4: the merger of company 1, the local player's company. The AIs spend their cash, so
+# upstream's sandbox setting "infinite money" stands in for a rich acquirer; the merger itself is
+# the real command.
 printf 'setting difficulty.infinite_money true\r\nstock merge 3 1\r\nsetting difficulty.infinite_money false\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly_d.scr\r\n' > scripts/phase.scr
 printf 'stock buy 2 3 max\r\nstock buy 4 2 max\r\nschedule on-next-calendar-month scripts/monthly_d.scr\r\n' > scripts/monthly_d.scr
 run d runs/c.sav 8000 1
 grep -a "Stock: company .* merges company" runs/d.log || fail "no merger in run d"
 grep -a "Company .* merges into company" runs/d.log > /dev/null || fail "the merger did not go through upstream's acquisition"
+grep -a "the local player's company was taken over" runs/d.log || fail "the merger did not take over the local player's company"
 
-# Round trip: load and dump, save after one tick (no day boundary: 8000 ticks left date_fract at 8), load and dump again.
+# Round trip: load and dump, save after one tick (no day boundary: 8000 ticks left date_fract at 8),
+# load and dump again. The merger freed a slot, so loading d gives the player a new company; the
+# comparison starts from the save that has it.
 rm -f scripts/game_start.scr
 run e runs/d.sav 1 2
 run f runs/e.sav 1 2
-grep -a "Stock loaded" runs/e.log | sed 's/^\[[^]]*\] //' > runs/dump_e.txt
-grep -a "Stock loaded" runs/f.log | sed 's/^\[[^]]*\] //' > runs/dump_f.txt
-grep -a "retired founder" runs/dump_e.txt || fail "no retired founder in the savegame"
-grep -a "listed true" runs/dump_e.txt > /dev/null || fail "no listed company in the savegame"
-cmp -s runs/dump_e.txt runs/dump_f.txt || { diff runs/dump_e.txt runs/dump_f.txt; fail "save -> load -> save changed the market"; }
+run g runs/f.sav 1 2
+grep -a "Stock loaded\|Director loaded" runs/f.log | sed 's/^\[[^]]*\] //' > runs/dump_f.txt
+grep -a "Stock loaded\|Director loaded" runs/g.log | sed 's/^\[[^]]*\] //' > runs/dump_g.txt
+grep -a "retired founder" runs/dump_f.txt || fail "no retired founder in the savegame"
+grep -a "listed true" runs/dump_f.txt > /dev/null || fail "no listed company in the savegame"
+[ "$(grep -a -c "Director loaded" runs/dump_f.txt)" -eq 15 ] || fail "not every company has a finance director in the savegame"
+cmp -s runs/dump_f.txt runs/dump_g.txt || { diff runs/dump_f.txt runs/dump_g.txt; fail "save -> load -> save changed the market or the directors"; }
 
 echo "STOCK SCENARIO OK"
