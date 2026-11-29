@@ -632,7 +632,7 @@ File-suffix conventions follow upstream (`_type.h`, `_base.h`, `_func.h`, `_cmd.
 | **Settings** | `_settings_game.corporate.*`, with a master switch per system; exposed in a new "Corporate economy" settings page. |
 | **Timers** | `IntervalTimer<TimerGameEconomy>` with explicit priorities; daily work must be O(companies), never O(map). |
 | **Networking** | The fork reports its own revision string and uses its own personal directory, so it never mixes saves, configs or servers with stock OpenTTD. |
-| **Units** | Private-army units reuse upstream vehicle types (road vehicles, aircraft) with a fork-owned *role*, so pathfinding, orders, depots and vehicle lists come for free; guard posts are site-bound state. Combat is a pure, unit-tested resolution function. Unit graphics are the one exception to "no new assets": a bundled sprite set, starting from base-set sprites (armoured truck, helicopter). A technical spike at the start of M6 must prove the approach before the design depends on it. |
+| **Units** | Private-army units reuse upstream vehicle types (road vehicles, aircraft) with a fork-owned *role*, so pathfinding, orders, depots and vehicle lists come for free; guard posts are site-bound state. Combat is a pure, unit-tested resolution function. Unit graphics are the one exception to "no new assets": a bundled sprite set, starting from the earlier "Corporate Warfare" unit sprites (`media/magnate/units/`) and base-set sprites (armoured truck, helicopter). A technical spike at the start of M6 must prove the approach before the design depends on it. |
 
 ### 8.4 Verification
 
@@ -741,10 +741,10 @@ Decisions taken by default (cheap to change now, expensive later — say so if y
 Decided by the project owner:
 
 * **Private armies are actual units on the game map**, not an abstraction (2026-11-28). See §5.7.
+* **Unit artwork**: the sprite file of the earlier "Corporate Warfare" build may be reused
+  (2026-11-29). It is kept in `media/magnate/units/`; base-set sprites fill any gaps.
 
-Open questions for later milestones: fractional industry stakes; the source of the unit artwork
-(base-set sprites first; whether the sprite file of the earlier "Corporate Warfare" build may be
-reused); armoured trains and patrol boats; whether script AIs or the built-in director should have
+Open questions for later milestones: fractional industry stakes; armoured trains and patrol boats; whether script AIs or the built-in director should have
 priority when both want to act; multiplayer etiquette settings (e.g. disabling covert operations
 or offensive units on public servers); whether an earnings surprise should be measured against an
 extrapolated trend rather than the trailing mean (in M1-F soaks a growing company's news is good
