@@ -18,6 +18,8 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/climate_*.h`, `climate.cpp`, `climate_calc.cpp` | Economic climate: business cycle, base rate, sentiment, demand (see "Climate") |
 | `src/corporate/stock_*.h`, `stock*.cpp` | Stock exchange (see "Stock exchange") |
 | `src/corporate/finance_director*.h/.cpp` | Finance directors of the AI companies (see "Finance director") |
+| `src/corporate/corporate_gui*.h/.cpp`, `*_gui.cpp` | Windows of the corporate layer and the Corporate menu (see "GUI recipes") |
+| `src/widgets/stock_widget.h`, `climate_widget.h` | Widget enums of the fork's windows |
 | `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
@@ -40,6 +42,11 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console command `stock`. |
 | `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
+| `window_type.h` before `WC_INVALID` | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_STOCK_ORDER`, `WC_ECONOMIC_CLIMATE`, `WC_FOUNDERS_LEAGUE` | Window classes of the fork's windows (full rebuild). |
+| `widgets/toolbar_widget.h` after `WID_TN_SWITCH_BAR` | `WID_TN_CORPORATE` | The Corporate button. After the switch bar, so upstream's widget numbers (which index two proc tables and the consecutive tooltip strings) do not move. |
+| `toolbar_gui.h` before `MTHK_SIGN_LIST` | `MTHK_CORPORATE` | Hotkey Ctrl+E (`hotkeys.cfg` name `corporate`); the values are not saved. |
+| `toolbar_gui.cpp` (12 lines) | include; a lambda each in `_toolbar_button_procs` and `_menu_clicked_procs` (+ `nullptr` for the switch bar); the sprite (`SPR_IMG_BUY_LAND`); the tooltip; `arrange_all`; the graphs menu of split toolbars (`AppendCorporateToolbarMenu`) and its click (`HandleCorporateToolbarMenu`); disabled while the corporate layer is off; the hotkey (case + definition) | See "GUI recipes". The scenario editor's toolbar is untouched: it has no companies. |
+| `widgets/CMakeLists.txt` | `stock_widget.h`, `climate_widget.h` | |
 | `timer/timer_game_common.h` | `Priority::CORPORATE` | Last priority, see "Timing" below. |
 | `saveload/saveload.cpp` | `_corporate_chunk_handlers` (extern + last table entry) | Last, so `PLYR` (companies) is loaded before fork chunks. |
 | `settings.cpp` (2 lists), `settings_table.cpp/.h`, `settings_type.h` (include + member), `table/settings/CMakeLists.txt` | settings table | `GenericSettingTables()` = config file + lookup by name (GUI, console); `GetSaveLoadSettingTable()` = savegame `PATS`. |
@@ -209,6 +216,11 @@ Any change regenerates `table/strings.h` and rebuilds nearly everything.
 * Text format as upstream's recession news: `{BIG_FONT}{BLACK}Headline!{}{}One plain sentence`. The
   whole text is in the large font (`_nested_normal_news_widgets`: at least 400 px wide, 8 lines), so
   keep the sentence under ~120 characters. Parameters: `GetEncodedString(STR_FOO, value, …)`.
+* Longer explanations (advice, onboarding): `{BIG_FONT}{BLACK}Headline!{}{}{NORMAL_FONT}{BLACK}Text…`.
+  The news window grows to fit the text; the body in the normal font holds about five lines of 80
+  characters. Advice for one player: `NewsType::Advice`, posted only when the company is
+  `_local_company`, never changing game state (see `stock_news.cpp`). Check the layout with
+  `PostStockNewsSample()` and the screenshot tour ("GUI recipes").
 * Pick an existing `NewsType` (the player's news settings filter by type); do not add one lightly:
   `NewsType` indexes `_news_type_data` in `news_gui.cpp` and the player's news settings.
 * `AddNewsItem()` returns at once in `GM_MENU` (title screen), and `_game_mode` is `GM_MENU` in unit
@@ -267,6 +279,7 @@ nothing jumps at a phase boundary.
 | `stock.cpp` + `stock_base.h` | **The shell**: gathers inputs, applies settlements through the ledger, lifecycle and timers, news, debug output |
 | `stock_cmd.h/.cpp` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` |
 | `stock_func.h` + `stock_query.cpp` | Queries for the GUI, the finance director and other systems |
+| `stock_news.cpp` | **The newspaper**: the whole news policy and the advice to the local company (local display; see "News policy") |
 | `stock_console.cpp` | Developer console command `stock` (single player) |
 
 **Model.** Every company is a `StockIssuer`: founded unlisted with 10,000 founder shares; after an
@@ -356,6 +369,45 @@ terms), `GetStockCapitalActionRange()` / `GetStockTradeRange()` (the amounts acc
 what the cash pays for), `GetFounderFortune()`, `GetFounderNetWorth()`, `GetStockHoldingsMarketValue()`,
 `GetRetiredFounders()`, `GetRetiredFounderName()`, `GetRetiredCompanyName()`. Capital and merger
 quotes walk the vehicles: call them on demand, not every frame.
+
+Added for the windows (M1-D), all pure on the model and unit-tested:
+* `StockRange::refusal`: an empty range says **why** (the refusal of the smallest candidate amount),
+  so a disabled button can explain itself without probing amounts.
+* `PreviewStockCapitalAction()` / `PreviewStockTrade()` / `PreviewStockMerger()` → `StockOrderPreview`:
+  the quote plus what the action leaves behind (shares outstanding and founder's share afterwards,
+  the trader's stake and level, the fortune afterwards, the founder's dividend income and the yield,
+  a merger's founder payout and the cash and loan the acquirer takes over, the threshold crossings).
+  The model executes the action **on a copy of itself** (`StockMarket::Preview…()`), so a preview
+  is exactly what the execution does (`corporate_stock_market.cpp` checks every field).
+* `GetStockQuote()` also gives `earnings_per_share` and `earnings_multiple` (the valuation's multiple).
+* `GetStockStakeShare()` (a holding as a share, rounded down like every stake), `GetStockStakeThreshold()`,
+  `GetFounderStakeValue()` (net worth = fortune + this), `GetStockPriceHistoryCapacity()`.
+* `GetStockRefusalReason()`: the refusal as a sentence with the exchange's own limits filled in
+  ("A listing needs 2 full years of accounts.") for windows and tooltips; `GetStockRefusalMessage()`
+  stays the command's error.
+* `GetStockPriceString()` and `GetSharePriceIn/FromLocalHundredths()`: share prices in the player's
+  currency with two decimals (`{CURRENCY_LONG}` has none); used by the windows and the news.
+
+**News policy** (`stock_news.cpp`, the only place that decides what is said). Public items
+(`NewsType::Economy`): every listing; stakes by the level the newspaper last *reported*
+(`GetAnnouncedStakeLevel()`): growing past a threshold is reported at once, shrinking only below 80 %
+of the reported threshold (`STOCK_NEWS_STAKE_HYSTERESIS`), so a wobble makes one item; control is
+exact both ways. Which changes are news (`IsStakeNewsworthy()`): from 25 % (`STOCK_NEWS_MIN_THIRD_PARTY_LEVEL`)
+every change; below that only a growing stake that concerns the local company (its own stakes and
+every stake in it). Advice (`NewsType::Advice`, local company only, plan §2): the first time a
+rival reaches a level in it (what the rival can do there, and the defences; later crossings of that
+level get the short item), a contender or controller falling back, the first month it may list
+(what a listing gives and costs), a dividend missed for lack of cash, its takeover. Memory of what
+was reported is local display state, not saved: after a load it is seeded with the savegame's
+stakes, so loading announces nothing. Every change of a reported level is logged at debug level 1
+(`Stock news: … : newspaper | advice to the local company | not news`), so a headless game shows what
+any company would have been told. A 25-year game with four AI directors (`dev/smoke.cmd 25 4242`):
+65 threshold crossings (each was an item before) are 57 changes of a reported level (hysteresis),
+which give 1 public item; had one of the companies been the local one, rivals' stakes in it would
+have made 4 to 14 items in 25 years (the full advice only the first time per level), mostly
+opportunists buying 5 % and selling out again.
+
+`PostStockNewsSample()` posts each kind of item with sample values, for layout checks (the tour).
 
 **Off** (`corporate.stock_exchange`, new-game only, default on): every action is refused with
 `ExchangeDisabled`, prices stand still, valuations still run monthly so the net worth is the book
@@ -470,6 +522,124 @@ client executes the same commands in the same tick; nothing goes over the networ
 depends on the local company. Only the news of a takeover of the local company is worded for the
 local player.
 
+## GUI recipes (`corporate_gui.h`, `*_gui.cpp`)
+
+| File | Role |
+|------|------|
+| `corporate_gui.h` | Entry points: `Show…Window()`, the Corporate menu, `StockOrder` |
+| `corporate_gui_common.h/.cpp` | **Shared helpers**: number formats, tables of figures, colour icons, the price chart, the shareholder bar |
+| `corporate_toolbar_gui.cpp` | The Corporate menu |
+| `stock_exchange_gui.cpp` | Stock exchange: sortable list (`WC_STOCK_EXCHANGE`, number 0) |
+| `company_shares_gui.cpp` | Shares of one company: figures, chart, shareholders, order buttons (`WC_COMPANY_SHARES`, number = company) |
+| `stock_order_gui.cpp` | The order dialog (`WC_STOCK_ORDER`, number 0, child of a shares window) |
+| `climate_gui.cpp` | Economy (`WC_ECONOMIC_CLIMATE`) |
+| `founders_league_gui.cpp` | Founders' league, the score (`WC_FOUNDERS_LEAGUE`) |
+| `corporate_gui_console.cpp` | Console command `corporate`: `open`, `close`, `view`, `rename`, `give`, `tour` (`corporate` alone prints the usage) |
+
+**Window skeleton.** Copy `climate_gui.cpp` for a small window, `stock_exchange_gui.cpp` for a
+sortable list, `company_shares_gui.cpp` for a window per company with buttons.
+1. Widget enum `WID_XX_…` in `src/widgets/<sys>_widget.h` (a fork file; add it to
+   `src/widgets/CMakeLists.txt` with `# MAGNATE:`), a `WC_…` before `WC_INVALID` in `window_type.h`
+   (tagged; full rebuild), the `.cpp` in `src/corporate/CMakeLists.txt`.
+2. `static constexpr std::initializer_list<NWidgetPart> _nested_…_widgets`: a caption row (CLOSEBOX,
+   CAPTION with `STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS`, SHADEBOX, DEFSIZEBOX if resizable, STICKYBOX),
+   panels, a RESIZEBOX. GREY for finance windows, BROWN for leagues, as upstream. Padding from
+   `WidgetDimensions::unscaled` (`sparse` around content, `framerect` inside panels; `sparse_resize`
+   has no bottom padding).
+3. `static WindowDesc _…_desc(WDP_AUTO, "corporate_<name>", 0, 0, WC_…, WC_NONE, {}, widgets)`; the ini
+   key keeps the player's window size. `ShowFooWindow()` = `AllocateWindowDescFront<FooWindow>(desc, number)`.
+4. `struct FooWindow : Window`: the constructor queries, then `CreateNestedTree()`, sets selections
+   (`NWidgetStacked::SetDisplayedPlane`), `FinishInitNested(number)` (or `InitNested()` when nothing
+   needs the tree first). `UpdateWidgetSize()` measures the real data with `GetStringBoundingBox()`
+   and `ScaleGUITrad()` (columns: the widest cell or a `GetParamMaxValue()` sample, whichever is
+   wider). `DrawWidget()` draws cached data only. `GetWidgetString()` gives dynamic texts (captions
+   with parameters, labels of buttons); upstream asks it for every widget with an index.
+   `OnResize()` sets scrollbar capacities. `OnInvalidateData(data, gui_scope)` returns unless
+   `gui_scope`, queries again and calls `SetDirty()`, or `ReInit()` when the layout must change
+   (another number of rows, a value grown wider than its column).
+5. Text: captions `{WHITE}…`, buttons and tooltips `{BLACK}…`; labels and values without colour codes,
+   drawn in `TC_GOLD` (label) and `TC_WHITE` (value) on grey, as the company window; numbers
+   right-aligned; every number with its unit; one decimal for multiples, two for percentages and
+   share prices (`corporate_gui_common.h`).
+
+**Conventions.**
+* Read through `*_func.h` only; change state only by posting commands
+  (`Command<CMD_STOCK_TRADE>::Post(STR_ERROR_STOCK_ACTION_FAILED, …)`). No rule or number is derived
+  in a window: what is missing becomes a query (pure, tested) in the system's query layer.
+* Query once per invalidation and keep the result; capital quotes, ranges and previews walk the
+  vehicles. Never refresh from `OnGameTick()` or a timer.
+* The local company can change (cheat, network, takeover): a window remembers the `viewer` it queried
+  for and refreshes in `OnPaint()` when `_local_company` differs, as upstream's finances window does.
+* A window per company has the `CompanyID` as window number and `owner` (caption in the company's
+  colour); it closes itself in `OnInvalidateData()` once the company is gone (a merger's
+  `ChangeWindowOwner()` moves `owner`, so `CloseCompanyWindows()` misses it).
+* Dialogs: parent = the window they came from (they close with it); one at a time:
+  `CloseWindowById(WC_…, 0); new …`.
+* A disabled button explains itself in `OnTooltip()` (hover tooltips reach disabled widgets): the
+  action, then "Not possible now: " + `GetStockRefusalReason()`.
+
+**Invalidation** (the systems tell the windows; nothing polls):
+
+| Who | When | Window classes |
+|-----|------|----------------|
+| `stock.cpp` `InvalidateStockWindows()` | each daily price step (exchange open), month, quarter, year; every executed action; a company created, merged or removed | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_STOCK_ORDER`, `WC_FOUNDERS_LEAGUE` |
+| `climate.cpp` `AdvanceClimate()` | monthly | `WC_ECONOMIC_CLIMATE` (the exchange's climate strip follows with the stock month) |
+
+A new system adds an `Invalidate…Windows()` to its shell, called where its state changes, and
+`InvalidateWindowClassesData()` for each class of its windows.
+
+**Add a Corporate menu entry**: a value in `CorporateMenuEntry` (negative, below -100: the entries
+join upstream's graphs menu on split toolbars, whose values are -1…-9 and league IDs), a line in
+`GetCorporateToolbarMenu()`, a case in `HandleCorporateToolbarMenu()`. Nothing in `toolbar_gui.cpp`
+changes. How the button is wired: `WID_TN_CORPORATE` comes after `WID_TN_SWITCH_BAR` (upstream's
+numbers index the proc tables and the consecutive `STR_TOOLBAR_TOOLTIP_…` strings), so its tooltip is
+set explicitly; it is in `arrange_all` only (split layouts have exactly N buttons per row), and on a
+split toolbar its menu is appended to the graphs menu, as upstream does with the league; it is
+disabled while the corporate layer is off; Ctrl+E (`hotkeys.cfg`: `corporate`) opens the first entry.
+
+**Charts.** Upstream's `BaseGraphWindow` lives inside `graph_gui.cpp` (no header), keeps 24 points
+per dataset and labels company-statistics quarters; reusing it would mean moving some 650 lines of
+upstream into a header. `DrawStockPriceChart()` (`corporate_gui_common.cpp`) draws in its style
+instead: the same background and grid colours (`GREY_SCALE(2/3/5)`), small-font labels, the player's
+`graph_line_thickness`, the company colour at `SHADE_LIGHTER`; a price axis on round steps in the
+player's currency; month names (daily series) or years (monthly) on the time axis; a dashed
+reference line (today's fair value); a young listing fills the right-hand part only. Reuse it for
+any series of prices.
+
+**Order dialog pattern** (`stock_order_gui.cpp`): (1) the range the exchange accepts now
+(`GetStock…Range()`; empty → its refusal); (2) the amount: a default (the middle of the range, the
+current dividend), typed (`QueryString`; money in the player's currency, divided by the rate as
+upstream's "give money" does; prices with two decimals) or chosen with a slider over the range;
+(3) every change and every invalidation quotes again with `Preview…()` and shows a table of terms
+and consequences and a verdict: the refusal in red, a warning in orange (the founder giving up the
+majority, a dividend today's cash does not cover), a note otherwise; an action refused before it is
+priced shows its labels with "-"; (4) confirm is enabled only for an allowed quote, posts the command
+with exactly that amount and closes the dialog. A new order: a `StockOrder` value, a row in
+`_stock_order_texts` and `_stock_order_descriptions`, and a case in `GetRange()`, `Requote()`,
+`BuildTerms()`, `BuildTermLabels()` and `PostOrder()`.
+
+**Visual verification** (GUI code that was never rendered is wrong in ways the source does not show):
+
+```sh
+sh dev/stock_scenario.sh    # once: build/stock_scenario/runs/f.sav (needs WrightAI, see Traps)
+sh dev/gui_scenario.sh      # ~30 s headless: build/gui_scenario/gui.sav, a listed human company with a
+                            # rival on its register and a stake in it, a retired founder, a long name
+sh dev/gui_screens.sh       # ~20 s, the real game, minimised: build/gui_screens/screenshot/magnate_NN_<step>.png
+sh dev/gui_screens.sh build/gui_scenario/gui.sav build/gui_screens_200 200   # at 200 % interface scale
+sh dev/gui_crash_test.sh    # ~15 s headless, assertions on: every window and dialog open for thousands
+                            # of ticks as the human company, a spectator, another company, exchange off
+```
+`gui_screens.sh` loads the save with a start script `corporate tour`: a real-time timer (it runs
+while the game is paused) shows each step of `BuildTour()` (`corporate_gui_console.cpp`) and takes a
+screenshot with `MakeScreenshot(SC_VIEWPORT)` on the next interval, then quits. Add a step there for
+a new window or dialog. Look at the PNGs with the Read tool; crop and enlarge with PIL to check
+alignment. Why it is built this way: `MakeScreenshot()` is queued on the main thread, so several
+windows opened in one console script all end up in one picture; the game window can stay minimised
+(the game draws into its own buffer); each screenshot's "saved" message box is closed before the
+next; news items slide in, so their steps wait longer (`TOUR_NEWS_WAITS`); upstream's finances window
+opens by itself at a new year and is closed too. AI scripts rename their companies after a load, so
+the long-name check renames the human company.
+
 ## Traps
 
 * **Assertions are on** in the dev build (`-DOPTION_USE_ASSERTS=ON` in `dev/build.cmd`), but release
@@ -501,6 +671,15 @@ local player.
   year), 2 = loaded ledger summary, full stock dump and director state per company, paid
   dividends, 4 = every ledger flow, 5 = periodic dispatch, 6 = per subsystem.
 * With `-c <cfg>` the personal directory is the config file's directory (the smoke run relies on it).
+* `ResizeWindow()` with a delta that is not a multiple of the window's resize step asserts: resize
+  by whole `w->resize.step_height` rows, as dragging the resize box does.
+* Scheduled console scripts (`schedule on-next-calendar-month`) run **inside the game loop**, where
+  `_current_company` is not the local company: `SetLocalCompany()` asserts there (`corporate view`
+  refuses; use it from the console or `scripts/game_start.scr`).
+* A headless new game (`-vnull -g`) has no human company; loading a single-player save with a free
+  slot gives the player a new, human one (the stock scenario's `e.sav` and `f.sav` have it in slot 1).
+* Editing an upstream (CRLF) file with a script that reads it in text mode and writes `\n` turns the
+  whole file into LF: write bytes, or use the Edit tool.
 * Rebuild triggers (full or near-full): `english.txt`, `settings_type.h` and anything it includes
   (`corporate_settings_type.h`), `command_type.h`, `timer_game_common.h`, `debug.h`, `company_type.h`,
   any CMake compile definition (e.g. `PERSONAL_DIR`).
@@ -543,6 +722,9 @@ cd $W && /path/to/build/openttd.exe -vnull:ticks=810300 -snull -mnull -g -G 4242
 cmd.exe //c "dev\\smoke.cmd 25 4242"
 grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame.log
 sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
+sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK
+sh dev/gui_screens.sh                                  # GUI SCREENS OK; look at build/gui_screens/screenshot/*.png
+grep -a "Stock news:" build/smoke/newgame.log          # what the newspaper made of every stake change
 ```
 
 A stock save prints `corporate save version 0` and `opened empty ledgers for N companies`; a fork

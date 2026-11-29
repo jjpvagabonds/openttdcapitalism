@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "climate_base.h"
 #include "climate_func.h"
+#include "corporate_gui.h"
 #include "corporate_hooks.h"
 #include "corporate_save_version.h"
 #include "corporate_subsystem.h"
@@ -109,6 +110,7 @@ bool CorporateBlocksHostileTakeover()
 void CorporateRegisterConsoleCommands()
 {
 	RegisterStockConsoleCommands();
+	RegisterCorporateGuiConsoleCommands();
 }
 
 void CorporateOnStateGameLoopEnd()

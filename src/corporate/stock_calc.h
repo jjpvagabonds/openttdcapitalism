@@ -139,12 +139,20 @@ IssueTerms PriceIssue(SharePrice fair_value, BasisPoints discount, ShareCount ne
 /* Dividends, stakes and the score. */
 
 Money GetDividendPayout(ShareCount shares, SharePrice dividend);
+BasisPoints GetDividendYield(SharePrice dividend, SharePrice price);
 DividendRecord UpdateDividendRecord(const DividendRecord &record, SharePrice dividend, bool paid, SharePrice price);
+BasisPoints GetStakeShare(ShareCount held, ShareCount total_shares);
 StakeLevel GetStakeLevel(ShareCount held, ShareCount total_shares);
 bool HasMergerControl(ShareCount held, ShareCount total_shares);
 BasisPoints GetStakeThreshold(StakeLevel level);
 SharePrice GetMergerPrice(SharePrice market_price, SharePrice fair_value);
+Money GetFounderStakeValue(ShareCount founder_shares, SharePrice price);
 Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice price);
 void AppendPriceSample(std::vector<SharePrice> &series, SharePrice sample, size_t capacity);
+
+/* The newspaper's view of stakes. */
+
+StakeLevel GetAnnouncedStakeLevel(ShareCount held, ShareCount total_shares, StakeLevel announced);
+bool IsStakeNewsworthy(StakeLevel before, StakeLevel after, bool concerns_local_company);
 
 #endif /* STOCK_CALC_H */

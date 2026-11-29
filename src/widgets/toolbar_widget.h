@@ -45,6 +45,7 @@ enum ToolbarNormalWidgets : WidgetID {
 	WID_TN_MESSAGES,      ///< Messages menu.
 	WID_TN_HELP,          ///< Help menu.
 	WID_TN_SWITCH_BAR,    ///< Only available when toolbar has been split to switch between different subsets.
+	WID_TN_CORPORATE,     ///< MAGNATE: Corporate menu (corporate/corporate_toolbar_gui.cpp); after the switch bar, so upstream's widget numbers (and tooltip strings) stay as they are.
 	WID_TN_END,           ///< Helper for knowing the amount of widgets.
 };
 

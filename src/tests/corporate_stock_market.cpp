@@ -875,3 +875,153 @@ TEST_CASE("Stock market - a long random walk stays positive and tracks fair valu
 	CHECK(worst < 3'000);
 	CHECK(economy.market.Get(ALPHA).daily_closes.size() == STOCK_HISTORY_DAYS);
 }
+
+TEST_CASE("Stock market - an empty range says why no amount is possible", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 5'000'000, 0, 0);
+	auto capital_range = [&](StockCapitalAction action) { return economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, action, 0)); };
+	auto trade_range = [&](CompanyID trader, StockTradeAction action, CompanyID issuer) { return economy.market.GetTradeRange({trader, action, issuer, ShareCount{0}, economy.cash[trader]}); };
+
+	/* Unlisted: no issue, buyback or trade; no fortune to inject. */
+	CHECK(capital_range(StockCapitalAction::Issue).refusal == StockRefusal::NotListed);
+	CHECK(capital_range(StockCapitalAction::Buyback).refusal == StockRefusal::NotListed);
+	CHECK(capital_range(StockCapitalAction::InjectFortune).refusal == StockRefusal::NotEnoughFortune);
+	CHECK(trade_range(BETA, StockTradeAction::Buy, ALPHA).refusal == StockRefusal::NotListed);
+	CHECK(trade_range(ALPHA, StockTradeAction::Buy, ALPHA).refusal == StockRefusal::OwnShares);
+	CHECK(economy.market.GetCapitalActionRange(economy.CapitalRequest(CompanyID{7}, StockCapitalAction::Ipo, 0)).refusal == StockRefusal::InvalidCompany);
+
+	/* Too young to list: the reason of the smallest IPO. */
+	StockCapitalRequest young = economy.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 0);
+	young.fundamentals.quarters = STOCK_IPO_MIN_QUARTERS - 1;
+	CHECK(economy.market.GetCapitalActionRange(young).refusal == StockRefusal::AccountsTooShort);
+
+	/* A possible range has no refusal; the dividend range is never empty. */
+	const StockRange ipo = capital_range(StockCapitalAction::Ipo);
+	CHECK_FALSE(ipo.IsEmpty());
+	CHECK(ipo.refusal == StockRefusal::None);
+	CHECK(capital_range(StockCapitalAction::SetDividend).refusal == StockRefusal::None);
+
+	/* Listed with the whole allowance used: no issue this year; no buyback during the cooling-off. */
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Ipo, ipo.max).IsAllowed());
+	CHECK(capital_range(StockCapitalAction::Issue).refusal == StockRefusal::IssueAllowanceExceeded);
+	CHECK(capital_range(StockCapitalAction::Buyback).refusal == StockRefusal::CapitalCoolingOff);
+	CHECK(trade_range(BETA, StockTradeAction::Sell, ALPHA).refusal == StockRefusal::NotEnoughShares);
+	/* Once this month's volume is used up, that is the reason. */
+	const StockRange buy = trade_range(BETA, StockTradeAction::Buy, ALPHA);
+	REQUIRE_FALSE(buy.IsEmpty());
+	REQUIRE(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, buy.max).IsAllowed());
+	CHECK(trade_range(BETA, StockTradeAction::Buy, ALPHA).refusal == StockRefusal::MonthlyVolumeExceeded);
+	/* Without cash, not a single share. */
+	economy.Found(GAMMA, 0, 0, 0);
+	CHECK(trade_range(GAMMA, StockTradeAction::Buy, ALPHA).refusal == StockRefusal::NotEnoughCash);
+}
+
+/**
+ * Check that a preview quoted exactly what the action quotes.
+ * @param preview The preview.
+ * @param quote The quote of the same action.
+ */
+static void CheckPreviewQuote(const StockOrderPreview &preview, const StockQuote &quote)
+{
+	CHECK(preview.quote.refusal == quote.refusal);
+	CHECK(preview.quote.shares == quote.shares);
+	CHECK(preview.quote.price == quote.price);
+	CHECK(preview.quote.value == quote.value);
+	CHECK(preview.quote.fee == quote.fee);
+	CHECK(preview.quote.cash == quote.cash);
+	CHECK(preview.quote.price_after == quote.price_after);
+}
+
+/**
+ * Check a preview's threshold crossings against an execution's.
+ * @param preview The preview.
+ * @param executed The crossings of the execution.
+ */
+static void CheckPreviewStakes(const StockOrderPreview &preview, const std::vector<StakeChange> &executed)
+{
+	REQUIRE(preview.stake_changes.size() == executed.size());
+	for (size_t i = 0; i < executed.size(); i++) {
+		CHECK(preview.stake_changes[i].issuer == executed[i].issuer);
+		CHECK(preview.stake_changes[i].holder == executed[i].holder);
+		CHECK(preview.stake_changes[i].before == executed[i].before);
+		CHECK(preview.stake_changes[i].after == executed[i].after);
+	}
+}
+
+TEST_CASE("Stock market - a preview is exactly what the execution does, and changes nothing", "[corporate]")
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	economy.Found(BETA, 50'000'000, 2'000'000, 300'000);
+	auto founder_stake = [&](CompanyID company) { return GetStakeShare(economy.market.Get(company).founder_shares, economy.market.Get(company).total_shares); };
+
+	/* IPO. */
+	const StockOrderPreview ipo_preview = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 4'000));
+	CHECK(economy.market.Get(ALPHA).total_shares == STOCK_FOUNDER_SHARES);
+	CHECK_FALSE(economy.market.Get(ALPHA).listed);
+	CheckPreviewQuote(ipo_preview, economy.Capital(ALPHA, StockCapitalAction::Ipo, 4'000));
+	CHECK(ipo_preview.total_shares_after == economy.market.Get(ALPHA).total_shares);
+	CHECK(ipo_preview.founder_stake_after == founder_stake(ALPHA));
+	CHECK(ipo_preview.founder_stake_after == BasisPoints{7'142});
+
+	/* A refused action previews its refusal only. */
+	const StockOrderPreview refused = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 1'000));
+	CHECK(refused.quote.refusal == StockRefusal::AlreadyListed);
+	CHECK(refused.total_shares_after == 0);
+
+	/* A purchase that crosses the disclosure threshold. */
+	economy.NextMonth();
+	const StockOrderPreview buy_preview = economy.market.PreviewTrade({BETA, StockTradeAction::Buy, ALPHA, ShareCount{700}, economy.cash[BETA]});
+	CHECK(economy.market.Get(ALPHA).holdings[BETA] == 0);
+	const size_t changes_before = economy.stake_changes.size();
+	CheckPreviewQuote(buy_preview, economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 700));
+	CheckPreviewStakes(buy_preview, {economy.stake_changes.begin() + static_cast<ptrdiff_t>(changes_before), economy.stake_changes.end()});
+	CHECK(buy_preview.actor_stake_after == GetStakeShare(ShareCount{700}, economy.market.Get(ALPHA).total_shares));
+	CHECK(buy_preview.actor_level_after == StakeLevel::Disclosure);
+	CHECK(buy_preview.founder_stake_after == founder_stake(ALPHA));
+
+	/* A sale. */
+	economy.NextMonth();
+	const StockOrderPreview sell_preview = economy.market.PreviewTrade({BETA, StockTradeAction::Sell, ALPHA, ShareCount{300}, economy.cash[BETA]});
+	CheckPreviewQuote(sell_preview, economy.Trade(BETA, StockTradeAction::Sell, ALPHA, 300));
+	CHECK(sell_preview.actor_level_after == StakeLevel::None);
+
+	/* A dividend: the founder's quarterly income and the yield at the current price. */
+	const SharePrice dividend{SHARE_PRICE_SCALE / 4};
+	const StockOrderPreview dividend_preview = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::SetDividend, dividend.base()));
+	CHECK(economy.market.Get(ALPHA).dividend_per_share == 0);
+	CHECK(dividend_preview.founder_income == GetDividendPayout(STOCK_FOUNDER_SHARES, dividend));
+	CHECK(dividend_preview.dividend_yield == GetDividendYield(dividend, economy.market.Get(ALPHA).GetMarketPrice()));
+	CheckPreviewQuote(dividend_preview, economy.Capital(ALPHA, StockCapitalAction::SetDividend, dividend.base()));
+	REQUIRE(economy.Dividend(ALPHA).paid);
+	CHECK(economy.market.Get(ALPHA).fortune == dividend_preview.founder_income);
+
+	/* An injection of the fortune: new founder shares and the fortune afterwards. */
+	const Money fortune = economy.market.Get(ALPHA).fortune;
+	const StockOrderPreview inject_preview = economy.market.PreviewCapitalAction(economy.CapitalRequest(ALPHA, StockCapitalAction::InjectFortune, static_cast<int64_t>(fortune)));
+	CHECK(economy.market.Get(ALPHA).fortune == fortune);
+	CheckPreviewQuote(inject_preview, economy.Capital(ALPHA, StockCapitalAction::InjectFortune, static_cast<int64_t>(fortune)));
+	CHECK(inject_preview.fortune_after == economy.market.Get(ALPHA).fortune);
+	CHECK(inject_preview.founder_stake_after == founder_stake(ALPHA));
+
+	/* A merger: the founder's payout and what passes to the acquirer. */
+	economy.NextMonth();
+	for (int year = 0; year < 2; year++) {
+		economy.market.StartYear();
+		const StockRange issue = economy.market.GetCapitalActionRange(economy.CapitalRequest(ALPHA, StockCapitalAction::Issue, 0));
+		REQUIRE(economy.Capital(ALPHA, StockCapitalAction::Issue, issue.max).IsAllowed());
+	}
+	economy.BuildStake(BETA, ALPHA, economy.market.Get(ALPHA).total_shares.base() / 2 + 1);
+	const StockMergerRequest merger{BETA, ALPHA, economy.Fundamentals(ALPHA), economy.cash[BETA], economy.multiple};
+	const StockOrderPreview merger_preview = economy.market.PreviewMerger(merger);
+	REQUIRE(economy.market.HasCompany(ALPHA));
+	const Money fortune_before = economy.market.Get(ALPHA).fortune;
+	CHECK(merger_preview.inherited_cash == economy.cash[ALPHA]);
+	CHECK(merger_preview.inherited_loan == 0);
+	CheckPreviewQuote(merger_preview, economy.Merge(BETA, ALPHA));
+	REQUIRE(economy.market.retired_founders.size() == 1);
+	CHECK(merger_preview.fortune_after == economy.market.retired_founders[0].net_worth);
+	CHECK(merger_preview.founder_income == economy.market.retired_founders[0].net_worth - fortune_before);
+}

@@ -6,6 +6,7 @@ add_files(
     bridge_widget.h
     build_vehicle_widget.h
     cheat_widget.h
+    climate_widget.h # MAGNATE: economic climate window
     company_widget.h
     console_widget.h
     date_widget.h
@@ -49,6 +50,7 @@ add_files(
     smallmap_widget.h
     station_widget.h
     statusbar_widget.h
+    stock_widget.h # MAGNATE: stock exchange windows
     story_widget.h
     subsidy_widget.h
     terraform_widget.h

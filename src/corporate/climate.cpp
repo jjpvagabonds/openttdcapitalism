@@ -27,6 +27,7 @@
 #include "../settings_type.h"
 #include "../strings_func.h"
 #include "../timer/timer_game_economy.h"
+#include "../window_func.h"
 
 #include "../table/strings.h"
 
@@ -222,6 +223,8 @@ static void AdvanceClimate()
 	const ClimatePhase previous = _climate.phase;
 	_climate = AdvanceClimateMonth(_climate, random);
 	SyncUpstreamRecession();
+	/* The indices change only here; the windows showing them re-read them (the stock exchange's header strip is updated with its prices). */
+	InvalidateWindowClassesData(WC_ECONOMIC_CLIMATE);
 	if (_climate.phase == previous) return;
 
 	Debug(corporate, 1, "Climate {}-{:02}: new phase {}{}", TimerGameEconomy::year, TimerGameEconomy::month + 1, FormatClimate(_climate), EconomyIsInRecession() ? ", production halved" : "");

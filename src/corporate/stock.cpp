@@ -27,7 +27,6 @@
 #include "../core/random_func.hpp"
 #include "../debug.h"
 #include "../network/network.h"
-#include "../news_func.h"
 #include "../openttd.h"
 #include "../settings_type.h"
 #include "../strings_func.h"
@@ -35,6 +34,7 @@
 #include "../timer/timer_game_economy.h"
 #include "../vehicle_base.h"
 #include "../vehicle_func.h"
+#include "../window_func.h"
 
 #include "../table/strings.h"
 
@@ -349,49 +349,31 @@ static void RevalueStockParties(const StockSettlement &settlement)
 }
 
 /**
- * Get a company's name for a newspaper item.
- * @param company The company; must exist.
- * @return The name in the local language.
+ * Tell the stock exchange's windows that prices, holdings or valuations changed. The windows
+ * re-query in GUI scope; nothing polls. Called once per daily price step and after every change.
  */
-static std::string GetStockCompanyName(CompanyID company)
+static void InvalidateStockWindows()
 {
-	return GetString(STR_COMPANY_NAME, company);
+	InvalidateWindowClassesData(WC_STOCK_EXCHANGE);
+	InvalidateWindowClassesData(WC_COMPANY_SHARES);
+	InvalidateWindowClassesData(WC_STOCK_ORDER);
+	InvalidateWindowClassesData(WC_FOUNDERS_LEAGUE);
 }
 
 /**
- * Get the newspaper text of a threshold crossing: the highest threshold reached, or the lowest given up.
- * @param change The crossing.
- * @return The text.
- */
-static EncodedString GetStakeChangeNews(const StakeChange &change)
-{
-	const std::string holder = GetStockCompanyName(change.holder);
-	const std::string issuer = GetStockCompanyName(change.issuer);
-	if (change.after > change.before) {
-		if (change.after == StakeLevel::Control) return GetEncodedString(STR_STOCK_NEWS_CONTROL_GAINED, holder, issuer);
-		return GetEncodedString(STR_STOCK_NEWS_STAKE_RAISED, holder, GetStakeThreshold(change.after).base() / BASIS_POINTS_PER_PERCENT, issuer);
-	}
-	if (change.before == StakeLevel::Control) return GetEncodedString(STR_STOCK_NEWS_CONTROL_LOST, holder, issuer);
-	const StakeLevel given_up = static_cast<StakeLevel>(to_underlying(change.after) + 1);
-	return GetEncodedString(STR_STOCK_NEWS_STAKE_REDUCED, holder, GetStakeThreshold(given_up).base() / BASIS_POINTS_PER_PERCENT, issuer);
-}
-
-/**
- * Announce the threshold crossings of a settlement in the newspaper and the debug output.
+ * Log the threshold crossings of a settlement and report the stakes the newspaper should report (stock_news.cpp).
  * @param settlement The settlement.
  */
 static void AnnounceStakeChanges(const StockSettlement &settlement)
 {
 	for (const StakeChange &change : settlement.stake_changes) {
 		Debug(corporate, 1, "Stock: stake of company {} in company {}: {} -> {}", change.holder, change.issuer, GetStakeLevelName(change.before), GetStakeLevelName(change.after));
-		/* No newspaper on the title screen (nor in unit tests, which run as one); news is shown locally, but triggered by game state only. */
-		if (_game_mode == GM_MENU) continue;
-		AddNewsItem(GetStakeChangeNews(change), NewsType::Economy, NewsStyle::Normal, {});
 	}
+	AnnounceStockStakes();
 }
 
 /**
- * Apply a settlement of an action: book the cash flows, value the companies involved again and announce the threshold crossings.
+ * Apply a settlement of an action: book the cash flows, value the companies involved again, report the stakes and update the windows.
  * @param settlement The settlement.
  */
 static void ApplyStockSettlement(const StockSettlement &settlement)
@@ -399,6 +381,7 @@ static void ApplyStockSettlement(const StockSettlement &settlement)
 	BookStockCashFlows(settlement);
 	RevalueStockParties(settlement);
 	AnnounceStakeChanges(settlement);
+	InvalidateStockWindows();
 }
 
 /**
@@ -440,9 +423,7 @@ void ExecuteStockCapitalAction(CompanyID company, StockCapitalAction action, int
 
 	Debug(corporate, 1, "Stock: company {} {} {}: price {}, {} shares, value {}, fee {}, company cash {}", company, GetCapitalActionName(action), amount,
 			FormatSharePrice(quote.price), quote.shares.base(), quote.value, quote.fee, quote.cash);
-	if (action == StockCapitalAction::Ipo && _game_mode != GM_MENU) {
-		AddNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetStockCompanyName(company), quote.shares.base(), quote.value), NewsType::Economy, NewsStyle::Normal, {});
-	}
+	if (action == StockCapitalAction::Ipo) AnnounceStockListing(company, quote.shares, quote.value);
 	CheckStockConsistency("after a capital action");
 }
 
@@ -524,7 +505,6 @@ void SyncCurrentCompanyAfterTakeover()
 
 /**
  * Tell the local player that their company was taken over, by whom and what it paid them.
- * Local display only: every client executes the merger, each tells its own player.
  * @param acquirer The company that took it over.
  * @param payout What the founder's shares were bought out for, paid into the fortune.
  * @param net_worth The founder's final net worth: the whole fortune.
@@ -532,8 +512,7 @@ void SyncCurrentCompanyAfterTakeover()
 static void AnnounceLocalPlayerBoughtOut(CompanyID acquirer, Money payout, Money net_worth)
 {
 	Debug(corporate, 1, "Stock: the local player's company was taken over by company {}; the founder was paid {} and retires with {}, the player is a spectator now", acquirer, payout, net_worth);
-	if (_game_mode == GM_MENU) return;
-	AddNewsItem(GetEncodedString(STR_STOCK_NEWS_LOCAL_COMPANY_TAKEN_OVER, GetStockCompanyName(acquirer), payout, net_worth), NewsType::Economy, NewsStyle::Normal, {});
+	AnnounceLocalCompanyTakenOver(acquirer, payout, net_worth);
 }
 
 /**
@@ -562,6 +541,7 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 
 	RevalueStockParties(settlement);
 	AnnounceStakeChanges(settlement);
+	InvalidateStockWindows();
 	if (local_player) AnnounceLocalPlayerBoughtOut(acquirer, founder_payout, fortune_before + founder_payout);
 	CheckStockConsistency("after a merger");
 }
@@ -572,6 +552,7 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 static void ResetStockMarket()
 {
 	_stock_market.Clear();
+	ResetStockNews();
 }
 
 /**
@@ -582,6 +563,8 @@ static void AddStockCompany(CompanyID company)
 {
 	_stock_market.AddCompany(company);
 	RevalueCompany(company);
+	ForgetStockNewsOfCompany(company);
+	InvalidateStockWindows();
 }
 
 /**
@@ -596,6 +579,7 @@ static void SettleStockAcquisition(CompanyID absorbed, CompanyID acquirer)
 	const StockSettlement settlement = _stock_market.SettleAcquisition(absorbed, acquirer, DescribeFounder(absorbed, FounderExit::Acquisition));
 	Debug(corporate, 1, "Stock: company {} bought by company {} outside the exchange; its shares are written off", absorbed, acquirer);
 	AnnounceStakeChanges(settlement);
+	InvalidateStockWindows();
 	CheckStockConsistency("after an acquisition");
 }
 
@@ -612,6 +596,8 @@ static void RemoveStockCompany(CompanyID company)
 	const Money fortune = _stock_market.Get(company).fortune;
 	_stock_market.RemoveCompany(company, DescribeFounder(company, exit));
 	Debug(corporate, 1, "Stock: company {} closed ({}); its founder retires with {}", company, exit == FounderExit::Bankruptcy ? "bankruptcy" : "closure", fortune);
+	ForgetStockNewsOfCompany(company);
+	InvalidateStockWindows();
 	CheckStockConsistency("after a company was removed");
 }
 
@@ -637,6 +623,7 @@ static void AfterLoadStockMarket()
 		Debug(corporate, 2, "Stock loaded: retired founder of company {} ({}), colour {}, net worth {}, {} in {}", founder.company,
 				founder.president_name.empty() ? "generated name" : founder.president_name, founder.colour, founder.net_worth, to_underlying(founder.exit), founder.year);
 	}
+	SeedStockNews();
 }
 
 /* Periodic work. */
@@ -650,6 +637,7 @@ static void StockEconomyDay()
 		if (!_stock_market.HasCompany(c->index) || !_stock_market.Get(c->index).listed) continue;
 		_stock_market.AdvanceDay(c->index, DrawDailyNoise(Random(), amplitude));
 	}
+	InvalidateStockWindows();
 }
 
 /**
@@ -661,6 +649,8 @@ static void StockEconomyMonth()
 {
 	_stock_market.AdvanceMonth();
 	if (TimerGameEconomy::month % 3 != 0) RevalueAllCompanies();
+	AdviseStockListing();
+	InvalidateStockWindows();
 }
 
 /** Pay every company's dividend, in company order; each payer's cash is checked when its turn comes. */
@@ -671,8 +661,9 @@ static void PayAllDividends()
 		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index));
 		if (!result.declared) continue;
 		BookStockCashFlows(result.settlement);
-		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total", c->index, result.paid ? "pays" : "misses",
-				FormatSharePrice(_stock_market.Get(c->index).dividend_per_share), result.total);
+		const SharePrice dividend = _stock_market.Get(c->index).dividend_per_share;
+		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total", c->index, result.paid ? "pays" : "misses", FormatSharePrice(dividend), result.total);
+		if (!result.paid) AdviseMissedDividend(c->index, result.total, dividend);
 	}
 }
 
@@ -682,10 +673,12 @@ static void StockEconomyQuarter()
 	_stock_market.ShiftQuarter();
 	if (IsStockExchangeEnabled()) PayAllDividends();
 	RevalueAllCompanies();
+	InvalidateStockWindows();
 	if (!IsStockExchangeEnabled()) return;
 	for (const Company *c : Company::Iterate()) {
 		if (_stock_market.HasCompany(c->index)) _stock_market.ReactToResults(c->index);
 	}
+	AdviseStockListing();
 	CheckStockConsistency("after the quarter");
 }
 
@@ -696,6 +689,7 @@ static void StockEconomyYear()
 	for (const Company *c : Company::Iterate()) {
 		if (_stock_market.HasCompany(c->index)) Debug(corporate, 1, "Stock {}: {}", TimerGameEconomy::year, DescribeStock(c->index));
 	}
+	InvalidateStockWindows();
 }
 
 extern const CorporateSubsystem _stock_subsystem{

@@ -62,6 +62,7 @@
 #include "timer/timer_game_calendar.h"
 #include "help_gui.h"
 #include "core/string_consumer.hpp"
+#include "corporate/corporate_gui.h" // MAGNATE: the Corporate menu
 
 #include "widgets/toolbar_widget.h"
 
@@ -688,6 +689,7 @@ static CallBackFunction ToolbarGraphsClick(Window *w)
 	list.push_back(MakeDropDownListStringItem(STR_GRAPH_MENU_CARGO_PAYMENT_RATES, GRMN_CARGO_PAYMENT_RATES));
 
 	if (_toolbar_mode != TB_NORMAL) AddDropDownLeagueTableOptions(list);
+	if (_toolbar_mode != TB_NORMAL) AppendCorporateToolbarMenu(list); // MAGNATE: the split toolbar has no Corporate button; its menu joins this one, as the league's does
 
 	ShowDropDownList(w, std::move(list), GRMN_OPERATING_PROFIT_GRAPH, WID_TN_GRAPHS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
@@ -712,6 +714,7 @@ static CallBackFunction ToolbarLeagueClick(Window *w)
  */
 static CallBackFunction MenuClickGraphsOrLeague(int index)
 {
+	if (HandleCorporateToolbarMenu(index)) return CBF_NONE; // MAGNATE: Corporate entries of the split toolbar's graphs menu
 	switch (index) {
 		case GRMN_OPERATING_PROFIT_GRAPH: ShowOperatingProfitGraph(); break;
 		case GRMN_INCOME_GRAPH: ShowIncomeGraph(); break;
@@ -1349,6 +1352,8 @@ static MenuClickedProc * const _menu_clicked_procs[] = {
 	MenuClickMusicWindow, // 27
 	MenuClickNewspaper,   // 28
 	MenuClickHelp,        // 29
+	nullptr,              // 30 MAGNATE: the switch bar has no menu; the Corporate menu follows it
+	[](int index) { HandleCorporateToolbarMenu(index); return CBF_NONE; }, // 31 MAGNATE: Corporate menu (corporate/corporate_toolbar_gui.cpp)
 };
 
 /** Full blown container to make it behave exactly as we want :) */
@@ -1784,6 +1789,7 @@ class NWidgetMainToolbarContainer : public NWidgetToolbarContainer {
 			WID_TN_GOAL,
 			WID_TN_GRAPHS,
 			WID_TN_LEAGUE,
+			WID_TN_CORPORATE, // MAGNATE: only the full toolbar has it; split toolbars show its menu under the graphs button
 			WID_TN_INDUSTRIES,
 			WID_TN_TRAINS,
 			WID_TN_ROADVEHS,
@@ -1973,6 +1979,7 @@ static ToolbarButtonProc * const _toolbar_button_procs[] = {
 	ToolbarNewspaperClick,
 	ToolbarHelpClick,
 	ToolbarSwitchClick,
+	[](Window *w) { PopupMainToolbarMenu(w, WID_TN_CORPORATE, GetCorporateToolbarMenu(), GetCorporateToolbarMenuDefault()); return CBF_NONE; }, // MAGNATE: Corporate menu
 };
 
 /** Main toolbar. */
@@ -2005,6 +2012,7 @@ struct MainToolbarWindow : Window {
 
 		this->SetWidgetDisabledState(WID_TN_GOAL, Goal::GetNumItems() == 0);
 		this->SetWidgetDisabledState(WID_TN_STORY, StoryPage::GetNumItems() == 0);
+		this->SetWidgetDisabledState(WID_TN_CORPORATE, !IsCorporateToolbarMenuAvailable()); // MAGNATE: greyed out while the corporate layer is off
 
 		this->DrawWidgets();
 	}
@@ -2063,6 +2071,7 @@ struct MainToolbarWindow : Window {
 			case MTHK_EXTRA_VIEWPORT: ShowExtraViewportWindowForTileUnderCursor(); break;
 			case MTHK_CLIENT_LIST: if (_networking) ShowClientList(); break;
 			case MTHK_SIGN_LIST: ShowSignList(); break;
+			case MTHK_CORPORATE: ShowCorporateToolbarMenuDefault(); break; // MAGNATE: Corporate menu
 			case MTHK_LANDINFO: cbf = PlaceLandBlockInfo(); break;
 			default: return ES_NOT_HANDLED;
 		}
@@ -2154,6 +2163,7 @@ struct MainToolbarWindow : Window {
 		Hotkey('V', "extra_viewport", MTHK_EXTRA_VIEWPORT),
 		Hotkey(0, "client_list", MTHK_CLIENT_LIST),
 		Hotkey(0, "sign_list", MTHK_SIGN_LIST),
+		Hotkey(WKC_CTRL | 'E', "corporate", MTHK_CORPORATE), // MAGNATE: Ctrl+E opens the stock exchange
 		Hotkey(0, "land_info", MTHK_LANDINFO),
 	}};
 };
@@ -2191,6 +2201,7 @@ static constexpr std::tuple<WidgetID, WidgetType, SpriteID> _toolbar_button_spri
 	{WID_TN_MESSAGES,     WWT_IMGBTN,     SPR_IMG_MESSAGES},
 	{WID_TN_HELP,         WWT_IMGBTN,     SPR_IMG_QUERY},
 	{WID_TN_SWITCH_BAR,   WWT_IMGBTN,     SPR_IMG_SWITCH_TOOLBAR},
+	{WID_TN_CORPORATE,    WWT_IMGBTN,     SPR_IMG_BUY_LAND}, // MAGNATE: Corporate menu; reuses the purchase-land sprite
 };
 
 /**
@@ -2227,6 +2238,7 @@ static std::unique_ptr<NWidgetBase> MakeMainToolbar()
 		}
 		auto leaf = std::make_unique<NWidgetLeaf>(tp, COLOUR_GREY, widget, WidgetData{.sprite = sprite}, STR_TOOLBAR_TOOLTIP_PAUSE_GAME + widget);
 		leaf->SetToolbarMinimalSize(1);
+		if (widget == WID_TN_CORPORATE) leaf->SetToolTip(STR_CORPORATE_TOOLBAR_TOOLTIP); // MAGNATE: the fork's tooltip is not in upstream's consecutive tooltip strings
 		hor->Add(std::move(leaf));
 	}
 

@@ -1,0 +1,395 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file corporate_gui_console.cpp Developer console command "corporate": open the windows of the
+ * corporate layer from a script, and a screenshot tour that shows every window and dialog in turn.
+ *
+ * Used by dev/gui_screens.sh (visual checks), dev/gui_scenario.sh and headless crash tests. "view"
+ * switches the local company as upstream's "switch company" cheat does; "rename" and "give" post
+ * upstream's real rename and give-money commands as a company (single player only, like the
+ * "stock" command). Nothing else touches game state.
+ */
+
+#include "../stdafx.h"
+#include "corporate_gui.h"
+#include "stock_base.h"
+#include "stock_func.h"
+
+#include "../command_func.h"
+#include "../company_base.h"
+#include "../company_cmd.h"
+#include "../company_func.h"
+#include "../console_func.h"
+#include "../console_internal.h"
+#include "../core/backup_type.hpp"
+#include "../core/string_consumer.hpp"
+#include "../gfx_func.h"
+#include "../network/network.h"
+#include "../openttd.h"
+#include "../screenshot.h"
+#include "../timer/timer.h"
+#include "../timer/timer_window.h"
+#include "../window_func.h"
+#include "../window_gui.h"
+#include "../zoom_func.h"
+
+#include "../widgets/stock_widget.h"
+#include "../widgets/toolbar_widget.h"
+
+#include "../table/strings.h"
+
+#include "../safeguards.h"
+
+/** Real time between two steps of the screenshot tour: one to show a window, one to take its picture. */
+static constexpr std::chrono::milliseconds TOUR_STEP_INTERVAL{250};
+/** How much the tour enlarges the stock exchange to check resizing, in pixels at 1x zoom. */
+static constexpr int TOUR_RESIZE_X = 160;
+/** Extra intervals the tour waits before taking a screenshot of a news item, which slides in from the bottom. */
+static constexpr uint TOUR_NEWS_WAITS = 8;
+/** How many rows the tour adds to the stock exchange to check resizing. */
+static constexpr int TOUR_RESIZE_ROWS = 4;
+
+/** The window classes of the corporate layer. */
+static constexpr WindowClass CORPORATE_WINDOW_CLASSES[] = {WC_STOCK_ORDER, WC_COMPANY_SHARES, WC_STOCK_EXCHANGE, WC_ECONOMIC_CLIMATE, WC_FOUNDERS_LEAGUE};
+
+/** Close every window of the corporate layer, the dropdown menus and the news. */
+static void CloseCorporateWindows()
+{
+	for (WindowClass cls : CORPORATE_WINDOW_CLASSES) CloseWindowByClass(cls);
+	CloseWindowByClass(WC_DROPDOWN_MENU);
+	CloseWindowByClass(WC_NEWS_WINDOW);
+}
+
+/** Clear the screen for a screenshot: also error messages, script debug windows (a loaded AI may fail to continue) and the finances a new year opens. */
+static void ClearTourScreen()
+{
+	CloseCorporateWindows();
+	CloseWindowByClass(WC_ERRMSG);
+	CloseWindowByClass(WC_SCRIPT_DEBUG);
+	CloseWindowByClass(WC_FINANCES);
+}
+
+/**
+ * Parse a company id as the console shows them (company 1 is CompanyID 0).
+ * @param arg The argument.
+ * @return The company, if it exists.
+ */
+static std::optional<CompanyID> ParseCorporateConsoleCompany(std::string_view arg)
+{
+	const std::optional<uint32_t> number = ParseInteger(arg);
+	if (!number.has_value() || *number < 1 || *number > MAX_COMPANIES) return std::nullopt;
+	const CompanyID company{static_cast<CompanyID::BaseType>(*number - 1)};
+	if (!Company::IsValidID(company)) return std::nullopt;
+	return company;
+}
+
+/** Console names of the orders, in #StockOrder order. */
+static constexpr std::array<std::string_view, to_underlying(StockOrder::End)> STOCK_ORDER_NAMES{"ipo", "issue", "buyback", "inject", "dividend", "buy", "sell", "merge"};
+
+/**
+ * Parse the name of an order.
+ * @param arg The argument.
+ * @return The order, if the name is known.
+ */
+static std::optional<StockOrder> ParseStockOrder(std::string_view arg)
+{
+	for (size_t i = 0; i < STOCK_ORDER_NAMES.size(); i++) {
+		if (arg == STOCK_ORDER_NAMES[i]) return static_cast<StockOrder>(i);
+	}
+	return std::nullopt;
+}
+
+/**
+ * Click a widget of a window, as the player would.
+ * @param cls The window's class.
+ * @param number The window's number.
+ * @param widget The widget.
+ */
+static void ClickCorporateWidget(WindowClass cls, WindowNumber number, WidgetID widget)
+{
+	Window *w = FindWindowById(cls, number);
+	if (w == nullptr || w->GetWidget<NWidgetBase>(widget) == nullptr) return;
+	const Rect r = w->GetWidget<NWidgetBase>(widget)->GetCurrentRect();
+	w->OnClick({r.left + r.Width() / 2, r.top + r.Height() / 2}, widget, 1);
+}
+
+/* The screenshot tour. */
+
+/** One step of the screenshot tour. */
+struct TourStep {
+	std::string name; ///< Name of its screenshot.
+	std::function<void()> show; ///< Shows what the screenshot is of.
+	uint waits = 0; ///< Further intervals to wait before the screenshot, for windows that slide in.
+};
+
+/** The screenshot tour in progress. */
+struct Tour {
+	std::vector<TourStep> steps{}; ///< The steps; empty while no tour runs.
+	size_t next = 0; ///< The step to show next.
+	bool shown = false; ///< Whether the current step is shown and waits for its screenshot.
+	uint waits = 0; ///< Intervals still to wait before the screenshot of the current step.
+};
+
+/** The screenshot tour, if one runs. */
+static Tour _tour;
+
+/**
+ * Find a rival of the local company for the tour: one it holds shares in, else a listed one, else any.
+ * @return The rival, or invalid when the local company is alone.
+ */
+static CompanyID FindTourRival()
+{
+	CompanyID listed = CompanyID::Invalid();
+	CompanyID any = CompanyID::Invalid();
+	for (const Company *c : Company::Iterate()) {
+		if (c->index == _local_company) continue;
+		if (GetStockShareholders(c->index).companies[_local_company.base()] > 0) return c->index;
+		if (listed == CompanyID::Invalid() && GetStockQuote(c->index).listed) listed = c->index;
+		if (any == CompanyID::Invalid()) any = c->index;
+	}
+	return listed != CompanyID::Invalid() ? listed : any;
+}
+
+/**
+ * Find a company that may go public now, to show the dialog of a possible listing.
+ * @return The company, or invalid when none may.
+ */
+static CompanyID FindListableCompany()
+{
+	for (const Company *c : Company::Iterate()) {
+		if (!GetStockQuote(c->index).listed && !GetStockCapitalActionRange(c->index, StockCapitalAction::Ipo).IsEmpty()) return c->index;
+	}
+	return CompanyID::Invalid();
+}
+
+/**
+ * Build the steps of the screenshot tour: the Corporate menu, every window, every order dialog of
+ * the local company and of a rival, the listing of a company that may list, sample news, and the
+ * windows as a spectator.
+ * @param prefix Prefix of the screenshot names.
+ * @return The steps.
+ */
+static std::vector<TourStep> BuildTour(const std::string &prefix)
+{
+	const CompanyID own = _local_company;
+	const CompanyID rival = FindTourRival();
+	const CompanyID listable = FindListableCompany();
+	std::vector<TourStep> steps;
+	auto add = [&](std::string_view name, std::function<void()> show, uint waits = 0) {
+		steps.push_back({fmt::format("{}{:02}_{}", prefix, steps.size() + 1, name), std::move(show), waits});
+	};
+
+	add("toolbar_menu", [] { ClearTourScreen(); ClickCorporateWidget(WC_MAIN_TOOLBAR, 0, WID_TN_CORPORATE); });
+	add("exchange", [] { ClearTourScreen(); ShowStockExchangeWindow(); });
+	add("exchange_by_price", [] { ClickCorporateWidget(WC_STOCK_EXCHANGE, 0, WID_SE_COLUMN_PRICE); });
+	add("exchange_resized", [] {
+		Window *w = FindWindowById(WC_STOCK_EXCHANGE, 0);
+		/* Whole steps, as dragging the resize box gives: the list grows by rows. */
+		if (w != nullptr) ResizeWindow(w, ScaleGUITrad(TOUR_RESIZE_X), w->resize.step_height * TOUR_RESIZE_ROWS);
+	});
+	if (Company::IsValidID(own)) {
+		add("shares_own", [own] { ClearTourScreen(); ShowCompanySharesWindow(own); });
+		add("shares_own_monthly", [own] { ClickCorporateWidget(WC_COMPANY_SHARES, own, WID_CS_CHART_MONTHLY); });
+		/* A disabled button says why. Tooltips appear at the cursor, and only while it is in the game's window (which may be minimised): put it on the button, as hovering does. */
+		add("tooltip_go_public", [own] {
+			Window *w = FindWindowById(WC_COMPANY_SHARES, own);
+			if (w == nullptr) return;
+			const Rect r = w->GetWidget<NWidgetBase>(WID_CS_IPO)->GetCurrentRect();
+			_cursor.pos = {w->left + (r.left + r.right) / 2, w->top + (r.top + r.bottom) / 2};
+			_cursor.in_window = true;
+			w->OnTooltip(_cursor.pos, WID_CS_IPO, TCC_NONE);
+		});
+		for (StockOrder order : {StockOrder::Ipo, StockOrder::Issue, StockOrder::Buyback, StockOrder::Inject, StockOrder::Dividend}) {
+			add(fmt::format("order_{}", STOCK_ORDER_NAMES[to_underlying(order)]), [own, order] { ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, own), own, order); });
+		}
+	}
+	if (rival != CompanyID::Invalid()) {
+		add("shares_rival", [rival] { ClearTourScreen(); ShowCompanySharesWindow(rival); });
+		if (Company::IsValidID(own)) {
+			for (StockOrder order : {StockOrder::Buy, StockOrder::Sell, StockOrder::Merge}) {
+				add(fmt::format("order_{}", STOCK_ORDER_NAMES[to_underlying(order)]), [rival, order] { ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, rival), rival, order); });
+			}
+		}
+	}
+	if (Company::IsValidID(own) && listable != CompanyID::Invalid()) {
+		add("shares_listable", [listable] { ClearTourScreen(); SetLocalCompany(listable); ShowCompanySharesWindow(listable); });
+		add("order_ipo_possible", [listable] { ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, listable), listable, StockOrder::Ipo); });
+		add("shares_listable_spectated", [own, listable] { CloseWindowByClass(WC_STOCK_ORDER); SetLocalCompany(own); ShowCompanySharesWindow(listable); });
+	}
+	add("economy", [] { ClearTourScreen(); ShowEconomicClimateWindow(); });
+	add("league", [] { ShowFoundersLeagueWindow(); });
+	if (Company::IsValidID(own) && rival != CompanyID::Invalid()) {
+		for (uint sample = 0; sample < STOCK_NEWS_SAMPLES; sample++) {
+			add(fmt::format("news_{}", sample), [sample, rival] { ClearTourScreen(); PostStockNewsSample(sample, rival); }, TOUR_NEWS_WAITS);
+		}
+	}
+	add("spectator_exchange", [] {
+		ClearTourScreen();
+		if (_local_company != COMPANY_SPECTATOR) SetLocalCompany(COMPANY_SPECTATOR);
+		ShowStockExchangeWindow();
+	});
+	if (rival != CompanyID::Invalid()) add("spectator_shares", [rival] { ClearTourScreen(); ShowCompanySharesWindow(rival); });
+	return steps;
+}
+
+/** Advance the screenshot tour: show a step, then take its screenshot; quit after the last one. Real time, so it also runs while the game is paused. */
+static const IntervalTimer<TimerWindow> _tour_interval(TOUR_STEP_INTERVAL, [](auto) {
+	if (_tour.steps.empty()) return;
+	if (_tour.shown) {
+		if (_tour.waits > 0) {
+			_tour.waits--;
+			return;
+		}
+		/* The confirmation of the previous screenshot would be in this one. */
+		CloseWindowByClass(WC_ERRMSG);
+		MakeScreenshot(SC_VIEWPORT, _tour.steps[_tour.next].name);
+		_tour.shown = false;
+		_tour.next++;
+		return;
+	}
+	if (_tour.next >= _tour.steps.size()) {
+		_tour = {};
+		_exit_game = true;
+		return;
+	}
+	CloseWindowByClass(WC_TOOLTIPS);
+	_tour.steps[_tour.next].show();
+	_tour.shown = true;
+	_tour.waits = _tour.steps[_tour.next].waits;
+});
+
+/* The console command. */
+
+/** Print the usage of the corporate console command. */
+static void PrintCorporateHelp()
+{
+	IConsolePrint(CC_HELP, "Developer access to the windows of the corporate layer. Company ids as in the company list (company 1 is 1).");
+	IConsolePrint(CC_HELP, "  corporate open exchange|economy|league        open a window");
+	IConsolePrint(CC_HELP, "  corporate open shares <company>               open a company's shares window");
+	IConsolePrint(CC_HELP, "  corporate open order <company> <order>        order dialog of the local company: ipo, issue, buyback, inject, dividend, buy, sell, merge");
+	IConsolePrint(CC_HELP, "  corporate close                               close every corporate window");
+	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
+	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
+	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>    one company gives money to another, as players can (single player)");
+	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
+}
+
+/**
+ * Open a window from the console.
+ * @param argv The arguments after "open".
+ * @return False when the usage should be shown.
+ */
+static bool ConCorporateOpen(std::span<std::string_view> argv)
+{
+	if (argv.empty()) return false;
+	if (argv[0] == "exchange") { ShowStockExchangeWindow(); return true; }
+	if (argv[0] == "economy") { ShowEconomicClimateWindow(); return true; }
+	if (argv[0] == "league") { ShowFoundersLeagueWindow(); return true; }
+	if (argv.size() < 2) return false;
+
+	const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[1]);
+	if (!company.has_value()) {
+		IConsolePrint(CC_ERROR, "Company '{}' does not exist.", argv[1]);
+		return true;
+	}
+	if (argv[0] == "shares") {
+		ShowCompanySharesWindow(*company);
+		return true;
+	}
+	if (argv[0] == "order" && argv.size() >= 3) {
+		const std::optional<StockOrder> order = ParseStockOrder(argv[2]);
+		if (!order.has_value()) return false;
+		ShowCompanySharesWindow(*company);
+		ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, *company), *company, *order);
+		return true;
+	}
+	return false;
+}
+
+/**
+ * The console command "corporate".
+ * @param argv The arguments.
+ * @return False when the usage should be shown.
+ */
+static bool ConCorporate(std::span<std::string_view> argv)
+{
+	if (argv.size() < 2) {
+		PrintCorporateHelp();
+		return true;
+	}
+	const std::string_view verb = argv[1];
+
+	if (verb == "open") {
+		if (!ConCorporateOpen(argv.subspan(2))) PrintCorporateHelp();
+		return true;
+	}
+	if (verb == "close") {
+		CloseCorporateWindows();
+		return true;
+	}
+	if (verb == "tour") {
+		_tour = {};
+		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"});
+		IConsolePrint(CC_INFO, "Screenshot tour of {} steps started; the game quits when it is done.", _tour.steps.size());
+		return true;
+	}
+
+	if (_networking) {
+		IConsolePrint(CC_ERROR, "'corporate {}' is available in single player only.", verb);
+		return true;
+	}
+	if (verb == "view" && argv.size() >= 3) {
+		/* As the cheat, from the interface only: inside the game loop (a scheduled script) the current company is not the local one. */
+		if (_current_company != _local_company) {
+			IConsolePrint(CC_ERROR, "'corporate view' works from the console or scripts/game_start.scr, not from a scheduled script.");
+			return true;
+		}
+		if (argv[2] == "spectator") {
+			SetLocalCompany(COMPANY_SPECTATOR);
+			return true;
+		}
+		const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[2]);
+		if (!company.has_value()) {
+			IConsolePrint(CC_ERROR, "Company '{}' does not exist.", argv[2]);
+			return true;
+		}
+		SetLocalCompany(*company);
+		return true;
+	}
+	if (verb == "rename" && argv.size() >= 4) {
+		const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[2]);
+		if (!company.has_value()) {
+			IConsolePrint(CC_ERROR, "Company '{}' does not exist.", argv[2]);
+			return true;
+		}
+		AutoRestoreBackup cur_company(_current_company, *company);
+		if (!Command<CMD_RENAME_COMPANY>::Post(STR_ERROR_CAN_T_CHANGE_COMPANY_NAME, std::string{argv[3]})) IConsolePrint(CC_ERROR, "Command failed (names have at most 31 characters).");
+		return true;
+	}
+	if (verb == "give" && argv.size() >= 5) {
+		const std::optional<CompanyID> from = ParseCorporateConsoleCompany(argv[2]);
+		const std::optional<CompanyID> to = ParseCorporateConsoleCompany(argv[3]);
+		const std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
+		if (!from.has_value() || !to.has_value() || !money.has_value()) {
+			IConsolePrint(CC_ERROR, "Usage: corporate give <company> <company> <money>.");
+			return true;
+		}
+		AutoRestoreBackup cur_company(_current_company, *from);
+		if (!Command<CMD_GIVE_MONEY>::Post(STR_ERROR_CAN_T_GIVE_MONEY, Money{*money}, *to)) IConsolePrint(CC_ERROR, "Command failed.");
+		return true;
+	}
+
+	PrintCorporateHelp();
+	return true;
+}
+
+/** Register the console command of the corporate windows. */
+void RegisterCorporateGuiConsoleCommands()
+{
+	IConsole::CmdRegister("corporate", ConCorporate);
+}

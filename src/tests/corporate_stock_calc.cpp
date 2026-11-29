@@ -379,3 +379,94 @@ TEST_CASE("Stock calc - price history keeps its capacity", "[corporate]")
 	CHECK(series.front() == SharePrice{7});
 	CHECK(series.back() == SharePrice{10});
 }
+
+TEST_CASE("Stock calc - stake shares, dividend yield and the founder's stake value", "[corporate]")
+{
+	/* Rounded down, so a stake shown at a threshold has reached it. */
+	CHECK(GetStakeShare(ShareCount{499}, ShareCount{10'000}) == BasisPoints{499});
+	CHECK(GetStakeShare(ShareCount{1}, ShareCount{3}) == BasisPoints{3'333});
+	CHECK(GetStakeShare(ShareCount{2}, ShareCount{3}) == BasisPoints{6'666});
+	CHECK(GetStakeShare(ShareCount{0}, ShareCount{3}) == BasisPoints{0});
+	CHECK(GetStakeShare(ShareCount{5}, ShareCount{0}) == BasisPoints{0});
+	CHECK(GetStakeShare(STOCK_MAX_TOTAL_SHARES, STOCK_MAX_TOTAL_SHARES) == BASIS_POINTS_FULL);
+
+	/* Four quarters of 0.25 on a price of 10 is 10 %. */
+	CHECK(GetDividendYield(Pounds(0, 250'000), Pounds(10)) == BasisPoints{1'000});
+	CHECK(GetDividendYield(Pounds(1), SharePrice{0}) == BasisPoints{0});
+	CHECK(GetDividendYield(SharePrice{0}, Pounds(10)) == BasisPoints{0});
+
+	/* Net worth is exactly fortune plus stake value. */
+	for (const SharePrice price : {Pounds(2, 500'000), SharePrice{-5}, SharePrice{1}, STOCK_MAX_PRICE}) {
+		CHECK(GetFounderNetWorth(1'000, ShareCount{10'000}, price) == 1'000 + GetFounderStakeValue(ShareCount{10'000}, price));
+	}
+	CHECK(GetFounderStakeValue(ShareCount{10'000}, SharePrice{-5}) == 0);
+}
+
+TEST_CASE("Stock calc - the newspaper reports a stake once per threshold", "[corporate]")
+{
+	const ShareCount total{10'000};
+	/* Growing past a threshold is reported at once, also several thresholds at a time. */
+	CHECK(GetAnnouncedStakeLevel(ShareCount{500}, total, StakeLevel::None) == StakeLevel::Disclosure);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{2'600}, total, StakeLevel::None) == StakeLevel::Tender);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{5'001}, total, StakeLevel::Disclosure) == StakeLevel::Control);
+
+	/* Falling below a reported threshold is reported only below 80 % of it: 10 % holds down to 8 %. */
+	CHECK(GetAnnouncedStakeLevel(ShareCount{999}, total, StakeLevel::Insider) == StakeLevel::Insider);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{800}, total, StakeLevel::Insider) == StakeLevel::Insider);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{799}, total, StakeLevel::Insider) == StakeLevel::Disclosure);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{400}, total, StakeLevel::Disclosure) == StakeLevel::Disclosure);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{399}, total, StakeLevel::Disclosure) == StakeLevel::None);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{0}, total, StakeLevel::Tender) == StakeLevel::None);
+	/* A big fall lands on the highest level still held within its band. */
+	CHECK(GetAnnouncedStakeLevel(ShareCount{2'000}, total, StakeLevel::Tender) == StakeLevel::Tender);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{850}, total, StakeLevel::Tender) == StakeLevel::Insider);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{450}, total, StakeLevel::Tender) == StakeLevel::Disclosure);
+
+	/* Control is exact both ways: losing the right to merge is always news. */
+	CHECK(GetAnnouncedStakeLevel(ShareCount{5'000}, total, StakeLevel::Control) == StakeLevel::Tender);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{2'100}, total, StakeLevel::Control) == StakeLevel::Tender);
+	CHECK(GetAnnouncedStakeLevel(ShareCount{1'900}, total, StakeLevel::Control) == StakeLevel::Insider);
+
+	/* A stake wobbling around a threshold, in steps of a tenth of a percent, makes one report. */
+	StakeLevel reported = StakeLevel::None;
+	int reports = 0;
+	for (int step = 0; step < 200; step++) {
+		const int64_t held = 1'000 + (step % 2 == 0 ? 10 : -10) * (1 + step % 7);
+		const StakeLevel next = GetAnnouncedStakeLevel(ShareCount{held}, total, reported);
+		if (next != reported) reports++;
+		reported = next;
+	}
+	CHECK(reports == 1);
+	CHECK(reported == StakeLevel::Insider);
+
+	/* Monotonic: a larger stake is never reported at a lower level. */
+	for (const StakeLevel announced : {StakeLevel::None, StakeLevel::Disclosure, StakeLevel::Insider, StakeLevel::Tender, StakeLevel::Control}) {
+		StakeLevel previous = StakeLevel::None;
+		for (int64_t held = 0; held <= total.base(); held += 25) {
+			const StakeLevel level = GetAnnouncedStakeLevel(ShareCount{held}, total, announced);
+			CHECK(level >= previous);
+			CHECK(level >= GetStakeLevel(ShareCount{held}, total));
+			previous = level;
+		}
+	}
+}
+
+TEST_CASE("Stock calc - which stake reports are news", "[corporate]")
+{
+	/* A stake that concerns the local company is news as soon as it grows past the first threshold... */
+	CHECK(IsStakeNewsworthy(StakeLevel::None, StakeLevel::Disclosure, true));
+	CHECK(IsStakeNewsworthy(StakeLevel::Disclosure, StakeLevel::Insider, true));
+	/* ... but a small stake that shrinks is not; from a contender for control on it is. */
+	CHECK_FALSE(IsStakeNewsworthy(StakeLevel::Disclosure, StakeLevel::None, true));
+	CHECK_FALSE(IsStakeNewsworthy(StakeLevel::Insider, StakeLevel::Disclosure, true));
+	CHECK(IsStakeNewsworthy(StakeLevel::Tender, StakeLevel::Insider, true));
+	CHECK(IsStakeNewsworthy(StakeLevel::Control, StakeLevel::Tender, true));
+	/* Between other companies only from a contender for control on. */
+	CHECK_FALSE(IsStakeNewsworthy(StakeLevel::None, StakeLevel::Disclosure, false));
+	CHECK_FALSE(IsStakeNewsworthy(StakeLevel::Disclosure, StakeLevel::Insider, false));
+	CHECK(IsStakeNewsworthy(StakeLevel::Insider, StakeLevel::Tender, false));
+	CHECK(IsStakeNewsworthy(StakeLevel::Tender, StakeLevel::Insider, false));
+	CHECK(IsStakeNewsworthy(StakeLevel::Control, StakeLevel::Tender, false));
+	/* No change, no news. */
+	CHECK_FALSE(IsStakeNewsworthy(StakeLevel::Control, StakeLevel::Control, true));
+}

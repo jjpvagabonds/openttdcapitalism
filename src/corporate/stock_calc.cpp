@@ -347,6 +347,18 @@ Money GetDividendPayout(ShareCount shares, SharePrice dividend)
 }
 
 /**
+ * Get the annual yield of a quarterly dividend at a share price.
+ * @param dividend The dividend per share per quarter.
+ * @param price The share price.
+ * @return Four quarters' dividend as a share of the price, rounded to the nearest basis point; zero without a positive price.
+ */
+BasisPoints GetDividendYield(SharePrice dividend, SharePrice price)
+{
+	if (price <= 0) return BasisPoints{0};
+	return ToBasisPoints(dividend.base() * STOCK_QUARTERS_PER_YEAR, price.base(), Rounding::Nearest);
+}
+
+/**
  * Update a dividend record for one quarter. A remembered penalty ages by a quarter; then the
  * quarter's dividend extends the streak (if not a cut and large enough to count), cuts it (a lower
  * dividend than last time, or none after one), or is missed (declared but not affordable).
@@ -408,6 +420,20 @@ BasisPoints GetStakeThreshold(StakeLevel level)
 }
 
 /**
+ * Get a holding as a share of the issuer's shares, rounded down: a stake shown as 5.00 % has
+ * reached the disclosure threshold. (A stake of exactly half shows as 50.00 % without control,
+ * which takes strictly more; see GetStakeLevel().)
+ * @param held The shares held.
+ * @param total_shares The issuer's total shares.
+ * @return The share; zero when there are no shares.
+ */
+BasisPoints GetStakeShare(ShareCount held, ShareCount total_shares)
+{
+	if (held <= 0 || total_shares <= 0) return BasisPoints{0};
+	return ToBasisPoints(held.base(), total_shares.base(), Rounding::Down);
+}
+
+/**
  * Get the stake level of a holding.
  * @param held The shares held.
  * @param total_shares The issuer's total shares.
@@ -446,7 +472,61 @@ SharePrice GetMergerPrice(SharePrice market_price, SharePrice fair_value)
  */
 Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice price)
 {
-	return fortune + GetSharesValue(founder_shares, std::max(price, SharePrice{0}), Rounding::Down);
+	return fortune + GetFounderStakeValue(founder_shares, price);
+}
+
+/**
+ * Get the value of a founder's shares, the part of the net worth that is not banked.
+ * @param founder_shares The founder shares.
+ * @param price The market price of a listed company, the book value per share of an unlisted one.
+ * @return The value; never negative.
+ */
+Money GetFounderStakeValue(ShareCount founder_shares, SharePrice price)
+{
+	return GetSharesValue(founder_shares, std::max(price, SharePrice{0}), Rounding::Down);
+}
+
+/**
+ * Get the level the newspaper reports a stake at, given the level it last reported. A stake that
+ * grows past a threshold is reported at once. A stake that shrinks keeps its reported level until
+ * it is clearly below the threshold (#STOCK_NEWS_STAKE_HYSTERESIS), so a stake wobbling around a
+ * threshold is announced once. Control is exact both ways: gaining or losing the right to merge is
+ * always news.
+ * @param held The shares held.
+ * @param total_shares The issuer's total shares.
+ * @param announced The level the newspaper reported last.
+ * @return The level to report now; a change from \a announced is a newspaper item.
+ */
+StakeLevel GetAnnouncedStakeLevel(ShareCount held, ShareCount total_shares, StakeLevel announced)
+{
+	const StakeLevel actual = GetStakeLevel(held, total_shares);
+	if (actual >= announced) return actual;
+
+	const BasisPoints band_floor = BASIS_POINTS_FULL - STOCK_NEWS_STAKE_HYSTERESIS;
+	for (uint8_t level = to_underlying(std::min(announced, StakeLevel::Tender)); level > to_underlying(actual); level--) {
+		const BasisPoints floor = BasisPoints{static_cast<int32_t>(static_cast<int64_t>(GetStakeThreshold(static_cast<StakeLevel>(level)).base()) * band_floor.base() / BASIS_POINTS_PER_UNIT)};
+		/* Shares are capped at 10^12, so both products fit. */
+		if (held.base() * BASIS_POINTS_PER_UNIT >= total_shares.base() * floor.base()) return static_cast<StakeLevel>(level);
+	}
+	return actual;
+}
+
+/**
+ * Check whether a change of a reported stake level makes a newspaper item. From
+ * #STOCK_NEWS_MIN_THIRD_PARTY_LEVEL on, where a holder contends for control, every change is news.
+ * Below it only a stake that grows, and only when it concerns the local company (its own stakes and
+ * every stake in it): a rival buying into the player's company is a warning, a small investor
+ * selling out again is not (a 25 year game had investors trading in and out at 5 % a dozen times).
+ * @param before The level reported before.
+ * @param after The level to report now.
+ * @param concerns_local_company Whether the holder or the issuer is the local company.
+ * @return True when the change is news.
+ */
+bool IsStakeNewsworthy(StakeLevel before, StakeLevel after, bool concerns_local_company)
+{
+	if (before == after) return false;
+	if (std::max(before, after) >= STOCK_NEWS_MIN_THIRD_PARTY_LEVEL) return true;
+	return concerns_local_company && after > before;
 }
 
 /**

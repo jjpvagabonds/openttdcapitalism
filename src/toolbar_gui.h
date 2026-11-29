@@ -50,6 +50,7 @@ enum MainToolbarHotkeys : int32_t {
 	MTHK_TERRAFORM,
 	MTHK_EXTRA_VIEWPORT,
 	MTHK_CLIENT_LIST,
+	MTHK_CORPORATE, ///< MAGNATE: open the stock exchange (the first entry of the Corporate menu)
 	MTHK_SIGN_LIST
 };
 

@@ -11,7 +11,7 @@
  * Only the stock exchange's own files (shell, commands, queries, console, savegame) use this
  * header; other systems use stock_func.h. The shell gathers inputs from the game into requests for
  * the model (stock_market.h) and applies the model's settlements: company cash flows through the
- * ledger, threshold crossings in the newspaper.
+ * ledger, stakes in the newspaper (stock_news.cpp), and invalidates the stock exchange's windows.
  */
 
 #ifndef STOCK_BASE_H
@@ -41,5 +41,19 @@ void SyncCurrentCompanyAfterTakeover();
 std::string FormatSharePrice(SharePrice price);
 
 void RegisterStockConsoleCommands();
+
+/* The newspaper (stock_news.cpp): local display, nothing of it is saved. */
+void ResetStockNews();
+void SeedStockNews();
+void ForgetStockNewsOfCompany(CompanyID company);
+void AnnounceStockStakes();
+void AnnounceStockListing(CompanyID company, ShareCount shares, Money value);
+void AdviseStockListing();
+void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend);
+void AnnounceLocalCompanyTakenOver(CompanyID acquirer, Money payout, Money net_worth);
+
+/** Number of sample news items PostStockNewsSample() knows, for checking their layout. */
+static constexpr uint STOCK_NEWS_SAMPLES = 5;
+void PostStockNewsSample(uint sample, CompanyID rival);
 
 #endif /* STOCK_BASE_H */

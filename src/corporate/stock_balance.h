@@ -137,6 +137,22 @@ inline constexpr std::array<BasisPoints, to_underlying(StakeLevel::End) - 1> _st
 /** Premium over the market price (or the fair value, if higher) at which a merger buys out the minority and the founder (15 %). */
 static constexpr BasisPoints STOCK_MERGER_PREMIUM{1'500};
 
+/* Newspaper. */
+
+/**
+ * How far below a reported threshold a stake must fall before the newspaper reports it reduced, as a
+ * share of the threshold (20 %: a stake reported at 10 % is reported reduced below 8 %). Without
+ * it, a stake wobbling around a threshold (an investor trading in and out, a holder diluted by an
+ * issue and concentrated by a buyback) made an item every time; a 25 year game had up to 86 of them.
+ */
+static constexpr BasisPoints STOCK_NEWS_STAKE_HYSTERESIS{2'000};
+/**
+ * Lowest stake level the newspaper reports between two companies other than the local company: from
+ * 25 % a holder is a contender for control. Smaller stakes between rivals are routine investment;
+ * every stake the local company holds, and every stake in it, is reported from the first threshold.
+ */
+static constexpr StakeLevel STOCK_NEWS_MIN_THIRD_PARTY_LEVEL = StakeLevel::Tender;
+
 /* History. */
 
 /** Daily closes kept per listed company (about two months). */
@@ -167,6 +183,12 @@ constexpr bool IsStockBalanceValid()
 		if (_stock_stake_thresholds[i - 1] >= _stock_stake_thresholds[i]) return false;
 	}
 	if (_stock_stake_thresholds.back() != BASIS_POINTS_FULL.base() / 2) return false;
+	/* The newspaper's band below a threshold must not reach the threshold below it, so reported levels stay ordered. */
+	if (STOCK_NEWS_STAKE_HYSTERESIS <= 0 || STOCK_NEWS_STAKE_HYSTERESIS >= BASIS_POINTS_FULL) return false;
+	for (size_t i = 1; i < _stock_stake_thresholds.size(); i++) {
+		if (_stock_stake_thresholds[i].base() * (BASIS_POINTS_PER_UNIT - STOCK_NEWS_STAKE_HYSTERESIS.base()) / BASIS_POINTS_PER_UNIT <= _stock_stake_thresholds[i - 1].base()) return false;
+	}
+	if (STOCK_NEWS_MIN_THIRD_PARTY_LEVEL <= StakeLevel::None || STOCK_NEWS_MIN_THIRD_PARTY_LEVEL >= StakeLevel::End) return false;
 	for (BasisPoints noise : _stock_daily_noise) {
 		if (noise < 0 || noise >= BASIS_POINTS_FULL) return false;
 	}

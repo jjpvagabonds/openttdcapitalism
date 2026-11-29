@@ -5,14 +5,21 @@ add_files(
     climate_calc.cpp
     climate_calc.h
     climate_func.h
+    climate_gui.cpp
     climate_type.h
+    company_shares_gui.cpp
     corporate_company_state.h
+    corporate_gui.h
+    corporate_gui_common.cpp
+    corporate_gui_common.h
+    corporate_gui_console.cpp
     corporate_hooks.cpp
     corporate_hooks.h
     corporate_save_version.h
     corporate_settings_gui.cpp
     corporate_settings_type.h
     corporate_subsystem.h
+    corporate_toolbar_gui.cpp
     corporate_type.h
     finance_director.cpp
     finance_director_balance.h
@@ -21,6 +28,7 @@ add_files(
     finance_director_calc.h
     finance_director_func.h
     finance_director_type.h
+    founders_league_gui.cpp
     ledger.cpp
     ledger_base.h
     ledger_calc.cpp
@@ -35,9 +43,12 @@ add_files(
     stock_cmd.cpp
     stock_cmd.h
     stock_console.cpp
+    stock_exchange_gui.cpp
     stock_func.h
     stock_market.cpp
     stock_market.h
+    stock_news.cpp
+    stock_order_gui.cpp
     stock_query.cpp
     stock_type.h
 )

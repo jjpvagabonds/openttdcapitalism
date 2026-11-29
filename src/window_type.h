@@ -731,6 +731,11 @@ enum WindowClass : uint16_t {
 	 *   - 0 = #HelpWindowWidgets
 	 */
 	WC_HELPWIN,
+	WC_STOCK_EXCHANGE, ///< MAGNATE: stock exchange overview (corporate/stock_exchange_gui.cpp); window number 0, #StockExchangeWidgets.
+	WC_COMPANY_SHARES, ///< MAGNATE: shares of one company (corporate/company_shares_gui.cpp); window number = #CompanyID, #CompanySharesWidgets.
+	WC_STOCK_ORDER, ///< MAGNATE: order dialog of the stock exchange (corporate/stock_order_gui.cpp); window number 0, #StockOrderWidgets.
+	WC_ECONOMIC_CLIMATE, ///< MAGNATE: economic climate (corporate/climate_gui.cpp); window number 0, #EconomicClimateWidgets.
+	WC_FOUNDERS_LEAGUE, ///< MAGNATE: founders' league (corporate/founders_league_gui.cpp); window number 0, #FoundersLeagueWidgets.
 
 	WC_INVALID = 0xFFFF, ///< Invalid window.
 };

@@ -13,11 +13,15 @@
 
 #include "../company_base.h"
 #include "../company_func.h"
+#include "../currency.h"
 #include "../strings_func.h"
 
 #include "../table/strings.h"
 
 #include "../safeguards.h"
+
+/** Hundredths of a currency unit per currency unit: share prices are shown with two decimals. */
+static constexpr int64_t LOCAL_PRICE_HUNDREDTHS = 100;
 
 /**
  * Make a refused quote.
@@ -29,6 +33,30 @@ static StockQuote MakeRefusedQuote(StockRefusal refusal)
 	StockQuote quote;
 	quote.refusal = refusal;
 	return quote;
+}
+
+/**
+ * Make an empty range.
+ * @param refusal Why no amount is possible.
+ * @return The range.
+ */
+static StockRange MakeRefusedRange(StockRefusal refusal)
+{
+	StockRange range;
+	range.refusal = refusal;
+	return range;
+}
+
+/**
+ * Make the preview of a refused action.
+ * @param refusal Why the action is refused.
+ * @return The preview.
+ */
+static StockOrderPreview MakeRefusedPreview(StockRefusal refusal)
+{
+	StockOrderPreview preview;
+	preview.quote.refusal = refusal;
+	return preview;
 }
 
 /**
@@ -52,11 +80,34 @@ StockQuoteInfo GetStockQuote(CompanyID company)
 	info.previous_close = issuer.listed ? issuer.previous_close : info.price;
 	if (info.previous_close > 0) info.day_change = ToBasisPoints((info.price - info.previous_close).base(), info.previous_close.base(), Rounding::Nearest);
 	info.market_cap = GetSharesValue(issuer.total_shares, info.price, Rounding::Down);
+	info.earnings_per_share = GetPricePerShare(info.annual_earnings, issuer.total_shares, Rounding::Down);
+	info.earnings_multiple = issuer.valuation.multiple;
 	if (info.annual_earnings > 0) info.price_earnings = ToBasisPoints(static_cast<int64_t>(info.market_cap), static_cast<int64_t>(info.annual_earnings), Rounding::Nearest);
 	info.dividend_per_share = issuer.dividend_per_share;
-	if (info.price > 0) info.dividend_yield = ToBasisPoints(issuer.dividend_per_share.base() * STOCK_QUARTERS_PER_YEAR, info.price.base(), Rounding::Nearest);
+	info.dividend_yield = GetDividendYield(issuer.dividend_per_share, info.price);
 	info.dividend_record = issuer.dividend_record;
 	return info;
+}
+
+/**
+ * Get a holding as a share of the issuer's shares, as the exchange counts stakes.
+ * @param shares The shares held.
+ * @param total_shares The issuer's shares outstanding.
+ * @return The share, rounded down; zero when there are no shares.
+ */
+BasisPoints GetStockStakeShare(ShareCount shares, ShareCount total_shares)
+{
+	return GetStakeShare(shares, total_shares);
+}
+
+/**
+ * Get the threshold of a stake level, e.g. for a text explaining what a stake allows.
+ * @param level The level; not StakeLevel::None.
+ * @return The share of the issuer the level starts at; StakeLevel::Control needs strictly more.
+ */
+BasisPoints GetStockStakeThreshold(StakeLevel level)
+{
+	return GetStakeThreshold(level);
 }
 
 /**
@@ -94,7 +145,7 @@ std::vector<StockPosition> GetStockPortfolio(CompanyID holder)
 		StockPosition position;
 		position.issuer = id;
 		position.shares = shares;
-		position.stake = ToBasisPoints(shares.base(), issuer.total_shares.base(), Rounding::Down);
+		position.stake = GetStakeShare(shares, issuer.total_shares);
 		position.level = GetStakeLevel(shares, issuer.total_shares);
 		position.market_value = GetSharesValue(shares, issuer.GetMarketPrice(), Rounding::Down);
 		portfolio.push_back(position);
@@ -131,6 +182,16 @@ std::span<const SharePrice> GetStockPriceHistory(CompanyID company, StockHistory
 }
 
 /**
+ * Get how many closes a price history keeps, so a chart can show how long a company has been listed.
+ * @param period Which series.
+ * @return The most closes GetStockPriceHistory() returns for the period.
+ */
+size_t GetStockPriceHistoryCapacity(StockHistoryPeriod period)
+{
+	return period == StockHistoryPeriod::Daily ? STOCK_HISTORY_DAYS : STOCK_HISTORY_MONTHS;
+}
+
+/**
  * Check and price a capital action exactly as #CMD_STOCK_CAPITAL would.
  * @param company The acting company.
  * @param action The action.
@@ -154,8 +215,24 @@ StockQuote QuoteStockCapitalAction(CompanyID company, StockCapitalAction action,
  */
 StockRange GetStockCapitalActionRange(CompanyID company, StockCapitalAction action)
 {
-	if (CheckStockActor(company) != StockRefusal::None) return {};
+	const StockRefusal refusal = CheckStockActor(company);
+	if (refusal != StockRefusal::None) return MakeRefusedRange(refusal);
 	return _stock_market.GetCapitalActionRange(MakeStockCapitalRequest(company, action, 0));
+}
+
+/**
+ * Preview a capital action for an order dialog: the quote QuoteStockCapitalAction() gives, and the
+ * founder's share, fortune and dividend income the action would leave behind.
+ * @param company The acting company.
+ * @param action The action.
+ * @param amount Its amount (see #StockCapitalAction).
+ * @return The preview; only the quote when the action is refused.
+ */
+StockOrderPreview PreviewStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount)
+{
+	const StockRefusal refusal = CheckStockActor(company);
+	if (refusal != StockRefusal::None) return MakeRefusedPreview(refusal);
+	return _stock_market.PreviewCapitalAction(MakeStockCapitalRequest(company, action, amount));
 }
 
 /**
@@ -183,8 +260,26 @@ StockQuote QuoteStockTrade(CompanyID trader, StockTradeAction action, CompanyID 
  */
 StockRange GetStockTradeRange(CompanyID trader, StockTradeAction action, CompanyID issuer)
 {
-	if (CheckStockActor(trader) != StockRefusal::None || !Company::IsValidID(issuer)) return {};
+	const StockRefusal refusal = CheckStockActor(trader);
+	if (refusal != StockRefusal::None) return MakeRefusedRange(refusal);
+	if (!Company::IsValidID(issuer)) return MakeRefusedRange(StockRefusal::InvalidCompany);
 	return _stock_market.GetTradeRange(MakeStockTradeRequest(trader, action, issuer, ShareCount{0}));
+}
+
+/**
+ * Preview a trade for an order dialog: the quote QuoteStockTrade() gives, and the trader's stake afterwards.
+ * @param trader The trading company.
+ * @param action Buy or sell.
+ * @param issuer The company whose shares are traded.
+ * @param shares Number of shares.
+ * @return The preview; only the quote when the trade is refused.
+ */
+StockOrderPreview PreviewStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares)
+{
+	const StockRefusal refusal = CheckStockActor(trader);
+	if (refusal != StockRefusal::None) return MakeRefusedPreview(refusal);
+	if (!Company::IsValidID(issuer)) return MakeRefusedPreview(StockRefusal::InvalidCompany);
+	return _stock_market.PreviewTrade(MakeStockTradeRequest(trader, action, issuer, shares));
 }
 
 /**
@@ -202,6 +297,29 @@ StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target)
 	StockQuote quote = _stock_market.QuoteMerger(MakeStockMergerRequest(acquirer, target));
 	if (quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
 	return quote;
+}
+
+/**
+ * Preview a merger for an order dialog: the quote QuoteStockMerger() gives, what the target's
+ * founder is paid, and the cash and loan the acquirer takes over.
+ * @param acquirer The controlling shareholder.
+ * @param target The company to absorb.
+ * @return The preview; only the quote when the merger is refused.
+ */
+StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target)
+{
+	const StockRefusal refusal = CheckStockActor(acquirer);
+	if (refusal != StockRefusal::None) return MakeRefusedPreview(refusal);
+	if (!Company::IsValidID(target)) return MakeRefusedPreview(StockRefusal::InvalidCompany);
+
+	StockOrderPreview preview = _stock_market.PreviewMerger(MakeStockMergerRequest(acquirer, target));
+	if (preview.quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) {
+		StockOrderPreview refused;
+		refused.quote = preview.quote;
+		refused.quote.refusal = StockRefusal::VehicleLimit;
+		return refused;
+	}
+	return preview;
 }
 
 /**
@@ -239,6 +357,39 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 }
 
 /**
+ * Get a refusal as a sentence for a window or tooltip, with the exchange's own limits filled in.
+ * @param refusal The refusal; not StockRefusal::None.
+ * @return The sentence in the local language, e.g. "A listing needs 2 full years of accounts."
+ */
+std::string GetStockRefusalReason(StockRefusal refusal)
+{
+	switch (refusal) {
+		case StockRefusal::ExchangeDisabled: return GetString(STR_STOCK_REFUSAL_EXCHANGE_DISABLED);
+		case StockRefusal::InvalidCompany: return GetString(STR_STOCK_REFUSAL_INVALID_COMPANY);
+		case StockRefusal::InvalidAmount: return GetString(STR_STOCK_REFUSAL_INVALID_AMOUNT);
+		case StockRefusal::AlreadyListed: return GetString(STR_STOCK_REFUSAL_ALREADY_LISTED);
+		case StockRefusal::NotListed: return GetString(STR_STOCK_REFUSAL_NOT_LISTED);
+		case StockRefusal::AccountsTooShort: return GetString(STR_STOCK_REFUSAL_ACCOUNTS_TOO_SHORT, STOCK_IPO_MIN_QUARTERS / STOCK_QUARTERS_PER_YEAR);
+		case StockRefusal::BookValueNotPositive: return GetString(STR_STOCK_REFUSAL_BOOK_VALUE_NOT_POSITIVE);
+		case StockRefusal::IpoSizeOutOfRange: return GetString(STR_STOCK_REFUSAL_IPO_SIZE, STOCK_IPO_MIN_SIZE.base() / BASIS_POINTS_PER_PERCENT, STOCK_IPO_MAX_SIZE.base() / BASIS_POINTS_PER_PERCENT);
+		case StockRefusal::IssueAllowanceExceeded: return GetString(STR_STOCK_REFUSAL_ISSUE_ALLOWANCE, STOCK_ISSUE_ALLOWANCE.base() / BASIS_POINTS_PER_PERCENT);
+		case StockRefusal::CapitalCoolingOff: return GetString(STR_STOCK_REFUSAL_COOLING_OFF, STOCK_CAPITAL_COOLING_OFF_MONTHS);
+		case StockRefusal::TooManyShares: return GetString(STR_STOCK_REFUSAL_TOO_MANY_SHARES);
+		case StockRefusal::NotEnoughFloat: return GetString(STR_STOCK_REFUSAL_NOT_ENOUGH_FLOAT);
+		case StockRefusal::MonthlyVolumeExceeded: return GetString(STR_STOCK_REFUSAL_MONTHLY_VOLUME, STOCK_MONTHLY_VOLUME_CAP.base() / BASIS_POINTS_PER_PERCENT);
+		case StockRefusal::NotEnoughShares: return GetString(STR_STOCK_REFUSAL_NOT_ENOUGH_SHARES);
+		case StockRefusal::NotEnoughCash: return GetString(STR_STOCK_REFUSAL_NOT_ENOUGH_CASH);
+		case StockRefusal::NotEnoughFortune: return GetString(STR_STOCK_REFUSAL_NOT_ENOUGH_FORTUNE);
+		case StockRefusal::AmountTooSmall: return GetString(STR_STOCK_REFUSAL_AMOUNT_TOO_SMALL);
+		case StockRefusal::OwnShares: return GetString(STR_STOCK_REFUSAL_OWN_SHARES);
+		case StockRefusal::NoControl: return GetString(STR_STOCK_REFUSAL_NO_CONTROL, GetStakeThreshold(StakeLevel::Control).base() / BASIS_POINTS_PER_PERCENT);
+		case StockRefusal::VehicleLimit: return GetString(STR_STOCK_REFUSAL_VEHICLE_LIMIT);
+		case StockRefusal::DividendTooHigh: return GetString(STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH);
+		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
+	}
+}
+
+/**
  * Get the banked fortune of a company's founder.
  * @param company The company.
  * @return The fortune; zero for a company the exchange does not know.
@@ -257,6 +408,16 @@ Money GetFounderFortune(CompanyID company)
 Money GetFounderNetWorth(CompanyID company)
 {
 	return _stock_market.HasCompany(company) ? _stock_market.GetFounderNetWorth(company) : Money{0};
+}
+
+/**
+ * Get the value of a company's founder shares: the net worth less the banked fortune.
+ * @param company The company.
+ * @return Founder shares at the market price (book value per share while unlisted); zero for a company the exchange does not know.
+ */
+Money GetFounderStakeValue(CompanyID company)
+{
+	return _stock_market.HasCompany(company) ? _stock_market.GetFounderStakeValue(company) : Money{0};
 }
 
 /**
@@ -298,4 +459,49 @@ std::string GetRetiredCompanyName(const RetiredFounder &founder)
 {
 	if (!founder.company_name.empty()) return founder.company_name;
 	return GetString(founder.company_name_1, founder.company_name_2);
+}
+
+/**
+ * Get the currency rate prices are shown at.
+ * @return Units of the local currency per pound; at least one.
+ */
+static int64_t GetLocalCurrencyRate()
+{
+	return std::max<int64_t>(GetCurrency().rate, 1);
+}
+
+/**
+ * Convert a share price to hundredths of the player's currency, as prices are shown.
+ * @param price The price.
+ * @return The price in hundredths of the local currency unit, rounded to the nearest.
+ */
+int64_t GetSharePriceInLocalHundredths(SharePrice price)
+{
+	return MulDivSaturating(price.base(), GetLocalCurrencyRate() * LOCAL_PRICE_HUNDREDTHS, SHARE_PRICE_SCALE, Rounding::Nearest);
+}
+
+/**
+ * Convert an amount typed in hundredths of the player's currency to a share price.
+ * @param hundredths The amount in hundredths of the local currency unit.
+ * @return The share price, rounded to the nearest unit.
+ */
+SharePrice GetSharePriceFromLocalHundredths(int64_t hundredths)
+{
+	return SharePrice{MulDivSaturating(hundredths, SHARE_PRICE_SCALE, GetLocalCurrencyRate() * LOCAL_PRICE_HUNDREDTHS, Rounding::Nearest)};
+}
+
+/**
+ * Format a share price in the player's currency with two decimals, e.g. "£12.34". Money amounts
+ * are whole pounds ({CURRENCY_LONG}); share prices and dividends per share need the pennies.
+ * @param price The price; may be negative (earnings per share).
+ * @return The text.
+ */
+std::string GetStockPriceString(SharePrice price)
+{
+	const CurrencySpec &currency = GetCurrency();
+	const int64_t hundredths = GetSharePriceInLocalHundredths(price);
+	/* As FormatGenericCurrency(): symbol_pos 0 is a prefix, 1 a suffix, 2 both. */
+	const std::string_view prefix = currency.symbol_pos != 1 ? std::string_view{currency.prefix} : std::string_view{};
+	const std::string_view suffix = currency.symbol_pos != 0 ? std::string_view{currency.suffix} : std::string_view{};
+	return GetString(hundredths < 0 ? STR_STOCK_PRICE_NEGATIVE : STR_STOCK_PRICE, prefix, std::abs(hundredths), 2, suffix);
 }

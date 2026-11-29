@@ -75,16 +75,32 @@ static void AddFlow(StockSettlement &settlement, StockParty party, CompanyID com
 }
 
 /**
+ * Make an empty range.
+ * @param refusal Why no amount is possible.
+ * @return The range.
+ */
+static StockRange RefuseRange(StockRefusal refusal)
+{
+	StockRange range;
+	range.refusal = refusal;
+	return range;
+}
+
+/**
  * Find the amounts in a range an action accepts, assuming the accepted amounts are a prefix of the range.
  * @param lo The smallest candidate amount.
  * @param hi The largest candidate amount.
- * @param accepts Predicate telling whether the action accepts an amount.
- * @return The accepted range; empty when even \a lo is refused.
+ * @param refusal_of Returns why the action refuses an amount; StockRefusal::None when it accepts it.
+ * @return The accepted range; empty, with the reason the smallest candidate is refused, when no amount is accepted.
  */
-template <typename TAccepts>
-static StockRange FindAcceptedRange(int64_t lo, int64_t hi, TAccepts &&accepts)
+template <typename TRefusalOf>
+static StockRange FindAcceptedRange(int64_t lo, int64_t hi, TRefusalOf &&refusal_of)
 {
-	if (lo > hi || !accepts(lo)) return {};
+	/* The smallest candidate is quoted even when there are no candidates: its refusal says why. */
+	const StockRefusal lowest = refusal_of(lo);
+	if (lowest != StockRefusal::None) return RefuseRange(lowest);
+	if (lo > hi) return RefuseRange(StockRefusal::InvalidAmount);
+	auto accepts = [&](int64_t amount) { return refusal_of(amount) == StockRefusal::None; };
 	if (accepts(hi)) return {lo, hi};
 	/* Invariant: lo is accepted, hi is refused. */
 	while (hi - lo > 1) {
@@ -244,6 +260,17 @@ Money StockMarket::GetFounderNetWorth(CompanyID company) const
 {
 	const StockIssuer &issuer = this->Get(company);
 	return ::GetFounderNetWorth(issuer.fortune, issuer.founder_shares, issuer.GetScorePrice());
+}
+
+/**
+ * Get the value of a company's founder shares: the part of the founder's net worth that is not banked.
+ * @param company The company; must be registered.
+ * @return Founder shares at the market price (book value per share while unlisted).
+ */
+Money StockMarket::GetFounderStakeValue(CompanyID company) const
+{
+	const StockIssuer &issuer = this->Get(company);
+	return ::GetFounderStakeValue(issuer.founder_shares, issuer.GetScorePrice());
 }
 
 /**
@@ -512,25 +539,25 @@ void StockMarket::ExecuteInjection(const StockCapitalRequest &request, const Sto
  */
 StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request) const
 {
-	if (!this->HasCompany(request.company)) return {};
+	if (!this->HasCompany(request.company)) return RefuseRange(StockRefusal::InvalidCompany);
 	const StockIssuer &issuer = this->Get(request.company);
 
 	StockCapitalRequest probe = request;
-	auto accepts = [&](int64_t amount) {
+	auto refusal_of = [&](int64_t amount) {
 		probe.amount = amount;
-		return this->QuoteCapitalAction(probe).IsAllowed();
+		return this->QuoteCapitalAction(probe).refusal;
 	};
 
 	switch (request.action) {
 		case StockCapitalAction::Ipo:
-			return FindAcceptedRange(GetMinIpoShares(issuer.total_shares).base(), GetMaxIpoShares(issuer.total_shares).base(), accepts);
+			return FindAcceptedRange(GetMinIpoShares(issuer.total_shares).base(), GetMaxIpoShares(issuer.total_shares).base(), refusal_of);
 
 		case StockCapitalAction::Issue:
-			return FindAcceptedRange(1, GetIssueAllowance(issuer.issue_allowance_base, issuer.issued_this_year).base(), accepts);
+			return FindAcceptedRange(1, GetIssueAllowance(issuer.issue_allowance_base, issuer.issued_this_year).base(), refusal_of);
 
 		case StockCapitalAction::Buyback: {
 			const ShareCount volume_left = GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.company];
-			return FindAcceptedRange(1, std::min(issuer.public_shares, volume_left).base(), accepts);
+			return FindAcceptedRange(1, std::min(issuer.public_shares, volume_left).base(), refusal_of);
 		}
 
 		case StockCapitalAction::InjectFortune: {
@@ -539,7 +566,7 @@ StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request
 				const SharePrice price = std::max(issuer.GetMarketPrice(), this->Value(request.company, request.fundamentals, request.market_multiple).fair_value);
 				smallest = static_cast<int64_t>(GetSharesValue(ShareCount{1}, price, Rounding::Up));
 			}
-			return FindAcceptedRange(smallest, static_cast<int64_t>(issuer.fortune), accepts);
+			return FindAcceptedRange(smallest, static_cast<int64_t>(issuer.fortune), refusal_of);
 		}
 
 		case StockCapitalAction::SetDividend: {
@@ -548,7 +575,7 @@ StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request
 		}
 
 		default:
-			return {};
+			return RefuseRange(StockRefusal::InvalidAction);
 	}
 }
 
@@ -626,7 +653,8 @@ StockSettlement StockMarket::ExecuteTrade(const StockTradeRequest &request)
  */
 StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 {
-	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer) || request.trader == request.issuer) return {};
+	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer)) return RefuseRange(StockRefusal::InvalidCompany);
+	if (request.trader == request.issuer) return RefuseRange(StockRefusal::OwnShares);
 	const StockIssuer &issuer = this->Get(request.issuer);
 	const ShareCount available = request.action == StockTradeAction::Buy ? issuer.public_shares : issuer.holdings[request.trader];
 	const ShareCount volume_left = GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader];
@@ -634,7 +662,7 @@ StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 	StockTradeRequest probe = request;
 	return FindAcceptedRange(1, std::min(available, volume_left).base(), [&](int64_t shares) {
 		probe.shares = ShareCount{shares};
-		return this->QuoteTrade(probe).IsAllowed();
+		return this->QuoteTrade(probe).refusal;
 	});
 }
 
@@ -726,6 +754,83 @@ StockSettlement StockMarket::ExecuteMerger(const StockMergerRequest &request, co
 	this->TransferPortfolio(request.target, request.acquirer, settlement);
 	this->RemoveIssuer(request.target);
 	return settlement;
+}
+
+/**
+ * Fill in the shareholdings an action leaves behind in an issuer.
+ * @param issuer The issuer after the action.
+ * @param preview The preview to fill.
+ */
+static void DescribeShareholdingsAfter(const StockIssuer &issuer, StockOrderPreview &preview)
+{
+	preview.total_shares_after = issuer.total_shares;
+	preview.founder_stake_after = GetStakeShare(issuer.founder_shares, issuer.total_shares);
+	preview.fortune_after = issuer.fortune;
+}
+
+/**
+ * Preview a capital action: its quote, and what executing it on a copy of the market leaves behind.
+ * @param request The action.
+ * @return The preview; only the quote for a refused action.
+ */
+StockOrderPreview StockMarket::PreviewCapitalAction(const StockCapitalRequest &request) const
+{
+	StockOrderPreview preview;
+	preview.quote = this->QuoteCapitalAction(request);
+	if (!preview.quote.IsAllowed()) return preview;
+
+	StockMarket after = *this;
+	preview.stake_changes = after.ExecuteCapitalAction(request).stake_changes;
+	const StockIssuer &issuer = after.Get(request.company);
+	DescribeShareholdingsAfter(issuer, preview);
+	if (request.action == StockCapitalAction::SetDividend) {
+		preview.founder_income = GetDividendPayout(issuer.founder_shares, issuer.dividend_per_share);
+		preview.dividend_yield = GetDividendYield(issuer.dividend_per_share, issuer.GetScorePrice());
+	}
+	return preview;
+}
+
+/**
+ * Preview a trade: its quote, and the trader's stake after executing it on a copy of the market.
+ * @param request The trade.
+ * @return The preview; only the quote for a refused trade.
+ */
+StockOrderPreview StockMarket::PreviewTrade(const StockTradeRequest &request) const
+{
+	StockOrderPreview preview;
+	preview.quote = this->QuoteTrade(request);
+	if (!preview.quote.IsAllowed()) return preview;
+
+	StockMarket after = *this;
+	preview.stake_changes = after.ExecuteTrade(request).stake_changes;
+	const StockIssuer &issuer = after.Get(request.issuer);
+	DescribeShareholdingsAfter(issuer, preview);
+	preview.actor_stake_after = GetStakeShare(issuer.holdings[request.trader], issuer.total_shares);
+	preview.actor_level_after = GetStakeLevel(issuer.holdings[request.trader], issuer.total_shares);
+	return preview;
+}
+
+/**
+ * Preview a merger: its quote, the founder's payout, and the cash and loan that pass to the acquirer.
+ * @param request The merger.
+ * @return The preview; only the quote for a refused merger.
+ */
+StockOrderPreview StockMarket::PreviewMerger(const StockMergerRequest &request) const
+{
+	StockOrderPreview preview;
+	preview.quote = this->QuoteMerger(request);
+	if (!preview.quote.IsAllowed()) return preview;
+
+	StockMarket after = *this;
+	const StockSettlement settlement = after.ExecuteMerger(request, RetiredFounder{});
+	preview.stake_changes = settlement.stake_changes;
+	for (const StockCashFlow &flow : settlement.flows) {
+		if (flow.party == StockParty::Founder && flow.company == request.target) preview.founder_income += flow.amount;
+	}
+	preview.fortune_after = this->Get(request.target).fortune + preview.founder_income;
+	preview.inherited_cash = request.target_fundamentals.cash;
+	preview.inherited_loan = request.target_fundamentals.loan;
+	return preview;
 }
 
 /**

@@ -134,17 +134,21 @@ public:
 	Money GetHoldingsFairValue(CompanyID holder) const;
 	Money GetHoldingsMarketValue(CompanyID holder) const;
 	Money GetFounderNetWorth(CompanyID company) const;
+	Money GetFounderStakeValue(CompanyID company) const;
 
 	StockQuote QuoteCapitalAction(const StockCapitalRequest &request) const;
 	StockSettlement ExecuteCapitalAction(const StockCapitalRequest &request);
 	StockRange GetCapitalActionRange(const StockCapitalRequest &request) const;
+	StockOrderPreview PreviewCapitalAction(const StockCapitalRequest &request) const;
 
 	StockQuote QuoteTrade(const StockTradeRequest &request) const;
 	StockSettlement ExecuteTrade(const StockTradeRequest &request);
 	StockRange GetTradeRange(const StockTradeRequest &request) const;
+	StockOrderPreview PreviewTrade(const StockTradeRequest &request) const;
 
 	StockQuote QuoteMerger(const StockMergerRequest &request) const;
 	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
+	StockOrderPreview PreviewMerger(const StockMergerRequest &request) const;
 
 	void AdvanceDay(CompanyID company, BasisPoints noise);
 	void AdvanceMonth();

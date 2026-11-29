@@ -175,12 +175,32 @@ struct StockQuote {
 struct StockRange {
 	int64_t min = 1; ///< Smallest accepted amount.
 	int64_t max = 0; ///< Largest accepted amount.
+	StockRefusal refusal = StockRefusal::None; ///< Why no amount is possible; StockRefusal::None while the range is not empty.
 
 	/**
 	 * Check whether no amount is possible.
 	 * @return True when the range is empty.
 	 */
 	constexpr bool IsEmpty() const { return this->min > this->max; }
+};
+
+/**
+ * What an action would change, for an order dialog that shows its consequences before it is
+ * confirmed: the quote and the shareholdings and fortunes the action would leave behind. The model
+ * computes it by executing the action on a copy of itself, so it is exactly what the execution does.
+ */
+struct StockOrderPreview {
+	StockQuote quote{}; ///< The terms, or why the action is refused; nothing below is filled in for a refused action.
+	ShareCount total_shares_after{0}; ///< The issuer's shares outstanding afterwards.
+	BasisPoints founder_stake_after{0}; ///< The issuer's founder's share of its shares afterwards.
+	BasisPoints actor_stake_after{0}; ///< Trades: the trader's stake in the issuer afterwards.
+	StakeLevel actor_level_after = StakeLevel::None; ///< Trades: the threshold level of that stake.
+	Money fortune_after = 0; ///< Injections: the founder's fortune afterwards; mergers: the target's founder's fortune including the payout.
+	Money founder_income = 0; ///< Dividends: what the founder's shares receive per quarter, into the fortune; mergers: the founder's payout.
+	BasisPoints dividend_yield{0}; ///< Dividends: the annual yield at the current price.
+	Money inherited_cash = 0; ///< Mergers: the target's cash, which passes to the acquirer; may be negative.
+	Money inherited_loan = 0; ///< Mergers: the target's loan, which the acquirer takes over.
+	std::vector<StakeChange> stake_changes{}; ///< Threshold crossings the action causes.
 };
 
 /**

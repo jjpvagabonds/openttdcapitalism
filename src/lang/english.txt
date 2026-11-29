@@ -6036,4 +6036,267 @@ STR_ERROR_STOCK_AMOUNT_TOO_SMALL                                :{WHITE}... the 
 STR_ERROR_STOCK_OWN_SHARES                                      :{WHITE}... a company cannot trade in or take over itself
 STR_ERROR_STOCK_NO_CONTROL                                      :{WHITE}... a merger needs more than half of the shares
 STR_ERROR_STOCK_DIVIDEND_TOO_HIGH                               :{WHITE}... dividend too high
+
+# Corporate menu and shared formats
+STR_CORPORATE_TOOLBAR_TOOLTIP                                   :{BLACK}Corporate: stock exchange, economy and founders' league. Ctrl+E opens the stock exchange
+STR_CORPORATE_MENU_STOCK_EXCHANGE                               :Stock exchange
+STR_CORPORATE_MENU_ECONOMY                                      :Economy
+STR_CORPORATE_MENU_FOUNDERS_LEAGUE                              :Founders' league
+STR_CORPORATE_PERCENT                                           :{DECIMAL}%
+STR_CORPORATE_CHANGE_UP                                         :+{DECIMAL}%
+STR_CORPORATE_CHANGE_DOWN                                       :-{DECIMAL}%
+STR_CORPORATE_MULTIPLE                                          :{DECIMAL}x
+STR_CORPORATE_NOT_APPLICABLE                                    :-
+STR_STOCK_PRICE                                                 :{RAW_STRING}{DECIMAL}{RAW_STRING}
+STR_STOCK_PRICE_NEGATIVE                                        :-{RAW_STRING}{DECIMAL}{RAW_STRING}
+STR_STOCK_LEVEL_DISCLOSURE                                      :disclosed
+STR_STOCK_LEVEL_INSIDER                                         :insider
+STR_STOCK_LEVEL_TENDER                                          :contender
+STR_STOCK_LEVEL_CONTROL                                         :control
+STR_STOCK_CHART_NO_HISTORY                                      :{BLACK}No closing prices yet
+
+# Economic climate window
+STR_CLIMATE_PHASE_RECOVERY                                      :Recovery
+STR_CLIMATE_PHASE_EXPANSION                                     :Expansion
+STR_CLIMATE_PHASE_BOOM                                          :Boom
+STR_CLIMATE_PHASE_RECESSION                                     :Recession
+STR_CLIMATE_PHASE_DEPRESSION                                    :Depression
+STR_CLIMATE_MEANING_RECOVERY                                    :The economy is picking up after a depression: interest rates are low and shares are cheap, a good time to borrow and invest.
+STR_CLIMATE_MEANING_EXPANSION                                   :The economy grows steadily: demand and share prices rise, and interest rates start to climb.
+STR_CLIMATE_MEANING_BOOM                                        :The peak of the cycle: demand and share prices are at their highest and borrowing gets dearer. A recession will follow.
+STR_CLIMATE_MEANING_RECESSION                                   :The economy is shrinking: demand and share prices fall, and interest rates are being cut.
+STR_CLIMATE_MEANING_DEPRESSION                                  :The trough of the cycle: demand and share prices are at their lowest, a time of bargains for those with cash. A recovery will follow.
+STR_CLIMATE_WINDOW_CAPTION                                      :{WHITE}Economy
+STR_CLIMATE_WINDOW_PHASE                                        :{BIG_FONT}{BLACK}{STRING}{}{NORMAL_FONT}{BLACK}{STRING}
+STR_CLIMATE_WINDOW_CYCLE_OFF                                    :{BIG_FONT}{BLACK}Steady economy{}{NORMAL_FONT}{BLACK}The business cycle is switched off in this game: interest rates, share valuations and demand stay where they are.
+STR_CLIMATE_WINDOW_MONTHS                                       :Months in this phase
+STR_CLIMATE_WINDOW_MONTHS_VALUE                                 :{NUM}
+STR_CLIMATE_WINDOW_BASE_RATE                                    :Base interest rate
+STR_CLIMATE_WINDOW_BASE_RATE_VALUE                              :{RAW_STRING} a year
+STR_CLIMATE_WINDOW_MULTIPLE                                     :Shares valued at
+STR_CLIMATE_WINDOW_MULTIPLE_VALUE                               :{RAW_STRING} earnings
+STR_CLIMATE_WINDOW_DEMAND                                       :Demand
+STR_CLIMATE_WINDOW_DEMAND_VALUE                                 :{RAW_STRING} of normal
+STR_CLIMATE_WINDOW_FIGURES_TOOLTIP                              :{BLACK}The base interest rate follows the cycle and is highest late in a boom. The stock exchange values a company's earnings at the market's multiple, adjusted for its profit trend and dividend record. Demand moves how much cargo towns and industries produce
+
+# Stock exchange window
+STR_STOCK_EXCHANGE_CAPTION                                      :{WHITE}Stock exchange
+STR_STOCK_EXCHANGE_CLIMATE                                      :{BLACK}Economy: {STRING}, base rate {RAW_STRING}, shares valued at {RAW_STRING} earnings
+STR_STOCK_EXCHANGE_CLIMATE_STEADY                               :{BLACK}Economy: steady, base rate {RAW_STRING}, shares valued at {RAW_STRING} earnings
+STR_STOCK_EXCHANGE_CLIMATE_TOOLTIP                              :{BLACK}The economic climate moves every share price. Click for the economy window
+STR_STOCK_EXCHANGE_COLUMN_NAME                                  :{BLACK}Company
+STR_STOCK_EXCHANGE_COLUMN_NAME_TOOLTIP                          :{BLACK}Company name. Click to sort by name
+STR_STOCK_EXCHANGE_COLUMN_STATUS                                :{BLACK}Status
+STR_STOCK_EXCHANGE_COLUMN_STATUS_TOOLTIP                        :{BLACK}Listed companies trade on the stock exchange; a private company belongs to its founder alone. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_PRICE                                 :{BLACK}Price
+STR_STOCK_EXCHANGE_COLUMN_PRICE_TOOLTIP                         :{BLACK}Share price; for a private company the book value per share. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_CHANGE                                :{BLACK}Change
+STR_STOCK_EXCHANGE_COLUMN_CHANGE_TOOLTIP                        :{BLACK}Change of the share price since yesterday's close. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_VALUE                                 :{BLACK}Market value
+STR_STOCK_EXCHANGE_COLUMN_VALUE_TOOLTIP                         :{BLACK}Market value: all shares at the share price. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_PE                                    :{BLACK}P/E
+STR_STOCK_EXCHANGE_COLUMN_PE_TOOLTIP                            :{BLACK}Price/earnings ratio: the market value divided by the last year's earnings. A low ratio is a cheap share. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_YIELD                                 :{BLACK}Yield
+STR_STOCK_EXCHANGE_COLUMN_YIELD_TOOLTIP                         :{BLACK}Dividend yield: a year of dividends as a share of the price. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_FOUNDER                               :{BLACK}Founder
+STR_STOCK_EXCHANGE_COLUMN_FOUNDER_TOOLTIP                       :{BLACK}The founder's share of all shares. While it is more than half, nobody can take the company over. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_STAKE                                 :{BLACK}Your stake
+STR_STOCK_EXCHANGE_COLUMN_STAKE_TOOLTIP                         :{BLACK}Your company's share of the company's shares. Larger stakes are announced in the newspaper; with more than half you may merge the company into yours. Click to sort
+STR_STOCK_EXCHANGE_LIST_TOOLTIP                                 :{BLACK}Click a company for its shares window: key figures, price chart, shareholders and orders
+STR_STOCK_EXCHANGE_LISTED                                       :Listed
+STR_STOCK_EXCHANGE_PRIVATE                                      :Private
+STR_STOCK_EXCHANGE_NO_COMPANIES                                 :{BLACK}No companies
+STR_STOCK_EXCHANGE_NET_WORTH                                    :{BLACK}Your net worth: {WHITE}{CURRENCY_LONG}{BLACK} = banked fortune {CURRENCY_LONG} + founder's shares {CURRENCY_LONG}
+STR_STOCK_EXCHANGE_NET_WORTH_SPECTATOR                          :{BLACK}Spectators have no founder's net worth
+STR_STOCK_EXCHANGE_CLOSED                                       :{RAW_STRING}{}{BLACK}The stock exchange is closed in this game: no company is listed, and founder's shares count at book value
+STR_STOCK_EXCHANGE_LEAGUE                                       :{BLACK}Founders' league
+STR_STOCK_EXCHANGE_LEAGUE_TOOLTIP                               :{BLACK}Rank every founder by net worth, the score of the game
+
+# Company shares window
+STR_COMPANY_SHARES_CAPTION                                      :{WHITE}Shares of {COMPANY} {BLACK}{COMPANY_NUM}
+STR_COMPANY_SHARES_PRICE                                        :Share price
+STR_COMPANY_SHARES_PRICE_PRIVATE                                :Value per share (private)
+STR_COMPANY_SHARES_CHANGE                                       :Change today
+STR_COMPANY_SHARES_FAIR_VALUE                                   :Fair value (analysts)
+STR_COMPANY_SHARES_MARKET_VALUE                                 :Market value
+STR_COMPANY_SHARES_SHARES                                       :Shares outstanding
+STR_COMPANY_SHARES_BOOK_VALUE                                   :Book value
+STR_COMPANY_SHARES_BOOK_VALUE_PER_SHARE                         :Book value per share
+STR_COMPANY_SHARES_EARNINGS                                     :Earnings, last year
+STR_COMPANY_SHARES_EARNINGS_PER_SHARE                           :Earnings per share
+STR_COMPANY_SHARES_PRICE_EARNINGS                               :Price/earnings (P/E)
+STR_COMPANY_SHARES_EARNINGS_MULTIPLE                            :Earnings valued at
+STR_COMPANY_SHARES_DIVIDEND                                     :Dividend each quarter
+STR_COMPANY_SHARES_DIVIDEND_VALUE                               :{RAW_STRING} per share
+STR_COMPANY_SHARES_NO_DIVIDEND                                  :None
+STR_COMPANY_SHARES_DIVIDEND_YIELD                               :Dividend yield
+STR_COMPANY_SHARES_DIVIDEND_RECORD                              :Dividend record
+STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK                       :{NUM} quarter{P "" s} in a row
+STR_COMPANY_SHARES_DIVIDEND_RECORD_PENALTY                      :Marked down for {NUM} quarter{P "" s}
+STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE                         :No streak yet
+STR_COMPANY_SHARES_FORTUNE                                      :Founder's banked fortune
+STR_COMPANY_SHARES_FIGURES_TOOLTIP                              :{BLACK}The fair value is the book value (vehicles at sale value, cash and shareholdings, less the loan) plus part of the earnings at the valuation multiple. The share price moves towards it every day
+STR_COMPANY_SHARES_CHART_DAILY                                  :{BLACK}Daily
+STR_COMPANY_SHARES_CHART_DAILY_TOOLTIP                          :{BLACK}Show the closing prices of the last weeks
+STR_COMPANY_SHARES_CHART_MONTHLY                                :{BLACK}Monthly
+STR_COMPANY_SHARES_CHART_MONTHLY_TOOLTIP                        :{BLACK}Show the closing price of every month since the listing
+STR_COMPANY_SHARES_CHART_LEGEND                                 :Dashed line: today's fair value
+STR_COMPANY_SHARES_CHART_TOOLTIP                                :{BLACK}The share price moves a little towards the fair value every day and part of the way at once when quarterly results are out. Trades push it up or down for a few weeks
+STR_COMPANY_SHARES_CHART_NOT_LISTED                             :{BLACK}Not listed: the shares have no market price
+STR_COMPANY_SHARES_HOLDER_FOUNDER                               :Founder {PRESIDENT_NAME}
+STR_COMPANY_SHARES_HOLDER_PUBLIC                                :Public
+STR_COMPANY_SHARES_HOLDERS_TOOLTIP                              :{BLACK}Who holds the shares. A company holding more than half of them may merge this company into its own
+STR_COMPANY_SHARES_IPO                                          :{BLACK}Go public
+STR_COMPANY_SHARES_ISSUE                                        :{BLACK}Issue shares
+STR_COMPANY_SHARES_BUYBACK                                      :{BLACK}Buy back
+STR_COMPANY_SHARES_INJECT                                       :{BLACK}Inject fortune
+STR_COMPANY_SHARES_DIVIDEND_BUTTON                              :{BLACK}Set dividend
+STR_COMPANY_SHARES_BUY                                          :{BLACK}Buy shares
+STR_COMPANY_SHARES_SELL                                         :{BLACK}Sell shares
+STR_COMPANY_SHARES_MERGE                                        :{BLACK}Merge
+STR_COMPANY_SHARES_ORDER_TOOLTIP                                :{BLACK}{STRING}
+STR_COMPANY_SHARES_ORDER_TOOLTIP_REFUSED                        :{BLACK}{STRING}{}{}Not possible now: {RAW_STRING}
+STR_COMPANY_SHARES_STATUS_SPECTATOR                             :{BLACK}Spectators can watch the market, but not trade
+STR_COMPANY_SHARES_STATUS_MAY_LIST                              :{BLACK}Your company is private and may go public now: a listing sells new shares to the public for cash
+STR_COMPANY_SHARES_STATUS_CANNOT_LIST                           :{BLACK}Your company is private. {RAW_STRING}
+STR_COMPANY_SHARES_STATUS_CONTROLLED                            :{RED}{RAW_STRING} controls your company with more than {NUM}% of the shares and may merge it at any time. Issue new shares or inject your fortune to bring its stake below half
+STR_COMPANY_SHARES_STATUS_FOUNDER_SAFE                          :{BLACK}You hold {RAW_STRING} of your company: while that stays above {NUM}%, nobody can take it over
+STR_COMPANY_SHARES_STATUS_FOUNDER_EXPOSED                       :{BLACK}You hold {RAW_STRING} of your company, not more than {NUM}%: a rival who gathers more than half of the shares can merge it into its own
+STR_COMPANY_SHARES_STATUS_PRIVATE                               :{BLACK}{COMPANY} is private: its shares cannot be bought until it goes public
+STR_COMPANY_SHARES_STATUS_YOU_CONTROL                           :{BLACK}Your company holds {RAW_STRING} of {COMPANY}: you control it and may merge it into your company
+STR_COMPANY_SHARES_STATUS_YOUR_STAKE                            :{BLACK}Your company holds {RAW_STRING} of {COMPANY}. With more than {NUM}% you could merge it into yours
+
+# Order dialog
+STR_STOCK_ORDER_IPO_CAPTION                                     :{WHITE}Go public: {COMPANY}
+STR_STOCK_ORDER_ISSUE_CAPTION                                   :{WHITE}Issue shares: {COMPANY}
+STR_STOCK_ORDER_BUYBACK_CAPTION                                 :{WHITE}Buy back shares: {COMPANY}
+STR_STOCK_ORDER_INJECT_CAPTION                                  :{WHITE}Inject fortune: {COMPANY}
+STR_STOCK_ORDER_DIVIDEND_CAPTION                                :{WHITE}Set dividend: {COMPANY}
+STR_STOCK_ORDER_BUY_CAPTION                                     :{WHITE}Buy shares of {COMPANY}
+STR_STOCK_ORDER_SELL_CAPTION                                    :{WHITE}Sell shares of {COMPANY}
+STR_STOCK_ORDER_MERGE_CAPTION                                   :{WHITE}Merge {COMPANY} into your company
+STR_STOCK_ORDER_IPO_CONFIRM                                     :{BLACK}Go public
+STR_STOCK_ORDER_ISSUE_CONFIRM                                   :{BLACK}Issue shares
+STR_STOCK_ORDER_BUYBACK_CONFIRM                                 :{BLACK}Buy back
+STR_STOCK_ORDER_INJECT_CONFIRM                                  :{BLACK}Inject
+STR_STOCK_ORDER_DIVIDEND_CONFIRM                                :{BLACK}Set dividend
+STR_STOCK_ORDER_BUY_CONFIRM                                     :{BLACK}Buy
+STR_STOCK_ORDER_SELL_CONFIRM                                    :{BLACK}Sell
+STR_STOCK_ORDER_MERGE_CONFIRM                                   :{BLACK}Merge
+STR_STOCK_ORDER_IPO_DESCRIPTION                                 :Sell new shares to the public. The cash goes to your company, and you stay in control while the founder holds more than half of the shares. Listed shares can be bought by anyone, rivals included.
+STR_STOCK_ORDER_ISSUE_DESCRIPTION                               :Sell more new shares to the public for cash. The larger the issue, the larger the discount, and each year a company may issue only part of its size.
+STR_STOCK_ORDER_BUYBACK_DESCRIPTION                             :Buy shares back from the public and cancel them: the founder's share grows and rivals find fewer shares to buy. The public never sells below fair value.
+STR_STOCK_ORDER_INJECT_DESCRIPTION                              :Pay part of your banked fortune into the company. A listed company gives the founder new shares for it, at the market price or the fair value, whichever is higher.
+STR_STOCK_ORDER_DIVIDEND_DESCRIPTION                            :Set the dividend paid on every share each quarter. The founder's part goes into your banked fortune, which counts for your score whatever becomes of the company. A steady dividend raises the share price; a cut or a missed one lowers it.
+STR_STOCK_ORDER_BUY_DESCRIPTION                                 :Buy shares from the public. Larger stakes are announced in the newspaper, and with more than half of the shares you may merge the company into yours. Each month a company may trade only part of another's shares.
+STR_STOCK_ORDER_SELL_DESCRIPTION                                :Sell shares to the public. Selling pushes the share price down for a while.
+STR_STOCK_ORDER_MERGE_DESCRIPTION                               :Buy out every other shareholder, the founder included, and absorb the company with all its vehicles, cash and debts.
+STR_STOCK_ORDER_AMOUNT_NEW_SHARES                               :New shares
+STR_STOCK_ORDER_AMOUNT_SHARES                                   :Shares
+STR_STOCK_ORDER_AMOUNT_MONEY                                    :Amount
+STR_STOCK_ORDER_AMOUNT_DIVIDEND                                 :Dividend per share
+STR_STOCK_ORDER_AMOUNT_OSKTITLE                                 :Enter the amount
+STR_STOCK_ORDER_AMOUNT_TOOLTIP                                  :{BLACK}Type the amount, or choose it with the slider below
+STR_STOCK_ORDER_SLIDER_TOOLTIP                                  :{BLACK}Choose the amount within what the stock exchange accepts now
+STR_STOCK_ORDER_RANGE_SHARES                                    :Allowed now: {COMMA} to {COMMA} shares
+STR_STOCK_ORDER_RANGE_MONEY                                     :Allowed now: {CURRENCY_LONG} to {CURRENCY_LONG}
+STR_STOCK_ORDER_RANGE_DIVIDEND                                  :Today's cash pays up to {RAW_STRING} per share for one quarter
+STR_STOCK_ORDER_RANGE_NONE                                      :Allowed now: none
+STR_STOCK_ORDER_TERMS_TOOLTIP                                   :{BLACK}The live quote: it follows the share price, your cash and the market until you confirm
+STR_STOCK_ORDER_CANCEL_TOOLTIP                                  :{BLACK}Close without placing the order
+STR_STOCK_ORDER_CONFIRM_TOOLTIP                                 :{BLACK}Place the order at the terms shown
+STR_STOCK_ORDER_TERM_OFFER_PRICE                                :Offer price per share
+STR_STOCK_ORDER_TERM_NEW_SHARES                                 :New shares
+STR_STOCK_ORDER_TERM_PUBLIC_PAYS                                :Paid by the public
+STR_STOCK_ORDER_TERM_UNDERWRITING_FEE                           :Underwriting fee
+STR_STOCK_ORDER_TERM_CASH_TO_COMPANY                            :Cash to your company
+STR_STOCK_ORDER_TERM_FOUNDER_AFTER                              :Founder's share afterwards
+STR_STOCK_ORDER_TERM_AVERAGE_PRICE                              :Average price per share
+STR_STOCK_ORDER_TERM_SHARES                                     :Shares
+STR_STOCK_ORDER_TERM_VALUE                                      :Value
+STR_STOCK_ORDER_TERM_BROKER_FEE                                 :Broker's fee
+STR_STOCK_ORDER_TERM_COMPANY_PAYS                               :Cost to your company
+STR_STOCK_ORDER_TERM_PRICE_AFTER                                :Share price afterwards
+STR_STOCK_ORDER_TERM_FROM_FORTUNE                               :From your fortune
+STR_STOCK_ORDER_TERM_PRICE_PER_NEW_SHARE                        :Price per new share
+STR_STOCK_ORDER_TERM_NEW_FOUNDER_SHARES                         :New founder shares
+STR_STOCK_ORDER_TERM_FORTUNE_AFTER                              :Fortune afterwards
+STR_STOCK_ORDER_TERM_CURRENT_DIVIDEND                           :Dividend now, per share
+STR_STOCK_ORDER_TERM_NEW_DIVIDEND                               :New dividend, per share
+STR_STOCK_ORDER_TERM_QUARTERLY_PAYOUT                           :Paid out each quarter
+STR_STOCK_ORDER_TERM_TO_FORTUNE                                 :Into your fortune each quarter
+STR_STOCK_ORDER_TERM_YIELD                                      :Dividend yield
+STR_STOCK_ORDER_TERM_COVERED                                    :Covered by today's cash
+STR_STOCK_ORDER_TERM_TOTAL_COST                                 :Total cost
+STR_STOCK_ORDER_TERM_YOU_RECEIVE                                :You receive
+STR_STOCK_ORDER_TERM_STAKE_AFTER                                :Your stake afterwards
+STR_STOCK_ORDER_TERM_BUYOUT_PRICE                               :Buy-out price per share
+STR_STOCK_ORDER_TERM_SHARES_BOUGHT_OUT                          :Shares bought out
+STR_STOCK_ORDER_TERM_TO_FOUNDER                                 :Of which to its founder
+STR_STOCK_ORDER_TERM_CASH_TAKEN_OVER                            :Its cash, which you take over
+STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER                            :Its loan, which you take over
+STR_STOCK_ORDER_COVERED_YES                                     :Yes
+STR_STOCK_ORDER_COVERED_NO                                      :No
+STR_STOCK_ORDER_STAKE_WITH_LEVEL                                :{RAW_STRING} ({STRING})
+STR_STOCK_ORDER_VERDICT_TYPE_NUMBER                             :Type a whole number.
+STR_STOCK_ORDER_VERDICT_TYPE_PRICE                              :Type an amount such as 0.25.
+STR_STOCK_ORDER_VERDICT_CASH                                    :Not enough cash: this needs {CURRENCY_LONG}.
+STR_STOCK_ORDER_VERDICT_REFUSED                                 :Not possible: {RAW_STRING}
+STR_STOCK_ORDER_VERDICT_IPO                                     :A listing uses up this year's allowance of new shares.
+STR_STOCK_ORDER_VERDICT_FOUNDER_CONTROL                         :Afterwards the founder no longer holds more than {NUM}% of the shares: a rival who gathers more than half of them could take your company over.
+STR_STOCK_ORDER_VERDICT_COOLING_OFF                             :Note: {RAW_STRING}
+STR_STOCK_ORDER_VERDICT_DIVIDEND                                :The dividend is paid at the end of every quarter while the company has the cash.
+STR_STOCK_ORDER_VERDICT_DIVIDEND_UNCOVERED                      :Today's cash does not cover one quarter: unless it grows, the dividend will be missed and the share price marked down.
+STR_STOCK_ORDER_VERDICT_BUY                                     :The price moves with every trade: the quote follows it until you confirm.
+STR_STOCK_ORDER_VERDICT_MERGE                                   :{COMPANY} and everything it owns and owes become part of your company. Its founder retires with the payout.
+STR_STOCK_ORDER_VERDICT_READY                                   :Confirm to place the order at these terms.
+
+# Refusals, as sentences for windows and tooltips
+STR_STOCK_REFUSAL_EXCHANGE_DISABLED                             :The stock exchange is closed in this game.
+STR_STOCK_REFUSAL_INVALID_COMPANY                               :There is no such company.
+STR_STOCK_REFUSAL_INVALID_ACTION                                :The stock exchange does not know this order.
+STR_STOCK_REFUSAL_INVALID_AMOUNT                                :Choose an amount above zero.
+STR_STOCK_REFUSAL_ALREADY_LISTED                                :The company is already listed.
+STR_STOCK_REFUSAL_NOT_LISTED                                    :The company is not listed on the stock exchange.
+STR_STOCK_REFUSAL_ACCOUNTS_TOO_SHORT                            :A listing needs {NUM} full years of accounts.
+STR_STOCK_REFUSAL_BOOK_VALUE_NOT_POSITIVE                       :A listing needs a positive book value: the company owes more than it owns.
+STR_STOCK_REFUSAL_IPO_SIZE                                      :A listing sells between {NUM}% and {NUM}% of the shares.
+STR_STOCK_REFUSAL_ISSUE_ALLOWANCE                               :A company may issue at most {NUM}% new shares a year, and this year's allowance does not leave that many.
+STR_STOCK_REFUSAL_COOLING_OFF                                   :Issues and buybacks must be {NUM} months apart.
+STR_STOCK_REFUSAL_TOO_MANY_SHARES                               :The company would have too many shares.
+STR_STOCK_REFUSAL_NOT_ENOUGH_FLOAT                              :The public does not hold that many shares.
+STR_STOCK_REFUSAL_MONTHLY_VOLUME                                :Each month a company may trade at most {NUM}% of a company's shares, and this month's limit is reached.
+STR_STOCK_REFUSAL_NOT_ENOUGH_SHARES                             :Your company does not hold that many shares.
+STR_STOCK_REFUSAL_NOT_ENOUGH_CASH                               :Not enough cash.
+STR_STOCK_REFUSAL_NOT_ENOUGH_FORTUNE                            :The founder's banked fortune is too small.
+STR_STOCK_REFUSAL_AMOUNT_TOO_SMALL                              :The amount does not buy a single share.
+STR_STOCK_REFUSAL_OWN_SHARES                                    :A company cannot trade in or take over itself.
+STR_STOCK_REFUSAL_NO_CONTROL                                    :A merger needs more than {NUM}% of the shares.
+STR_STOCK_REFUSAL_VEHICLE_LIMIT                                 :The merged company would have more vehicles than allowed.
+STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH                             :The dividend is too high.
+
+# Founders' league
+STR_FOUNDERS_LEAGUE_CAPTION                                     :{WHITE}Founders' league
+STR_FOUNDERS_LEAGUE_COLUMN_FOUNDER                              :Founder
+STR_FOUNDERS_LEAGUE_COLUMN_COMPANY                              :Company
+STR_FOUNDERS_LEAGUE_COLUMN_NET_WORTH                            :Net worth
+STR_FOUNDERS_LEAGUE_COLUMN_STATUS                               :Status
+STR_FOUNDERS_LEAGUE_RANK                                        :#{NUM}
+STR_FOUNDERS_LEAGUE_ACTIVE                                      :Active
+STR_FOUNDERS_LEAGUE_EXIT_MERGER                                 :Taken over in {NUM}
+STR_FOUNDERS_LEAGUE_EXIT_ACQUISITION                            :Sold off in {NUM}
+STR_FOUNDERS_LEAGUE_EXIT_BANKRUPTCY                             :Bankrupt in {NUM}
+STR_FOUNDERS_LEAGUE_EXIT_CLOSURE                                :Closed in {NUM}
+STR_FOUNDERS_LEAGUE_FOOTER                                      :{BLACK}Net worth is the score: the founder's banked fortune plus the founder's shares at the share price (book value while private). A founder who is taken over keeps the payout
+STR_FOUNDERS_LEAGUE_LIST_TOOLTIP                                :{BLACK}Every founder of the game by net worth, also those whose companies are gone
+
+# Stock exchange advice: shown to the local company only
+STR_STOCK_ADVICE_RIVAL_DISCLOSURE                               :{BIG_FONT}{BLACK}{RAW_STRING} Buys Into Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your shares. Whoever holds more than {NUM}% can merge your company into its own, and a rival may buy up to {NUM}% a month. Keep the founder's share above {NUM}%, or defend: buy back shares, inject your fortune for new founder shares, or raise the dividend to make your shares dearer.
+STR_STOCK_ADVICE_RIVAL_INSIDER                                  :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Stake!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your company. With more than {NUM}% it could merge your company into its own, buying up to {NUM}% a month. Make the raid dearer: buy back shares, inject your fortune or raise the dividend.
+STR_STOCK_ADVICE_RIVAL_TENDER                                   :{BIG_FONT}{BLACK}Raider at the Gates!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds at least {NUM}% of your company and is a contender for control: with more than {NUM}% it may merge your company into its own. Defend now: inject your fortune for new founder shares, buy back shares or raise the dividend.
+STR_STOCK_ADVICE_RIVAL_CONTROL                                  :{BIG_FONT}{BLACK}{RAW_STRING} Controls Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} holds more than {NUM}% of your shares and may merge your company into its own at any time. Your founder's shares would be bought at the market price plus {NUM}% (never below fair value), and you would retire with your fortune. To fight back, bring its stake below half: issue new shares or inject your fortune.
+STR_STOCK_ADVICE_RIVAL_REDUCED                                  :{BIG_FONT}{BLACK}Stake Reduced{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds less than {NUM}% of your company.
+STR_STOCK_ADVICE_RIVAL_CONTROL_LOST                             :{BIG_FONT}{BLACK}Control Regained!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} no longer holds more than {NUM}% of your company and cannot merge it any more.
+STR_STOCK_ADVICE_MAY_LIST                                       :{BIG_FONT}{BLACK}Your Company Can Go Public!{}{}{NORMAL_FONT}{BLACK}After {NUM} years of accounts {RAW_STRING} may list on the stock exchange: sell {NUM}% to {NUM}% of the company in new shares to the public, at its fair value less {NUM}% and a {NUM}% fee, for cash to grow. The price: the public shares the dividends, and whoever gathers more than {NUM}% of the shares can take your company over. See Corporate, Stock exchange.
+STR_STOCK_ADVICE_DIVIDEND_MISSED                                :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not have the {CURRENCY_LONG} to pay its dividend of {RAW_STRING} per share. A missed dividend marks the share price down for {NUM} quarters: lower the dividend or keep more cash.
 ##### MAGNATE END
