@@ -215,7 +215,7 @@ Raising or maintaining the dividend lifts the multiple; cutting it hurts.
 |---------|--------|
 | ≥ 5 % | Public disclosure (newspaper item) — the target is warned |
 | ≥ 10 % | Insider view: full financial statements of the target |
-| ≥ 25 % | May launch a **tender offer** for the public float at a premium |
+| ≥ 25 % | May launch a **tender offer** for the public float at a premium, announced in advance so the target can respond *(arrives with M2, when credit makes large bids affordable)* |
 | > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %, and never below fair value; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts* |
 
 A founder who never lets their stake fall below 50 % cannot be taken over — but can raise only
@@ -619,7 +619,7 @@ milestone is done when its acceptance criteria hold on a clean build.
 |---|------|----------|------------|
 | **M0** | Foundation | Upstream import; Windows build and test scripts; `CLAUDE.md`; `src/corporate/` skeleton with hooks, settings page, fork savegame header, Corporate toolbar menu; own personal directory and revision string | Game builds, runs, saves and loads; vanilla save loads; unit tests and smoke run pass |
 | **M1** | Going Public | Climate v1 (cycle, sentiment, base rate); share registry; IPO, issue, buyback, trading; price model with history and chart; dividends and founder fortune; stakes, disclosure, merger at > 50 %; founder net-worth league; finance director v1 | A full game can be played in which an AI lists, the player builds a stake and takes it over, and vice versa; price reacts visibly to earnings and climate |
-| **M2** | Leverage | Three banks; credit rating with breakdown; variable rates; bonds; liens (framework); company-to-company loans; insolvency ladder; balance-sheet view | A company can be driven through arrears → restructuring → recovery; a credit crunch is survivable with prudent finance and fatal without |
+| **M2** | Leverage | Three banks; credit rating with breakdown; variable rates; bonds; liens (framework); company-to-company loans; insolvency ladder; balance-sheet view; tender offers and debt-financed takeovers | A company can be driven through arrears → restructuring → recovery; a credit crunch is survivable with prudent finance and fatal without |
 | **M3** | Industrialist | Industry ownership, valuation, purchase and sale; commodity prices; industry profit statements; capacity and modernisation investment; haulage terms; pricing power; liens on industries and collateral auctions | Owning a served chain is clearly more profitable than hauling alone, and clearly riskier in a slump |
 | **M4** | Boom and Bust | Full climate: leading indicators, named crises, newspaper coverage; climate effects wired into every earlier system | Three consecutive cycles in a soak test show plausible, readable swings and no system breaks |
 | **M5** | The State | Taxes; reputation; influence and lobbying; corruption and Heat; antitrust authority; tenders; permits; courts and injunctions | A dominant company is measurably slowed by the state; each remedy has a legal and an illegal answer |
