@@ -54,6 +54,14 @@ static constexpr BasisPoints DIRECTOR_DEAR_LISTING_MULTIPLE{130'000};
 static constexpr BasisPoints DIRECTOR_DEAR_ISSUE_MULTIPLE{150'000};
 /** Months a company that lists "when calm" waits after becoming eligible before it lists in a calm economy (half a year). */
 static constexpr uint8_t DIRECTOR_CALM_LISTING_WAIT_MONTHS = 6;
+/**
+ * Smallest gain of the founder's stake, once the price has settled at the fair value, for which a
+ * director lists without needing capital (1 %). The private value discounts the earnings value
+ * (#STOCK_PRIVATE_COMPANY_DISCOUNT) and the IPO dilutes the founder at a discount, so a listing pays
+ * only for a company whose earnings make up enough of its value; the margin covers the IPO day,
+ * when the price starts at the offer price, and the exposure to raiders.
+ */
+static constexpr BasisPoints DIRECTOR_MIN_LISTING_GAIN{100};
 /** An issue needs the market price at most this far below fair value (5 %): no director sells shares the market thinks cheap. */
 static constexpr BasisPoints DIRECTOR_ISSUE_PRICE_TOLERANCE{500};
 /** What one new share of a follow-on issue raises, as a share of the fair value, for sizing the issue (85 %: the largest discount of 10 % and the 3 % fee, rounded down). */
@@ -218,13 +226,15 @@ constexpr bool IsDirectorBalanceValid()
 		if (!a.raids && (a.raids_human_companies || a.bargain_hunters_raid)) return false;
 	}
 	if (_director_aggression_profiles[to_underlying(DirectorAggression::Passive)].raids) return false;
+	if (DIRECTOR_MIN_LISTING_GAIN < 0 || DIRECTOR_MIN_LISTING_GAIN >= BASIS_POINTS_FULL) return false;
 	for (BasisPoints ratio : {DIRECTOR_RESERVE_MAX_LOAN_SHARE, DIRECTOR_SHORT_OF_CAPITAL_LOAN_SHARE, DIRECTOR_MIN_TRADE_RESERVE_SHARE, DIRECTOR_COST_MARGIN,
 			DIRECTOR_ISSUE_PRICE_TOLERANCE, DIRECTOR_ISSUE_PROCEEDS_SHARE, DIRECTOR_DIVIDEND_SPARE_SHARE, DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE, DIRECTOR_DIVIDEND_BAND, DIRECTOR_BUYBACK_SPARE_SHARE,
 			DIRECTOR_MIN_CONVICTION, DIRECTOR_RAID_BARGAIN_DISCOUNT, DIRECTOR_DEFENCE_DIVIDEND_RAISE}) {
 		if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 	}
 	if (DIRECTOR_RAID_STAKE <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || DIRECTOR_RAID_STAKE >= BASIS_POINTS_FULL) return false;
-	if (DIRECTOR_TOEHOLD_STAKE <= 0 || DIRECTOR_TOEHOLD_STAKE >= DIRECTOR_RAID_STAKE) return false;	if (DIRECTOR_TOEHOLD_LOCKED_STAKE <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || DIRECTOR_TOEHOLD_LOCKED_STAKE >= BASIS_POINTS_FULL) return false;
+	if (DIRECTOR_TOEHOLD_STAKE <= 0 || DIRECTOR_TOEHOLD_STAKE >= DIRECTOR_RAID_STAKE) return false;
+	if (DIRECTOR_TOEHOLD_LOCKED_STAKE <= BasisPoints{BASIS_POINTS_PER_UNIT / 2} || DIRECTOR_TOEHOLD_LOCKED_STAKE >= BASIS_POINTS_FULL) return false;
 	if (DIRECTOR_MIN_INJECTION_STAKE <= 0 || DIRECTOR_MIN_INJECTION_STAKE >= BASIS_POINTS_FULL) return false;
 	return DIRECTOR_RESERVE_QUARTERS > 0 && DIRECTOR_COST_AVERAGE_QUARTERS > 0 && DIRECTOR_BOARD_INTERVAL_MONTHS > 0 && DIRECTOR_DIVIDEND_STEP > 0 && DIRECTOR_CRITICAL_THREAT_MONTHS > 0 && DIRECTOR_DIVIDEND_COMFORT_RESERVES >= 0;
 }

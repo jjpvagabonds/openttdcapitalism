@@ -461,12 +461,17 @@ TEST_CASE("Climate - savegames without climate data", "[corporate]")
 		CHECK_FALSE(EconomyIsInRecession());
 	}
 
-	/* A savegame with climate data keeps it, and upstream's recession follows it. */
+	/* A savegame with climate data keeps it, and upstream's recession counter as saved: here the
+	 * "Recessions" setting was switched on during a depression, and the recession starts with the next
+	 * month, as in the game that was saved (a joining network client must not differ from the server). */
 	_corporate_sl_version = CSV_CLIMATE;
 	const ClimateState loaded = MakeSettledClimateState(ClimatePhase::Depression, 2, 14);
 	_climate = loaded;
 	_economy.fluct = 100;
 	_climate_subsystem.after_load();
 	CHECK(_climate == loaded);
+	CHECK(_economy.fluct == 100);
+	CHECK_FALSE(EconomyIsInRecession());
+	_climate_subsystem.economy_month();
 	CHECK(EconomyIsInRecession());
 }

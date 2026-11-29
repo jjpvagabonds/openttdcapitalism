@@ -172,6 +172,16 @@ StringID GetStakeLevelName(StakeLevel level)
 /* Tables of figures. */
 
 /**
+ * Get the height of one line of a table of figures: a line of text and the normal space between
+ * lines, as upstream spaces lines of figures (vehicle details, airport and station information).
+ * @return The height, at the current interface scale and font size.
+ */
+int GetCorporateFigureLineHeight()
+{
+	return GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_normal;
+}
+
+/**
  * Get the size a table of figures needs: the widest label, a gap and the widest value, one line per figure.
  * @param figures The figures.
  * @return The size, without padding.
@@ -185,7 +195,7 @@ Dimension GetCorporateFiguresSize(const CorporateFigures &figures)
 		value_width = std::max(value_width, GetStringBoundingBox(figure.value).width);
 	}
 	const uint gap = figures.empty() ? 0 : WidgetDimensions::scaled.hsep_wide * 2;
-	return {label_width + gap + value_width, static_cast<uint>(figures.size()) * GetCharacterHeight(FS_NORMAL)};
+	return {label_width + gap + value_width, static_cast<uint>(figures.size() * GetCorporateFigureLineHeight())};
 }
 
 /**
@@ -199,7 +209,7 @@ void DrawCorporateFigures(const Rect &r, const CorporateFigures &figures)
 	for (const CorporateFigure &figure : figures) {
 		DrawString(r.left, r.right, y, figure.label, TC_GOLD);
 		DrawString(r.left, r.right, y, figure.value, figure.value_colour, SA_RIGHT);
-		y += GetCharacterHeight(FS_NORMAL);
+		y += GetCorporateFigureLineHeight();
 	}
 }
 

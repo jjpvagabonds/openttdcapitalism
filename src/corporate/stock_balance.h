@@ -86,6 +86,21 @@ static constexpr BasisPoints STOCK_MIN_ORDER_PRESSURE{-5'000};
  * worth and an issue followed by a buyback made money from the public. Book value counts in full.
  */
 static constexpr BasisPoints STOCK_EARNINGS_VALUE_WEIGHT{6'000};
+/**
+ * Discount on a private company's earnings value against a listed company's (5 %): an unlisted
+ * founder's stake cannot be sold, so the earnings it capitalises are worth less than on the
+ * exchange. A private company is valued on the same fundamentals as a listed one (book value plus
+ * the weighted earnings value), with this discount on the earnings value only. The book value
+ * counts in full, so paying a dividend out of a private company or injecting fortune into it leaves
+ * the founder's net worth unchanged. Listing then gains the founder at most this share of the
+ * earnings value, while its IPO discount and fee dilute the founder by about 13 % of the new shares'
+ * value: a small listing of a company that is mostly earnings value gains a few percent, a large
+ * one costs a few percent, so a listing is a trade-off of capital and liquidity against dilution and
+ * exposure to raiders, not a jump of the score. (Before, a private company counted at book value
+ * alone, so a profitable company's founder gained the whole earnings value on the day it listed; at
+ * 10 % even the largest IPO of a leveraged company still gained 5 % for nothing.)
+ */
+static constexpr BasisPoints STOCK_PRIVATE_COMPANY_DISCOUNT{500};
 /** Lowest effective price/earnings multiple after all adjustments (2x). */
 static constexpr BasisPoints STOCK_MIN_MULTIPLE{20'000};
 /** Highest effective price/earnings multiple after all adjustments (30x). */
@@ -172,7 +187,7 @@ constexpr bool IsStockBalanceValid()
 	if (STOCK_MIN_PRICE <= 0 || STOCK_MIN_PRICE >= STOCK_MAX_PRICE) return false;
 	if (STOCK_IPO_MIN_SIZE <= 0 || STOCK_IPO_MIN_SIZE > STOCK_IPO_MAX_SIZE || STOCK_IPO_MAX_SIZE >= BASIS_POINTS_FULL) return false;
 	for (BasisPoints ratio : {STOCK_IPO_DISCOUNT, STOCK_UNDERWRITING_FEE, STOCK_ISSUE_ALLOWANCE, STOCK_ISSUE_DISCOUNT_BASE, STOCK_BROKER_FEE,
-			STOCK_MONTHLY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_ORDER_PRESSURE_DECAY, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_DAILY_CONVERGENCE, STOCK_EARNINGS_REACTION}) {
+			STOCK_MONTHLY_VOLUME_CAP, STOCK_SLIPPAGE, STOCK_ORDER_PRESSURE_DECAY, STOCK_EARNINGS_VALUE_WEIGHT, STOCK_PRIVATE_COMPANY_DISCOUNT, STOCK_DAILY_CONVERGENCE, STOCK_EARNINGS_REACTION}) {
 		if (ratio < 0 || ratio > BASIS_POINTS_FULL) return false;
 	}
 	/* A follow-on issue of the whole allowance must still be sold below fair value. */

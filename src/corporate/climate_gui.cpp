@@ -118,7 +118,7 @@ struct EconomicClimateWindow : Window {
 			case WID_EC_FIGURES:
 				size = maxdim(size, GetCorporateFiguresSize(this->figures));
 				/* Room for the months in the phase, also while the line is missing. */
-				size.height = std::max<uint>(size.height, (static_cast<uint>(this->figures.size()) + (IsBusinessCycleSimulated() ? 0 : 1)) * GetCharacterHeight(FS_NORMAL));
+				size.height = std::max<uint>(size.height, static_cast<uint>((this->figures.size() + (IsBusinessCycleSimulated() ? 0 : 1)) * GetCorporateFigureLineHeight()));
 				break;
 		}
 	}

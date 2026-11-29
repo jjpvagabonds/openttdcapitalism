@@ -47,6 +47,7 @@ struct CorporateFigure {
 /** A table of figures. */
 using CorporateFigures = std::vector<CorporateFigure>;
 
+int GetCorporateFigureLineHeight();
 Dimension GetCorporateFiguresSize(const CorporateFigures &figures);
 void DrawCorporateFigures(const Rect &r, const CorporateFigures &figures);
 

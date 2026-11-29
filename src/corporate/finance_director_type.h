@@ -154,7 +154,7 @@ struct DirectorOwnCompany {
 	uint8_t quarters = 0; ///< Complete quarters of accounts.
 	Money annual_earnings = 0; ///< Trailing earnings as the exchange values them; may be negative.
 	bool listed = false; ///< Whether the company is listed.
-	SharePrice price{0}; ///< Market price (book value per share while unlisted).
+	SharePrice price{0}; ///< Market price (the private value per share while unlisted).
 	SharePrice fair_value{0}; ///< The exchange's fair value per share.
 	ShareCount total_shares{0}; ///< Shares outstanding.
 	ShareCount founder_shares{0}; ///< Shares of the founder.

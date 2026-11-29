@@ -58,8 +58,8 @@ static_assert(WID_SE_COLUMN_STAKE - WID_SE_COLUMN_NAME + 1 == STOCK_EXCHANGE_COL
 
 /** Smallest width of the name column, in pixels at 1x zoom. */
 static constexpr int STOCK_EXCHANGE_NAME_MIN_WIDTH = 120;
-/** Largest width the name column asks for, in pixels at 1x zoom: longer names end in an ellipsis until the window is widened, so the window fits small screens. */
-static constexpr int STOCK_EXCHANGE_NAME_MAX_WIDTH = 170;
+/** Largest width the name column asks for, in pixels at 1x zoom: longer names end in an ellipsis until the window is widened, so the window fits small screens (1440 pixels at 200 % interface scale). */
+static constexpr int STOCK_EXCHANGE_NAME_MAX_WIDTH = 125;
 /** Rows the list shows without scrolling, at its default size. */
 static constexpr int STOCK_EXCHANGE_DEFAULT_ROWS = 10;
 

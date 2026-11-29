@@ -90,6 +90,15 @@ void CorporateRegisterConsoleCommands();
 void CorporateOnStateGameLoopEnd();
 
 /**
+ * Check whether a loaded single-player game keeps the local player a spectator: their company was
+ * taken over on the stock exchange before the game was saved. Called from AfterLoadGame(), which
+ * then founds no company for the player, and from OnStartGame(), which then makes the player a
+ * spectator instead of giving them the first playable company.
+ * @return True for a single-player savegame of a retired founder.
+ */
+bool CorporateKeepsLocalPlayerSpectator();
+
+/**
  * Add the "Corporate economy" page to the settings tree. Called from GetSettingsTree().
  * @param main The top level of the settings tree.
  */

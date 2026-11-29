@@ -27,6 +27,7 @@
 #include "../settings_type.h"
 
 #include "../table/strings.h"
+#include "../timer/timer_game_economy.h"
 
 #include "../safeguards.h"
 
@@ -94,10 +95,11 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	const CompanyID alpha_id = alpha->index;
 	const CompanyID beta_id = beta->index;
 
-	/* With the exchange closed, every action is refused and the founder's net worth is the book value. */
+	/* With the exchange closed, every action is refused and the founder's net worth is the private value:
+	 * the book value of 1.5M and the earnings value (60 % of 400k a year at the neutral 12x) less the private discount. */
 	CHECK(QuoteStockCapitalAction(alpha_id, StockCapitalAction::Ipo, 1'000).refusal == StockRefusal::ExchangeDisabled);
 	CHECK(RunCommand(alpha_id, [](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Ipo, 1'000); }).GetErrorMessage() == STR_ERROR_STOCK_EXCHANGE_DISABLED);
-	CHECK(GetFounderNetWorth(alpha_id) == 1'500'000);
+	CHECK(GetFounderNetWorth(alpha_id) == 1'500'000 + 2'880'000 - ApplyBasisPoints(2'880'000, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
 
 	_settings_game.corporate.enabled = true;
 	_settings_game.corporate.stock_exchange = true;
@@ -197,6 +199,44 @@ TEST_CASE("Stock shell - commands, ledger, queries and a merger through upstream
 	delete beta;
 	CHECK(GetRetiredFounders().size() == 2);
 
+	_settings_game.corporate = settings_backup;
+	CorporateOnInitializeGame();
+}
+
+TEST_CASE("Stock shell - the exchange's flows on the first day of a quarter count for the new quarter", "[corporate]")
+{
+	CorporateOnInitializeGame();
+	const CorporateSettings settings_backup = _settings_game.corporate;
+	const TimerGameEconomy::Month month_backup = TimerGameEconomy::month;
+	_settings_game.corporate = {};
+	_settings_game.corporate.enabled = true;
+	_settings_game.corporate.stock_exchange = true;
+	REQUIRE(Company::CanAllocateItem(2));
+	Company *beta = FoundTestCompany(50'000'000, 0, 200'000);
+	Company *alpha = FoundTestCompany(2'000'000, 0, 100'000);
+	const CompanyID alpha_id = alpha->index;
+	const CompanyID beta_id = beta->index;
+	const StockRange ipo = GetStockCapitalActionRange(alpha_id, StockCapitalAction::Ipo);
+	REQUIRE(RunCommand(alpha_id, [&](DoCommandFlags flags) { return CmdStockCapital(flags, StockCapitalAction::Ipo, ipo.max); }).Succeeded());
+
+	/* The first day of a quarter: upstream's monthly statistics have closed the quarter's accounts,
+	 * then every monthly callback runs (the finance directors trade there), then the quarterly ones. */
+	TimerGameEconomy::month = 3;
+	_stock_subsystem.economy_month();
+	const StockQuote buy = QuoteStockTrade(beta_id, StockTradeAction::Buy, alpha_id, ShareCount{100});
+	REQUIRE(buy.IsAllowed());
+	const Money expenses_before = beta->cur_economy.expenses;
+	REQUIRE(RunCommand(beta_id, [&](DoCommandFlags flags) { return CmdStockTrade(flags, StockTradeAction::Buy, alpha_id, ShareCount{100}); }).Succeeded());
+	_stock_subsystem.economy_quarter();
+
+	/* The fee is in upstream's new quarter, and so is its correction for valuations, not in the quarter that just closed. */
+	CHECK(beta->cur_economy.expenses - expenses_before == -buy.fee);
+	CHECK(_stock_market.Get(beta_id).profit_adjustments[0] == buy.fee);
+	CHECK(_stock_market.Get(beta_id).profit_adjustments[1] == 0);
+
+	delete alpha;
+	delete beta;
+	TimerGameEconomy::month = month_backup;
 	_settings_game.corporate = settings_backup;
 	CorporateOnInitializeGame();
 }

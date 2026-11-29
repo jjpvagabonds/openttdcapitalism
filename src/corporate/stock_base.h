@@ -38,6 +38,10 @@ void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issu
 void ExecuteStockMerger(CompanyID acquirer, CompanyID target);
 void SyncCurrentCompanyAfterTakeover();
 
+bool IsLocalFounderRetired();
+void SetLocalFounderRetired(bool retired);
+bool IsLocalPlayerRetiredSpectator();
+
 std::string FormatSharePrice(SharePrice price);
 
 void RegisterStockConsoleCommands();

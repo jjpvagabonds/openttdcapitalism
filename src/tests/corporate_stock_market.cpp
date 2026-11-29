@@ -310,9 +310,10 @@ TEST_CASE("Stock market - a new company is unlisted with founder shares only", "
 	CHECK(issuer.public_shares == 0);
 	CHECK(issuer.fortune == 0);
 
-	/* The founder's net worth is the book value while unlisted: vehicles at sale value plus cash. */
+	/* While unlisted the founder's net worth is the private value: the book value (vehicles at sale
+	 * value plus cash) and the earnings value (60 % of 200k a year at 12x) less the private discount. */
 	CHECK(issuer.valuation.book_value == 1'500'000);
-	CHECK(economy.market.GetFounderNetWorth(ALPHA) == 1'500'000);
+	CHECK(economy.market.GetFounderNetWorth(ALPHA) == 1'500'000 + 1'440'000 - ApplyBasisPoints(1'440'000, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
 	/* Unlisted companies cannot be traded, issue or buy back. */
 	economy.Found(BETA, 5'000'000, 0, 0);
 	CHECK(economy.Trade(BETA, StockTradeAction::Buy, ALPHA, 10).refusal == StockRefusal::NotListed);
@@ -734,6 +735,48 @@ TEST_CASE("Stock market - dividends: split, misses and unlisted companies", "[co
 	CHECK(result.settlement.flows.empty());
 	CHECK(economy.market.Get(ALPHA).dividend_record.penalty_quarters == STOCK_DIVIDEND_MISS_PENALTY_QUARTERS);
 	CHECK(economy.TotalMoney() == total);
+}
+
+TEST_CASE("Stock market - a listing does not create net worth out of nothing", "[corporate]")
+{
+	/* Value-neutral for an unlisted founder: dividends out of the company and injections into it. (A
+	 * token dividend, below the yield that builds a record, so the multiple stays as it is.) */
+	TestEconomy economy;
+	economy.Found(ALPHA, 1'000'000, 500'000, 50'000);
+	const Money private_worth = economy.market.GetFounderNetWorth(ALPHA);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::SetDividend, SHARE_PRICE_SCALE / 2).IsAllowed());
+	REQUIRE(economy.Dividend(ALPHA).paid);
+	REQUIRE(economy.market.Get(ALPHA).dividend_record.streak == 0);
+	CHECK(economy.market.Get(ALPHA).fortune == 5'000);
+	CHECK(economy.market.GetFounderNetWorth(ALPHA) == private_worth);
+	REQUIRE(economy.Capital(ALPHA, StockCapitalAction::InjectFortune, 5'000).IsAllowed());
+	CHECK(economy.market.GetFounderNetWorth(ALPHA) == private_worth);
+
+	/* The private value is the fair value less the discount on the earnings value only. */
+	const Valuation &valuation = economy.market.Get(ALPHA).valuation;
+	const Money earnings_value = valuation.fair_equity - valuation.book_value;
+	REQUIRE(earnings_value > 0);
+	CHECK(private_worth == valuation.fair_equity - ApplyBasisPoints(earnings_value, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
+
+	/* Listing: on the first day the price is the offer price, below the private value; once it has
+	 * settled at the new fair value the founder has gained at most the private discount, less the
+	 * IPO's discount and fee on the new shares. The largest IPO dilutes more than the discount gives. */
+	for (const bool largest : {false, true}) {
+		TestEconomy listing;
+		listing.Found(ALPHA, 1'000'000, 500'000, 50'000);
+		const Money before = listing.market.GetFounderNetWorth(ALPHA);
+		const StockRange range = listing.market.GetCapitalActionRange(listing.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 0));
+		REQUIRE(listing.Capital(ALPHA, StockCapitalAction::Ipo, largest ? range.max : range.min).IsAllowed());
+		CHECK(listing.market.GetFounderNetWorth(ALPHA) < before);
+		listing.Days(365);
+		const Money settled = listing.market.GetFounderNetWorth(ALPHA);
+		CHECK(settled - before <= ApplyBasisPoints(earnings_value, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up));
+		if (largest) {
+			CHECK(settled < before);
+		} else {
+			CHECK(settled > before);
+		}
+	}
 }
 
 TEST_CASE("Stock market - founder capital injection", "[corporate]")

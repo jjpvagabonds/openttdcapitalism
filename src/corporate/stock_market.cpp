@@ -252,7 +252,7 @@ Money StockMarket::GetHoldingsMarketValue(CompanyID holder) const
 
 /**
  * Get the net worth of a company's founder: fortune plus founder shares at the market price
- * (book value per share while unlisted).
+ * (the private value per share while unlisted).
  * @param company The company; must be registered.
  * @return The net worth.
  */
@@ -265,7 +265,7 @@ Money StockMarket::GetFounderNetWorth(CompanyID company) const
 /**
  * Get the value of a company's founder shares: the part of the founder's net worth that is not banked.
  * @param company The company; must be registered.
- * @return Founder shares at the market price (book value per share while unlisted).
+ * @return Founder shares at the market price (the private value per share while unlisted).
  */
 Money StockMarket::GetFounderStakeValue(CompanyID company) const
 {
@@ -909,7 +909,7 @@ DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash)
 {
 	StockIssuer &issuer = this->GetMutable(company);
 	const SharePrice dividend = issuer.dividend_per_share;
-	const SharePrice yield_price = std::max(issuer.listed ? issuer.GetMarketPrice() : issuer.valuation.fair_value, STOCK_MIN_PRICE);
+	const SharePrice yield_price = std::max(issuer.GetScorePrice(), STOCK_MIN_PRICE);
 
 	DividendResult result;
 	result.declared = dividend > 0;

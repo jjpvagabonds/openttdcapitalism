@@ -3421,6 +3421,7 @@ bool AfterLoadGame()
 	 * starting a new company. */
 	StartScripts();
 
+	if (CorporateKeepsLocalPlayerSpectator()) return true; // MAGNATE: a single player whose company was taken over stays a spectator; no new company
 	/* If Load Scenario / New (Scenario) Game is used,
 	 *  a company does not exist yet. So create one here.
 	 * 1 exception: network-games. Those can have 0 companies

@@ -101,6 +101,37 @@ TEST_CASE("Stock calc - fair value is monotonic and moves one to one with cash",
 	}
 }
 
+TEST_CASE("Stock calc - a private company is worth its fair value less a discount on the earnings value", "[corporate]")
+{
+	/* 1M book + 1.44M earnings value, of which the private discount is taken off. */
+	const Valuation valuation = ValueCompany(MakeInputs(1'000'000, 200'000));
+	CHECK(GetEarningsValue(valuation.annual_earnings, valuation.multiple) == 1'440'000);
+	const Money discount = ApplyBasisPoints(1'440'000, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up);
+	CHECK(discount > 0);
+	CHECK(GetPrivateEquityValue(valuation) == 1'000'000 + 1'440'000 - discount);
+	CHECK(GetPrivateValuePerShare(valuation, ShareCount{10'000}) == GetPricePerShare(1'000'000 + 1'440'000 - discount, ShareCount{10'000}, Rounding::Down));
+
+	/* Without earnings the book value counts in full; negative equity is worth nothing, not even a penny a share. */
+	CHECK(GetPrivateEquityValue(ValueCompany(MakeInputs(1'000'000, -500'000))) == 1'000'000);
+	CHECK(GetPrivateEquityValue(ValueCompany(MakeInputs(-5'000'000, 100'000))) == 0);
+	CHECK(GetPrivateValuePerShare(ValueCompany(MakeInputs(-5'000'000, 100'000)), ShareCount{10'000}) == 0);
+
+	/* Never above the fair equity, monotonic, and one to one with cash, so a dividend or an injection leaves the founder's net worth unchanged. */
+	Money previous = -1;
+	for (Money earnings = -1'000'000; earnings <= 5'000'000; earnings += 250'000) {
+		const Valuation v = ValueCompany(MakeInputs(2'000'000, earnings));
+		const Money value = GetPrivateEquityValue(v);
+		CHECK(value <= v.fair_equity);
+		CHECK(value >= previous);
+		previous = value;
+	}
+	for (Money paid : {Money{1}, Money{12'345}, Money{999'999}}) {
+		CHECK(GetPrivateEquityValue(ValueCompany(MakeInputs(4'000'000, 300'000))) - GetPrivateEquityValue(ValueCompany(MakeInputs(4'000'000 - paid, 300'000))) == paid);
+	}
+	/* Saturates instead of overflowing. */
+	CHECK(GetPrivateEquityValue(ValueCompany(MakeInputs(Money::max(), Money::max(), 1))) == Money::max());
+}
+
 TEST_CASE("Stock calc - multiple adjustments and extension points", "[corporate]")
 {
 	ValuationInputs inputs = MakeInputs(0, 1'000'000);

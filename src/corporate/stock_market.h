@@ -75,9 +75,9 @@ struct StockIssuer {
 
 	/**
 	 * Get the price the founder's shares are valued at for the score.
-	 * @return The market price when listed, the book value per share otherwise.
+	 * @return The market price when listed, the private value per share (GetPrivateValuePerShare()) otherwise.
 	 */
-	SharePrice GetScorePrice() const { return this->listed ? this->GetMarketPrice() : GetBookValuePerShare(this->valuation.book_value, this->total_shares); }
+	SharePrice GetScorePrice() const { return this->listed ? this->GetMarketPrice() : GetPrivateValuePerShare(this->valuation, this->total_shares); }
 
 	ShareCount GetSharesHeldByCompanies() const;
 };

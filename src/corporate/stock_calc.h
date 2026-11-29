@@ -92,7 +92,10 @@ ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, 
 BasisPoints GetProfitTrendAdjustment(const ValuationEarnings &earnings);
 BasisPoints GetDividendRecordAdjustment(const DividendRecord &record);
 BasisPoints GetEffectiveMultiple(const ValuationInputs &inputs);
+Money GetEarningsValue(Money annual_earnings, BasisPoints multiple);
 Valuation ValueCompany(const ValuationInputs &inputs);
+Money GetPrivateEquityValue(const Valuation &valuation);
+SharePrice GetPrivateValuePerShare(const Valuation &valuation, ShareCount shares);
 SharePrice GetBookValuePerShare(Money book_value, ShareCount shares);
 
 /* Price dynamics. */

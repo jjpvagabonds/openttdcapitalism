@@ -196,16 +196,22 @@ static void NewGameClimate()
 	Debug(corporate, 1, "Climate of the new game: {}", DescribeVisibleClimate());
 }
 
-/** Derive the climate of a savegame without climate data from upstream's recession state, and make loaded climate data valid. */
+/**
+ * Derive the climate of a savegame without climate data from upstream's recession state, and make
+ * loaded climate data valid. A savegame with climate data keeps upstream's recession counter as
+ * saved: the climate sets it every month, and setting it here would differ from the game that was
+ * saved whenever upstream's "Recessions" setting changed since the month began (a client joining a
+ * network game then falls out of step with the server until the next month).
+ */
 static void AfterLoadClimate()
 {
 	if (IsCorporateSaveVersionBefore(CSV_CLIMATE)) {
 		_climate = MakeClimateStateFromUpstream(EconomyIsInRecession(), _economy.fluct - UPSTREAM_FLUCT_RECESSION_END);
 		Debug(corporate, 1, "Climate: no climate data in the savegame; upstream recession: {}", EconomyIsInRecession());
+		if (IsBusinessCycleSimulated()) SyncUpstreamRecession();
 	} else {
 		_climate = SanitiseClimateState(_climate);
 	}
-	if (IsBusinessCycleSimulated()) SyncUpstreamRecession();
 	Debug(corporate, 1, "Climate after load: {}", DescribeVisibleClimate());
 }
 

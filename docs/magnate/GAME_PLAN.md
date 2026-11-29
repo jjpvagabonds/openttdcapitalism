@@ -192,6 +192,12 @@ sold). Other shares are held by the **public** (anonymous NPC investors providin
   stations, and counts shareholdings at the issuer's fair value.
   The multiple depends on market sentiment (climate), profit trend, dividend record, credit rating
   and reputation.
+* A *private* (unlisted) company is valued on the same fundamentals, less a 5 % private-company
+  discount on the earnings part (nobody can buy or sell its shares; the book value counts in full,
+  so paying dividends to its founder changes nothing). Listing removes the discount but sells new
+  shares below fair value and opens the company to raiders: it is a trade-off of capital and
+  liquidity against dilution and exposure, and a company whose value is mostly book value gains
+  nothing by it.
 * The *market price* moves a fraction of the way to fair value each day, plus climate-dependent
   noise, plus decaying *order pressure* from actual trades. Quarterly earnings cause a visible
   jump ("earnings surprise").
@@ -454,8 +460,9 @@ ports strategic.
 
 ### 5.9 Score and victory
 
-* **Score = founder's net worth** = banked fortune + founder's stake × share price (book value per
-  share while unlisted). Shown in the league table next to vanilla's performance rating.
+* **Score = founder's net worth** = banked fortune + founder's stake × share price (while unlisted,
+  the private value per share: fair value with a 5 % discount on the earnings part, §5.2). Shown in
+  the league table next to vanilla's performance rating.
 * Being taken over ends your company but pays out your stake — you can lose control and still
   place well. Bankruptcy without banked dividends is the only true zero.
 * Default goal: richest founder at the end year. Optional goals: reach a target net worth, last
@@ -465,9 +472,9 @@ ports strategic.
 
 Script AIs (NoAI) know nothing of the corporate layer, so every AI company is additionally run by a
 built-in **finance director** (C++, deterministic). Once a month it reviews the company and issues
-ordinary commands: list when eligible, issue or buy back, set dividends, pick banks, buy
-undervalued shares, attempt and defend against takeovers, buy the industries it serves, and later
-lobby, bid for tenders and react to hostility. Each AI gets a **personality** (Conservative,
+ordinary commands: list when it needs capital or a listing pays the founder, issue or buy back,
+set dividends, pick banks, buy undervalued shares, attempt and defend against takeovers, buy the
+industries it serves, and later lobby, bid for tenders and react to hostility. Each AI gets a **personality** (Conservative,
 Opportunist, Raider; Politician with M5), drawn so that a game's AIs differ, and the directors share
 an aggression setting (passive: no raids; normal: raids on AI and human companies whose founders
 gave up control; aggressive: sooner and with more cash). The director never spends borrowed money
@@ -665,6 +672,7 @@ there is something worth fighting over.
 | Stock | Follow-on issue cap | 20 % of shares outstanding per year |
 | Stock | Broker fee / monthly volume cap | 1 % / 5 % of total shares per trader and company |
 | Stock | Fair value | book value + 60 % × earnings × P/E |
+| Stock | Private-company discount | 5 % of the earnings part of the fair value |
 | Stock | P/E by climate | Depression 6 · Recession 8 · Recovery 11 · Expansion 13 · Boom 16 |
 | Stock | Daily convergence to fair value / noise | 5 % of the gap / ±0.5–2 % |
 | Stock | Disclosure / tender / control thresholds | 5 % / 25 % / > 50 % |

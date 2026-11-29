@@ -473,6 +473,44 @@ static void AbsorbCompany(CompanyID acquirer, CompanyID target)
 static bool _local_player_bought_out = false;
 
 /**
+ * Whether the founder the local single player played was bought out, so that the player watches as a
+ * spectator. Saved (as IsLocalPlayerRetiredSpectator() at the time of saving), so that loading the
+ * game keeps the player a spectator instead of founding a new company for them. Display state of
+ * the local player: nothing in the simulation depends on it.
+ */
+static bool _local_founder_retired = false;
+
+/**
+ * Check whether the local single player's founder was bought out in this game (or in the game this
+ * one was loaded from), so the player watches as a spectator.
+ * @return True after such a takeover; a savegame records it only while the player is still a spectator.
+ */
+bool IsLocalFounderRetired()
+{
+	return _local_founder_retired;
+}
+
+/**
+ * Remember whether the local single player's founder was bought out: set by a takeover and by
+ * loading a savegame that says so; cleared before every new game and load.
+ * @param retired Whether the player is a retired founder.
+ */
+void SetLocalFounderRetired(bool retired)
+{
+	_local_founder_retired = retired;
+}
+
+/**
+ * Check whether the local player is a single player whose company was taken over and who watches the
+ * game as a spectator: what the savegame records, so that loading it keeps the player a spectator.
+ * @return True in single player, after a takeover, while the player is a spectator.
+ */
+bool IsLocalPlayerRetiredSpectator()
+{
+	return !_networking && _local_founder_retired && _local_company == COMPANY_SPECTATOR;
+}
+
+/**
  * Make the local player a spectator before upstream's acquisition absorbs their company. In a
  * network game upstream does this itself (NetworkClientsToSpectators(), called from
  * ChangeOwnershipOfCompanyItems()); in single player upstream would instead switch the player into
@@ -482,6 +520,7 @@ static void MoveLocalPlayerToSpectators()
 {
 	_local_player_bought_out = true;
 	if (_networking) return;
+	_local_founder_retired = true;
 	/* SetLocalCompany() expects the current company to be the local company. */
 	Backup<CompanyID> cur_company(_current_company, _local_company);
 	SetLocalCompany(COMPANY_SPECTATOR);
@@ -552,6 +591,7 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 static void ResetStockMarket()
 {
 	_stock_market.Clear();
+	_local_founder_retired = false;
 	ResetStockNews();
 }
 
@@ -618,6 +658,7 @@ static void AfterLoadStockMarket()
 	if (repaired != 0) Debug(corporate, 0, "Stock: moved {} holdings of companies that do not exist to the public", repaired);
 	CheckStockConsistency("after load");
 
+	if (_local_founder_retired) Debug(corporate, 1, "Stock: the local player's company was taken over before the game was saved; the player stays a spectator");
 	for (const Company *c : Company::Iterate()) Debug(corporate, 2, "Stock loaded: {}", DumpStock(c->index));
 	for (const RetiredFounder &founder : _stock_market.retired_founders) {
 		Debug(corporate, 2, "Stock loaded: retired founder of company {} ({}), colour {}, net worth {}, {} in {}", founder.company,
@@ -627,6 +668,19 @@ static void AfterLoadStockMarket()
 }
 
 /* Periodic work. */
+
+/** Economy months per quarter, as upstream's timer manager counts them: quarters start in months 0, 3, 6 and 9. */
+static constexpr int ECONOMY_MONTHS_PER_QUARTER = 3;
+
+/**
+ * Check whether the current economy month starts a quarter, on whose first day the quarterly work
+ * runs after the monthly work.
+ * @return True in months 0, 3, 6 and 9.
+ */
+static bool IsFirstMonthOfQuarter()
+{
+	return TimerGameEconomy::month % ECONOMY_MONTHS_PER_QUARTER == 0;
+}
 
 /** Daily: prices step towards fair value with climate-dependent noise. */
 static void StockEconomyDay()
@@ -641,14 +695,21 @@ static void StockEconomyDay()
 }
 
 /**
- * Monthly: record the monthly closes, renew every trader's monthly volume and value every company
- * (on quarter days the quarterly work does, after the dividends). Runs before the finance directors,
- * which therefore trade with the whole volume of the new month.
+ * Monthly: on the first day of a quarter start a new quarter of profit adjustments, record the
+ * monthly closes, renew every trader's monthly volume and value every company (on quarter days the
+ * quarterly work does, after the dividends). Runs before the finance directors, which therefore
+ * trade with the whole volume of the new month.
+ *
+ * The quarter of profit adjustments starts here, not in the quarterly work: upstream's monthly
+ * CompaniesGenStatistics() has just closed the quarter's accounts, and every flow from now on (the
+ * directors' trades and fees, then the dividends) lands in the new quarter of upstream's accounts,
+ * so its adjustment must land in the new quarter too.
  */
 static void StockEconomyMonth()
 {
+	if (IsFirstMonthOfQuarter()) _stock_market.ShiftQuarter();
 	_stock_market.AdvanceMonth();
-	if (TimerGameEconomy::month % 3 != 0) RevalueAllCompanies();
+	if (!IsFirstMonthOfQuarter()) RevalueAllCompanies();
 	AdviseStockListing();
 	InvalidateStockWindows();
 }
@@ -667,10 +728,9 @@ static void PayAllDividends()
 	}
 }
 
-/** Quarterly: start a new quarter of profit adjustments, pay dividends, value every company on the new results and let prices react. */
+/** Quarterly: pay dividends, value every company on the new results and let prices react. (The new quarter of profit adjustments started with the month.) */
 static void StockEconomyQuarter()
 {
-	_stock_market.ShiftQuarter();
 	if (IsStockExchangeEnabled()) PayAllDividends();
 	RevalueAllCompanies();
 	InvalidateStockWindows();

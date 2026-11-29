@@ -401,7 +401,7 @@ Money GetFounderFortune(CompanyID company)
 
 /**
  * Get the net worth of a company's founder, the score: fortune plus founder shares at the market
- * price, or at the book value per share while unlisted (and while the exchange is off).
+ * price, or at the private value per share while unlisted (and while the exchange is off).
  * @param company The company.
  * @return The net worth; zero for a company the exchange does not know.
  */
@@ -413,7 +413,7 @@ Money GetFounderNetWorth(CompanyID company)
 /**
  * Get the value of a company's founder shares: the net worth less the banked fortune.
  * @param company The company.
- * @return Founder shares at the market price (book value per share while unlisted); zero for a company the exchange does not know.
+ * @return Founder shares at the market price (the private value per share while unlisted); zero for a company the exchange does not know.
  */
 Money GetFounderStakeValue(CompanyID company)
 {

@@ -680,10 +680,12 @@ private:
 	}
 
 	/**
-	 * Rule 3a, listing. A listing values the founder's stake at the market, earnings included,
-	 * instead of at book value, and raises capital, so every director lists; personalities differ
-	 * in when. Raiders list at once; a company short of capital lists; conservatives wait until the
-	 * economy is calm, opportunists until shares are dear. Nobody waits longer than its patience.
+	 * Rule 3a, listing. A listing raises capital and makes the founder's stake count at the market
+	 * instead of at the private value, which discounts the earnings value; in return the IPO sells
+	 * new shares below fair value and opens the company to raiders. Raiders list at once for the
+	 * capital, and so does a company short of capital. Otherwise a director lists only when the
+	 * listing pays the founder (GetListingGain()), and personalities differ in when: conservatives
+	 * once the economy is calm, opportunists while shares are dear, either after their patience.
 	 */
 	void ConsiderListing()
 	{
@@ -691,11 +693,22 @@ private:
 		if (range.IsEmpty()) return;
 		const uint8_t waited = this->decision.memory.months_eligible;
 
+		/* n new shares are the IPO size of the post-issue total when n = T * size / (1 - size). */
+		const BasisPoints size = this->profile.ipo_size;
+		const int64_t wanted = MulDivSaturating(this->total_shares.base(), size.base(), BASIS_POINTS_PER_UNIT - size.base(), Rounding::Down);
+		const int64_t shares = std::clamp(wanted, range.min, range.max);
+		const SharePrice price = ScaleSharePrice(this->own.fair_value, BASIS_POINTS_FULL - STOCK_IPO_DISCOUNT, Rounding::Down);
+		const Money gross = GetSharesValue(ShareCount{shares}, price, Rounding::Down);
+		const Money proceeds = gross - ApplyBasisPoints(gross, STOCK_UNDERWRITING_FEE, Rounding::Up);
+		const BasisPoints gain = this->GetListingGain(shares, proceeds);
+
 		DirectorReason reason;
 		if (this->profile.listing == DirectorListingStyle::AtOnce) {
 			reason = DirectorReason::ListAtOnce;
 		} else if (this->finances.short_of_capital) {
 			reason = DirectorReason::ListForCapital;
+		} else if (gain < DIRECTOR_MIN_LISTING_GAIN) {
+			return;
 		} else if (this->profile.listing == DirectorListingStyle::WhenSharesAreDear && this->snapshot.market_multiple >= DIRECTOR_DEAR_LISTING_MULTIPLE) {
 			reason = DirectorReason::ListWhileSharesAreDear;
 		} else if (this->profile.listing == DirectorListingStyle::WhenCalm && waited >= DIRECTOR_CALM_LISTING_WAIT_MONTHS && !IsSlump(this->snapshot.phase)) {
@@ -706,14 +719,26 @@ private:
 			return;
 		}
 
-		/* n new shares are the IPO size of the post-issue total when n = T * size / (1 - size). */
-		const BasisPoints size = this->profile.ipo_size;
-		const int64_t wanted = MulDivSaturating(this->total_shares.base(), size.base(), BASIS_POINTS_PER_UNIT - size.base(), Rounding::Down);
-		const int64_t shares = std::clamp(wanted, range.min, range.max);
-		const SharePrice price = ScaleSharePrice(this->own.fair_value, BASIS_POINTS_FULL - STOCK_IPO_DISCOUNT, Rounding::Down);
-		const Money gross = GetSharesValue(ShareCount{shares}, price, Rounding::Down);
-		this->Push({DirectorActionKind::Ipo, reason, CompanyID::Invalid(), shares, price, gross - ApplyBasisPoints(gross, STOCK_UNDERWRITING_FEE, Rounding::Up), this->snapshot.market_multiple});
+		this->Push({DirectorActionKind::Ipo, reason, CompanyID::Invalid(), shares, price, proceeds, gain});
 		this->decision.memory.months_eligible = 0;
+	}
+
+	/**
+	 * Get what a listing does to the value of the founder's stake once the price has settled at the
+	 * fair value. Now the stake counts at the private value per share; after the IPO it counts at the
+	 * fair value of the company with the IPO's proceeds, spread over the larger number of shares. The
+	 * listing removes the private discount and costs the IPO discount and fee on the new shares.
+	 * @param shares New shares the IPO sells.
+	 * @param proceeds What the IPO brings the company, after the fee.
+	 * @return The change as a share of the stake's private value; zero without a private value.
+	 */
+	BasisPoints GetListingGain(int64_t shares, Money proceeds) const
+	{
+		const Money before = GetSharesValue(this->founder_shares, this->own.price, Rounding::Down);
+		if (before <= 0 || shares <= 0) return BASIS_POINTS_NONE;
+		const Money fair_equity = GetSharesValue(this->total_shares, this->own.fair_value, Rounding::Down);
+		const Money after = MulDivSaturating(static_cast<int64_t>(fair_equity + proceeds), this->founder_shares.base(), this->total_shares.base() + shares, Rounding::Down);
+		return ToBasisPoints(static_cast<int64_t>(after - before), static_cast<int64_t>(before), Rounding::Down);
 	}
 
 	/**
@@ -1098,12 +1123,13 @@ static std::string DescribeWhy(const DirectorAction &action, const DirectorSnaps
 	const std::string spare = FormatDirectorMoney(finances.spare);
 	const std::string founder = FormatDirectorPercent(GetStake(own.founder_shares, own.total_shares));
 	const std::string detail = FormatDirectorPercent(action.detail);
+	const std::string_view signed_plus = action.detail > 0 ? "+" : "";
 	switch (action.reason) {
-		case DirectorReason::ListForCapital: return fmt::format("short of capital: loan {} of {}, spare cash {}", FormatDirectorMoney(own.loan), FormatDirectorMoney(own.max_loan), spare);
-		case DirectorReason::ListWhileSharesAreDear: return fmt::format("shares are dear: the market pays {}", FormatDirectorMultiple(action.detail));
-		case DirectorReason::ListAtOnce: return "a raider lists as soon as it may";
-		case DirectorReason::ListWhenCalm: return fmt::format("eligible for {} months, the economy is calm", snapshot.memory.months_eligible + 1);
-		case DirectorReason::ListAfterWaiting: return fmt::format("eligible for {} months, waited long enough", snapshot.memory.months_eligible + 1);
+		case DirectorReason::ListForCapital: return fmt::format("short of capital: loan {} of {}, spare cash {}; founder's stake {}{} once settled", FormatDirectorMoney(own.loan), FormatDirectorMoney(own.max_loan), spare, signed_plus, detail);
+		case DirectorReason::ListWhileSharesAreDear: return fmt::format("shares are dear: the market pays {}; founder's stake {}{} once settled", FormatDirectorMultiple(snapshot.market_multiple), signed_plus, detail);
+		case DirectorReason::ListAtOnce: return fmt::format("a raider lists as soon as it may; founder's stake {}{} once settled", signed_plus, detail);
+		case DirectorReason::ListWhenCalm: return fmt::format("eligible for {} months, the economy is calm; founder's stake {}{} once settled", snapshot.memory.months_eligible + 1, signed_plus, detail);
+		case DirectorReason::ListAfterWaiting: return fmt::format("eligible for {} months, waited long enough; founder's stake {}{} once settled", snapshot.memory.months_eligible + 1, signed_plus, detail);
 		case DirectorReason::IssueForCapital: return fmt::format("short of capital: spare cash {}, price {} to fair value", spare, detail);
 		case DirectorReason::IssueWhileSharesAreDear: return fmt::format("shares are dear: the market pays {}, founder {}", FormatDirectorMultiple(snapshot.market_multiple), founder);
 		case DirectorReason::DividendStart: return fmt::format("pays out {} of earnings {}, spare cash {}", detail, FormatDirectorMoney(own.annual_earnings), spare);

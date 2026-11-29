@@ -570,6 +570,11 @@ struct StockOrderWindow : Window {
 
 			case WID_SO_CONFIRM:
 				if (this->IsWidgetDisabled(WID_SO_CONFIRM)) break;
+				/* The local company changed since the last invalidation (a takeover, a cheat): the order was quoted for another company. */
+				if (this->actor != _local_company) {
+					this->Close();
+					break;
+				}
 				if (this->PostOrder()) this->Close();
 				break;
 		}

@@ -37,12 +37,21 @@ CorporateSaveVersion _corporate_sl_version = CSV_NONE;
 /** Corporate save version as stored in or read from the CPHD chunk. */
 static uint16_t _corporate_header_version = CSV_NONE;
 
+/** Whether the savegame was saved by a single player whose company had been taken over, watching as a spectator (IsLocalPlayerRetiredSpectator()). */
+static bool _corporate_header_local_player_retired = false;
+
 /** Description of the corporate header. */
 static const SaveLoad _corporate_header_desc[] = {
 	SLEG_VAR("version", _corporate_header_version, SLE_UINT16),
+	SLEG_VAR("local_player_retired", _corporate_header_local_player_retired, SLE_BOOL),
 };
 
-/** Corporate header: the corporate save version. Saved first, so later fork chunks may consult it while loading. */
+/**
+ * Corporate header: the corporate save version, and whether the single player had retired. Saved
+ * first, so later fork chunks may consult it while loading. The retired player is not game state
+ * (nothing in the simulation depends on it, and network games never record it): it only keeps a
+ * single player who was taken over a spectator when the game is loaded again.
+ */
 struct CPHDChunkHandler : ChunkHandler {
 	CPHDChunkHandler() : ChunkHandler('CPHD', CH_TABLE) {}
 
@@ -51,6 +60,7 @@ struct CPHDChunkHandler : ChunkHandler {
 		SlTableHeader(_corporate_header_desc);
 
 		_corporate_header_version = CSV_CURRENT;
+		_corporate_header_local_player_retired = IsLocalPlayerRetiredSpectator();
 		SlSetArrayIndex(0);
 		SlGlobList(_corporate_header_desc);
 	}
@@ -60,9 +70,11 @@ struct CPHDChunkHandler : ChunkHandler {
 		const std::vector<SaveLoad> slt = SlTableHeader(_corporate_header_desc);
 
 		_corporate_header_version = CSV_NONE;
+		_corporate_header_local_player_retired = false;
 		if (SlIterateArray() == -1) SlErrorCorrupt("Missing CPHD entry");
 		SlGlobList(slt);
 		if (SlIterateArray() != -1) SlErrorCorrupt("Too many CPHD entries");
+		SetLocalFounderRetired(_corporate_header_local_player_retired);
 
 		if (_corporate_header_version == CSV_NONE) SlErrorCorrupt("Invalid corporate save version");
 		if (_corporate_header_version > CSV_CURRENT) {

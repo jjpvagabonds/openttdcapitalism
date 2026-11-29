@@ -20,7 +20,7 @@
  *
  * While the stock exchange is switched off every action is refused with
  * StockRefusal::ExchangeDisabled, no company is listed and the founder's net worth is the fortune
- * plus the book value.
+ * plus the private value of the company (GetPrivateEquityValue()).
  */
 
 #ifndef STOCK_FUNC_H
@@ -33,13 +33,13 @@ bool IsStockExchangeEnabled();
 /** Market data of one company. */
 struct StockQuoteInfo {
 	bool listed = false; ///< Whether the company is listed.
-	SharePrice price{0}; ///< Market price; the book value per share while unlisted.
+	SharePrice price{0}; ///< Market price; while unlisted the private value per share: the fair value with a discount on the earnings part (#STOCK_PRIVATE_COMPANY_DISCOUNT).
 	SharePrice previous_close{0}; ///< Market price at the end of the previous day; equal to #price while unlisted.
 	BasisPoints day_change{0}; ///< Change of the price since the previous close.
 	SharePrice fair_value{0}; ///< The exchange's fair value per share.
 	SharePrice book_value_per_share{0}; ///< Book value per share; zero for a negative book value.
 	ShareCount total_shares{0}; ///< Shares outstanding.
-	Money market_cap = 0; ///< total_shares * price.
+	Money market_cap = 0; ///< total_shares * price: the market value, or the private value of an unlisted company.
 	Money book_value = 0; ///< Book value of the last valuation; may be negative.
 	Money annual_earnings = 0; ///< Trailing earnings of the last valuation.
 	SharePrice earnings_per_share{0}; ///< Trailing annual earnings per share; may be negative.

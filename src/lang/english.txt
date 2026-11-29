@@ -5987,7 +5987,7 @@ STR_CORPORATE_CONFIG_SETTING_ENABLED_HELPTEXT                   :Enable the corp
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE                     :Business cycle: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy go through recovery, expansion, boom, recession and depression, which move interest rates, share prices and demand. While it is on, the cycle decides when recessions happen; the "Recessions" setting still decides whether production drops during a depression. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
-STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, a founder's net worth is the company's book value. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, every company stays private and a founder's net worth is the company's private value. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR                   :Finance directors for AI companies: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR_HELPTEXT          :AI scripts know nothing of the stock exchange. When on, a built-in finance director runs the corporate finances of every AI company: it lists the company, pays dividends, issues and buys back shares, invests in rivals, takes over vulnerable companies and defends against raiders, through the same orders a player gives. Each director has a personality: conservative, opportunist or raider
 STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION              :Aggression of AI finance directors: {STRING2}
@@ -6089,7 +6089,7 @@ STR_STOCK_EXCHANGE_COLUMN_NAME_TOOLTIP                          :{BLACK}Company 
 STR_STOCK_EXCHANGE_COLUMN_STATUS                                :{BLACK}Status
 STR_STOCK_EXCHANGE_COLUMN_STATUS_TOOLTIP                        :{BLACK}Listed companies trade on the stock exchange; a private company belongs to its founder alone. Click to sort
 STR_STOCK_EXCHANGE_COLUMN_PRICE                                 :{BLACK}Price
-STR_STOCK_EXCHANGE_COLUMN_PRICE_TOOLTIP                         :{BLACK}Share price; for a private company the book value per share. Click to sort
+STR_STOCK_EXCHANGE_COLUMN_PRICE_TOOLTIP                         :{BLACK}Share price; for a private company its value per share: the fair value with a discount on the earnings part, as its shares cannot be sold. Click to sort
 STR_STOCK_EXCHANGE_COLUMN_CHANGE                                :{BLACK}Change
 STR_STOCK_EXCHANGE_COLUMN_CHANGE_TOOLTIP                        :{BLACK}Change of the share price since yesterday's close. Click to sort
 STR_STOCK_EXCHANGE_COLUMN_VALUE                                 :{BLACK}Market value
@@ -6108,7 +6108,7 @@ STR_STOCK_EXCHANGE_PRIVATE                                      :Private
 STR_STOCK_EXCHANGE_NO_COMPANIES                                 :{BLACK}No companies
 STR_STOCK_EXCHANGE_NET_WORTH                                    :{BLACK}Your net worth: {WHITE}{CURRENCY_LONG}{BLACK} = banked fortune {CURRENCY_LONG} + founder's shares {CURRENCY_LONG}
 STR_STOCK_EXCHANGE_NET_WORTH_SPECTATOR                          :{BLACK}Spectators have no founder's net worth
-STR_STOCK_EXCHANGE_CLOSED                                       :{RAW_STRING}{}{BLACK}The stock exchange is closed in this game: no company is listed, and founder's shares count at book value
+STR_STOCK_EXCHANGE_CLOSED                                       :{RAW_STRING}{}{BLACK}The stock exchange is closed in this game: no company is listed, and founder's shares count at their companies' private value
 STR_STOCK_EXCHANGE_LEAGUE                                       :{BLACK}Founders' league
 STR_STOCK_EXCHANGE_LEAGUE_TOOLTIP                               :{BLACK}Rank every founder by net worth, the score of the game
 
@@ -6119,6 +6119,7 @@ STR_COMPANY_SHARES_PRICE_PRIVATE                                :Value per share
 STR_COMPANY_SHARES_CHANGE                                       :Change today
 STR_COMPANY_SHARES_FAIR_VALUE                                   :Fair value (analysts)
 STR_COMPANY_SHARES_MARKET_VALUE                                 :Market value
+STR_COMPANY_SHARES_PRIVATE_VALUE                                :Value (private)
 STR_COMPANY_SHARES_SHARES                                       :Shares outstanding
 STR_COMPANY_SHARES_BOOK_VALUE                                   :Book value
 STR_COMPANY_SHARES_BOOK_VALUE_PER_SHARE                         :Book value per share
@@ -6135,7 +6136,7 @@ STR_COMPANY_SHARES_DIVIDEND_RECORD_STREAK                       :{NUM} quarter{P
 STR_COMPANY_SHARES_DIVIDEND_RECORD_PENALTY                      :Marked down for {NUM} quarter{P "" s}
 STR_COMPANY_SHARES_DIVIDEND_RECORD_NONE                         :No streak yet
 STR_COMPANY_SHARES_FORTUNE                                      :Founder's banked fortune
-STR_COMPANY_SHARES_FIGURES_TOOLTIP                              :{BLACK}The fair value is the book value (vehicles at sale value, cash and shareholdings, less the loan) plus part of the earnings at the valuation multiple. The share price moves towards it every day
+STR_COMPANY_SHARES_FIGURES_TOOLTIP                              :{BLACK}The fair value is the book value (vehicles at sale value, cash and shareholdings, less the loan) plus part of the earnings at the valuation multiple. The share price moves towards it every day. A private company's shares count at the fair value less a discount on the earnings part, as nobody can buy or sell them
 STR_COMPANY_SHARES_CHART_DAILY                                  :{BLACK}Daily
 STR_COMPANY_SHARES_CHART_DAILY_TOOLTIP                          :{BLACK}Show the closing prices of the last weeks
 STR_COMPANY_SHARES_CHART_MONTHLY                                :{BLACK}Monthly
@@ -6183,7 +6184,7 @@ STR_STOCK_ORDER_DIVIDEND_CONFIRM                                :{BLACK}Set divi
 STR_STOCK_ORDER_BUY_CONFIRM                                     :{BLACK}Buy
 STR_STOCK_ORDER_SELL_CONFIRM                                    :{BLACK}Sell
 STR_STOCK_ORDER_MERGE_CONFIRM                                   :{BLACK}Merge
-STR_STOCK_ORDER_IPO_DESCRIPTION                                 :Sell new shares to the public. The cash goes to your company, and you stay in control while the founder holds more than half of the shares. Listed shares can be bought by anyone, rivals included.
+STR_STOCK_ORDER_IPO_DESCRIPTION                                 :Sell new shares to the public. The cash goes to your company, and you stay in control while the founder holds more than half of the shares. Listed shares can be bought by anyone, rivals included. Your own shares then count at the share price instead of the private value, which discounts the earnings.
 STR_STOCK_ORDER_ISSUE_DESCRIPTION                               :Sell more new shares to the public for cash. The larger the issue, the larger the discount, and each year a company may issue only part of its size.
 STR_STOCK_ORDER_BUYBACK_DESCRIPTION                             :Buy shares back from the public and cancel them: the founder's share grows and rivals find fewer shares to buy. The public never sells below fair value.
 STR_STOCK_ORDER_INJECT_DESCRIPTION                              :Pay part of your banked fortune into the company. A listed company gives the founder new shares for it, at the market price or the fair value, whichever is higher.
@@ -6287,7 +6288,7 @@ STR_FOUNDERS_LEAGUE_EXIT_MERGER                                 :Taken over in {
 STR_FOUNDERS_LEAGUE_EXIT_ACQUISITION                            :Sold off in {NUM}
 STR_FOUNDERS_LEAGUE_EXIT_BANKRUPTCY                             :Bankrupt in {NUM}
 STR_FOUNDERS_LEAGUE_EXIT_CLOSURE                                :Closed in {NUM}
-STR_FOUNDERS_LEAGUE_FOOTER                                      :{BLACK}Net worth is the score: the founder's banked fortune plus the founder's shares at the share price (book value while private). A founder who is taken over keeps the payout
+STR_FOUNDERS_LEAGUE_FOOTER                                      :{BLACK}Net worth is the score: the founder's banked fortune plus the founder's shares at the share price (while private, the fair value less a discount on the earnings part). A founder who is taken over keeps the payout
 STR_FOUNDERS_LEAGUE_LIST_TOOLTIP                                :{BLACK}Every founder of the game by net worth, also those whose companies are gone
 
 # Stock exchange advice: shown to the local company only

@@ -65,12 +65,14 @@ static DirectorOwnCompany MakeOwn()
 }
 
 /**
- * Make an unlisted company eligible for an IPO.
+ * Make an unlisted company eligible for an IPO. Its shares count at the private value, 10 % below
+ * the fair value: most of its value is earnings value, which a listing would no longer discount.
  * @param own The company to change.
  */
 static void MakeUnlisted(DirectorOwnCompany &own)
 {
 	own.listed = false;
+	own.price = SharePrice{450 * POUND};
 	own.total_shares = ShareCount{10'000};
 	own.public_float = ShareCount{0};
 	own.issue_range = {};
@@ -343,6 +345,40 @@ TEST_CASE("Finance director - listing by personality", "[corporate]")
 	snapshot.own.ipo_range = {};
 	CHECK(Find(Decide(snapshot), DirectorActionKind::Ipo).empty());
 	CHECK(Decide(snapshot).memory.months_eligible == 0);
+}
+
+TEST_CASE("Finance director - lists without need of capital only when the listing pays the founder", "[corporate]")
+{
+	DirectorSnapshot snapshot = MakeSnapshot(DirectorPersonality::Conservative);
+	MakeUnlisted(snapshot.own);
+	snapshot.board_meeting = true;
+	snapshot.memory.months_eligible = GetDirectorProfile(DirectorPersonality::Conservative).listing_patience_months;
+
+	/* At a private value 10 % below fair value, a listing of 15 % at 90 % of fair value less the fee adds about 9 %. */
+	std::vector<DirectorAction> ipo = Find(Decide(snapshot), DirectorActionKind::Ipo);
+	REQUIRE(ipo.size() == 1);
+	CHECK(ipo[0].detail > DIRECTOR_MIN_LISTING_GAIN);
+	CHECK(ipo[0].detail < BasisPoints{1'000});
+
+	/* A company whose value is all book value loses no discount by listing, only the IPO's: it stays private, whatever its patience. */
+	snapshot.own.price = snapshot.own.fair_value;
+	CHECK(Find(Decide(snapshot), DirectorActionKind::Ipo).empty());
+	snapshot.personality = DirectorPersonality::Opportunist;
+	snapshot.market_multiple = DIRECTOR_DEAR_LISTING_MULTIPLE;
+	CHECK(Find(Decide(snapshot), DirectorActionKind::Ipo).empty());
+
+	/* Capital is a reason of its own: a raider lists at once, a company short of capital lists, at a cost to the founder. */
+	snapshot.personality = DirectorPersonality::Raider;
+	ipo = Find(Decide(snapshot), DirectorActionKind::Ipo);
+	REQUIRE(ipo.size() == 1);
+	CHECK(ipo[0].reason == DirectorReason::ListAtOnce);
+	CHECK(ipo[0].detail < 0);
+	snapshot.personality = DirectorPersonality::Conservative;
+	snapshot.own.cash = 350'000;
+	snapshot.own.loan = 300'000;
+	ipo = Find(Decide(snapshot), DirectorActionKind::Ipo);
+	REQUIRE(ipo.size() == 1);
+	CHECK(ipo[0].reason == DirectorReason::ListForCapital);
 }
 
 TEST_CASE("Finance director - dividends: policy by personality, cuts when cash is tight, restored later", "[corporate]")

@@ -8,8 +8,8 @@
 # In the last month of the first four years twelve more AIs fill every company slot, so a loaded
 # game has no slot for a human company and the local player plays company 1. The merger takes that
 # company over, which must leave the player a spectator (with assertions on, a current company
-# left pointing at the absorbed company stops the game). The finance directors are off: the
-# console script acts for the companies instead.
+# left pointing at the absorbed company stops the game), and loading the game keeps the player a
+# spectator. The finance directors are off: the console script acts for the companies instead.
 #
 # Usage (Git Bash, from the repository root):  sh dev/stock_scenario.sh [work dir]
 #   work dir  default build/stock_scenario; it needs WrightAI (an AI without library
@@ -79,11 +79,22 @@ grep -a "Stock: company .* merges company" runs/d.log || fail "no merger in run 
 grep -a "Company .* merges into company" runs/d.log > /dev/null || fail "the merger did not go through upstream's acquisition"
 grep -a "the local player's company was taken over" runs/d.log || fail "the merger did not take over the local player's company"
 
-# Round trip: load and dump, save after one tick (no day boundary: 8000 ticks left date_fract at 8),
-# load and dump again. The merger freed a slot, so loading d gives the player a new company; the
-# comparison starts from the save that has it.
+# The player whose company was taken over watches as a spectator: loading the save keeps it so (no
+# new company is founded for them), and so does loading a save made after that.
 rm -f scripts/game_start.scr
+run e0 runs/d.sav 1 1
+grep -a "the player stays a spectator" runs/e0.log > /dev/null || fail "loading d did not keep the retired player a spectator"
+! grep -a "Company [0-9]* founded" runs/e0.log || fail "loading d founded a company for the retired player"
+run e1 runs/e0.sav 1 1
+grep -a "the player stays a spectator" runs/e1.log > /dev/null || fail "a save made by the spectator did not keep the player a spectator"
+
+# Round trip: load and dump, save after one tick (no day boundary: 8000 ticks left date_fract at 8),
+# load and dump again. The GUI scenario wants a human company in the slot the merger freed: the
+# retired player founds one there ('corporate found'); the comparison starts from the save that has it.
+printf 'corporate found\r\n' > scripts/game_start.scr
 run e runs/d.sav 1 2
+grep -a "Company 0 founded" runs/e.log > /dev/null || fail "the retired player could not found a new company"
+rm -f scripts/game_start.scr
 run f runs/e.sav 1 2
 run g runs/f.sav 1 2
 grep -a "Stock loaded\|Director loaded" runs/f.log | sed 's/^\[[^]]*\] //' > runs/dump_f.txt

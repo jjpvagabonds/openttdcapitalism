@@ -12,7 +12,9 @@
  * Used by dev/gui_screens.sh (visual checks), dev/gui_scenario.sh and headless crash tests. "view"
  * switches the local company as upstream's "switch company" cheat does; "rename" and "give" post
  * upstream's real rename and give-money commands as a company (single player only, like the
- * "stock" command). Nothing else touches game state.
+ * "stock" command); "found" gives a spectator a new company, as loading a single-player game
+ * without one does (dev/stock_scenario.sh needs it after the local player was taken over). Nothing
+ * else touches game state.
  */
 
 #include "../stdafx.h"
@@ -32,6 +34,7 @@
 #include "../network/network.h"
 #include "../openttd.h"
 #include "../screenshot.h"
+#include "../settings_type.h"
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "../window_func.h"
@@ -44,6 +47,15 @@
 #include "../table/strings.h"
 
 #include "../safeguards.h"
+
+/**
+ * Upstream's founding of a company (company_cmd.cpp), declared there for its other callers in the
+ * same way (openttd.cpp, afterload.cpp).
+ * @param is_ai Whether the company is an AI company.
+ * @param company The slot to found it in; invalid for the first free one.
+ * @return The new company.
+ */
+extern Company *DoStartupNewCompany(bool is_ai, CompanyID company);
 
 /** Real time between two steps of the screenshot tour: one to show a window, one to take its picture. */
 static constexpr std::chrono::milliseconds TOUR_STEP_INTERVAL{250};
@@ -274,6 +286,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate open order <company> <order>        order dialog of the local company: ipo, issue, buyback, inject, dividend, buy, sell, merge");
 	IConsolePrint(CC_HELP, "  corporate close                               close every corporate window");
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
+	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>    one company gives money to another, as players can (single player)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
@@ -359,6 +372,27 @@ static bool ConCorporate(std::span<std::string_view> argv)
 			return true;
 		}
 		SetLocalCompany(*company);
+		return true;
+	}
+	if (verb == "found") {
+		/* What loading a single-player game without a human company does (AfterLoadGame()), for a
+		 * player whose company was taken over and who stays a spectator when the game is loaded. */
+		if (_current_company != _local_company) {
+			IConsolePrint(CC_ERROR, "'corporate found' works from the console or scripts/game_start.scr, not from a scheduled script.");
+			return true;
+		}
+		if (Company::IsValidID(_local_company)) {
+			IConsolePrint(CC_ERROR, "You play a company already; 'corporate view spectator' first.");
+			return true;
+		}
+		if (!Company::CanAllocateItem()) {
+			IConsolePrint(CC_ERROR, "Every company slot is taken.");
+			return true;
+		}
+		Company *c = DoStartupNewCompany(false, CompanyID::Invalid());
+		c->settings = _settings_client.company;
+		SetLocalCompany(c->index);
+		IConsolePrint(CC_INFO, "Founded company {}.", c->index.base() + 1);
 		return true;
 	}
 	if (verb == "rename" && argv.size() >= 4) {

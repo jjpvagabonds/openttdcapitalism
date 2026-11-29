@@ -32,6 +32,8 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `company_cmd.cpp` `Company::~Company()` after `CleaningPool()` | `CorporateOnCompanyRemoved()` | Single choke point of all deletions: CCA_DELETE (manual, autoclean, bankruptcy — `CompanyCheckBankrupt` posts CCA_DELETE), merger (`delete c` in `DoAcquireCompany`), scenario-editor "reset landscape". Runs *after* `ChangeOwnershipOfCompanyItems(c, INVALID_OWNER)`, which sets the company's money to a huge placeholder: never read money there. |
 | `economy.cpp` `DoAcquireCompany()` before `ChangeOwnershipOfCompanyItems()` | `CorporateOnCompanyMerged()` | Both companies intact, `_current_company` = acquirer. Reached from `CmdBuyCompany` (bankruptcy sale, hostile takeover). The removed hook follows via `delete c`. |
 | `saveload/afterload.cpp` `AfterLoadGame()` after `AfterLoadStoryBook()` | `CorporateOnAfterLoad()` | All chunks loaded and upstream fix-ups done; before scripts start and before the "create a first company" fallback (which fires the created hook). |
+| `saveload/afterload.cpp` `AfterLoadGame()` before the "create a first company" fallback | `if (CorporateKeepsLocalPlayerSpectator()) return true;` | A single player whose company was taken over (and who saved as a spectator) gets no new company on load. |
+| `openttd.cpp` `OnStartGame()` | `dedicated_server \|\| CorporateKeepsLocalPlayerSpectator() ? COMPANY_SPECTATOR : …` | …and stays a spectator instead of taking the first playable company (which would be a free slot: `SetLocalCompany()` asserts). |
 | `genworld.cpp` `_GenerateWorld()` after `StartupDisasters()` | `CorporateOnNewGame()` (+ include) | Every generated world (new game, scenario editor, title screen); never for savegames. The RNG was seeded from the generation seed at the start of `_GenerateWorld()`, so draws are reproducible; being after the map, they do not change the world a seed gives. `StartupEconomy()` would be too early (before the map). |
 | `economy.cpp` `HandleEconomyFluctuations()` first line | `if (CorporateOwnsEconomyFluctuations()) return;` | While the business cycle runs, upstream neither starts nor ends recessions nor posts its recession news; the climate sets `_economy.fluct` instead. |
 | `economy.cpp` `CalculateCompanyValue()` | `value += CorporateGetShareholdingsValue(c->index);` | Shares a company holds count at market value in upstream's company value, hence in the bankruptcy sale price and the value history. Stored prices: no recursion through cross-holdings. |
@@ -81,7 +83,11 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 * On the first day of a quarter all `economy_month` callbacks run before all `economy_quarter`
   callbacks: the finance directors (month) review before the dividends are paid and before the
   quarterly revaluation (quarter). On those days the stored valuations are a month old, by design:
-  nobody trades on quarterly results before the market has reacted to them.
+  nobody trades on quarterly results before the market has reacted to them. Upstream has closed the
+  quarter's accounts (`cur_economy` → `old_economy[0]`) before either, so a fork flow booked on that
+  day counts for the new quarter: per-quarter fork state that must line up with upstream's quarters
+  (the exchange's profit adjustments) is shifted at the start of the fork's `economy_month` on quarter
+  months, not in `economy_quarter`.
 * Periodic callbacks are skipped while `_settings_game.corporate.enabled` is false (it is
   `NewgameOnly`, so it cannot flip during a game). Lifecycle callbacks always run.
 
@@ -98,6 +104,8 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    It must change nothing for a complete savegame of the current version: a client joining a
    network game loads the server's save, and any recomputation there (e.g. valuations from the
    current game state) would leave it with other values than the server has in memory, a desync.
+   That includes upstream state the fork maintains (the climate keeps the saved `_economy.fluct`:
+   re-deriving it diverged when upstream's "Recessions" setting had changed since the month began).
    Initialise only what the savegame lacked (the stock exchange values only the companies it creates).
    A global (not per-company) state cannot tell "absent" from "default": bump the corporate save
    version with the chunk and test `IsCorporateSaveVersionBefore(CSV_X)` (the climate does this).
@@ -297,7 +305,12 @@ multiple. `src/tests/corporate_stock_market.cpp` drives the model with a small t
 
 **Valuation** (`ValueCompany`): book value = vehicles at sale value (not upstream's 1.5×) + cash −
 loan + shareholdings at the issuers' stored *fair values*; fair equity = book value + 60 % ×
-max(trailing earnings, 0) × multiple; per share at least one penny. The multiple is the climate's
+max(trailing earnings, 0) × multiple; per share at least one penny. A **private** (unlisted)
+company is worth the same less `STOCK_PRIVATE_COMPANY_DISCOUNT` (5 %) of the earnings value
+(`GetPrivateEquityValue()`; per share `GetPrivateValuePerShare()`, may be zero): the book value counts
+in full, so a dividend out of a private company or an injection into it leaves the founder's net
+worth unchanged, and a listing gains the founder at most the discount while its IPO discount and fee
+dilute: listing is a trade-off, not a jump of the score. The multiple is the climate's
 P/E adjusted by the profit trend (±20 %), the dividend record (+1 % per streak quarter up to +8 %,
 −15 % for two quarters after a cut, four after a miss), and `ValuationInputs::credit_adjustment` /
 `reputation_adjustment` (0 until M2/M5). Earnings are upstream's quarterly profit corrected by
@@ -342,13 +355,21 @@ months (`GetStockPriceHistory`).
   moves the company's clients to the spectators (`NetworkClientsToSpectators()`, also on the
   affected client). Either way the player's founder retires with the payout, a news item tells the
   player who bought them out and for how much, and `CorporateOnStateGameLoopEnd()` re-synchronises
-  the current company when this happened inside the game loop. A later load of that single-player
-  save gives the player a new, empty company (upstream's "first playable company").
+  the current company when this happened inside the game loop. A single-player save made while the
+  retired player watches records it (`CPHD` field `local_player_retired`,
+  `IsLocalPlayerRetiredSpectator()`; never in network games, and nothing in the simulation reads it),
+  so loading it keeps the player a spectator instead of founding a new company for them
+  (`CorporateKeepsLocalPlayerSpectator()`, two tagged hooks). The console command `corporate found`
+  gives such a spectator a new company in the first free slot, as loading did before.
 * Fair value = book + 60 % × earnings value (plan: 40 % book + 60 % earnings value): with only 40 %
   of book value, cash counts 40 pence in the pound, so paying a dividend *raised* the founder's net
   worth and an issue followed by a buyback made money from the public.
-* Score: `GetFounderNetWorth` = fortune + founder shares × market price (book value per share while
-  unlisted, floored at zero). A company that ends leaves a `RetiredFounder` (names, colour, net
+* Score: `GetFounderNetWorth` = fortune + founder shares × market price (the private value per share
+  while unlisted, `StockIssuer::GetScorePrice()`). Before the review a private company counted at
+  book value, so a profitable founder's net worth jumped by the whole earnings value on the day of
+  the listing and every player would list at once. The exchange list, the shares window
+  ("Value per share (private)", "Value (private)"), the league, the dividend yield of a private
+  company and the directors' listing rule all use the private value. A company that ends leaves a `RetiredFounder` (names, colour, net
   worth = fortune incl. any payout, calendar year, `FounderExit`); 64 are kept, the poorest drops.
 
 **Commands** (validated by the same quote the queries return; test run = execution):
@@ -410,8 +431,8 @@ opportunists buying 5 % and selling out again.
 `PostStockNewsSample()` posts each kind of item with sample values, for layout checks (the tour).
 
 **Off** (`corporate.stock_exchange`, new-game only, default on): every action is refused with
-`ExchangeDisabled`, prices stand still, valuations still run monthly so the net worth is the book
-value. **Saves**: `CPSM` (one entry per company: registry, prices, valuation, dividend record,
+`ExchangeDisabled`, prices stand still, valuations still run monthly so the net worth is the
+private value. **Saves**: `CPSM` (one entry per company: registry, prices, valuation, dividend record,
 allowances, monthly volumes, profit adjustments, fortune, histories), `CPSF` (retired founders);
 `CSV_STOCK_EXCHANGE`. Savegames without them (stock, M0, M1-A) start every company unlisted with
 founder shares only, valued from the game state; a complete save loads unchanged. M1-B saves kept
@@ -483,6 +504,17 @@ each; older saves derive one from the founder's saved name, `president_name_2`, 
 | Raids | never | bargains (≥ 10 % below fair value) when aggressive | founder and other companies < 50 %: towards 51 %; < 60 %: a toehold of 25 % |
 | Defence from | contest (≥ 10 % that could win): injection, buyback, dividend | serious (≥ 25 %): injection, buyback | disclosure: buyback; contest: injection |
 
+**Listing pays or is needed.** A director short of capital lists, and a raider lists at once (both
+for the capital). Otherwise it lists only when the listing pays the founder: the founder's stake at
+the fair value after the IPO (with its net proceeds, over the larger number of shares) must be worth
+at least `DIRECTOR_MIN_LISTING_GAIN` (1 %) more than at the private value now
+(`DirectorReview::GetListingGain()`; the log shows the figure). The listing removes the private
+discount on the earnings value and costs the IPO discount and fee on the new shares (a 15 % IPO
+gains 0.5 % per 10 % of the value that is earnings value, less 1.9 %), so a conservative lists without
+need only when at least ~60 % of its company's value is earnings value, an opportunist's 30 % IPO
+pays only for a company that is almost all earnings value (a leveraged one; otherwise it lists for
+capital), and a company that is mostly book value stays private whatever its patience.
+
 **Aggression** (`corporate.ai_finance_aggression`): passive — nobody raids; normal — raiders raid AI
 and human companies, trading at most 5 % above fair value, with up to 80 % of the spare cash;
 aggressive — 15 % and 100 %, and opportunists raid bargains. `corporate.finance_director` switches
@@ -534,7 +566,7 @@ local player.
 | `stock_order_gui.cpp` | The order dialog (`WC_STOCK_ORDER`, number 0, child of a shares window) |
 | `climate_gui.cpp` | Economy (`WC_ECONOMIC_CLIMATE`) |
 | `founders_league_gui.cpp` | Founders' league, the score (`WC_FOUNDERS_LEAGUE`) |
-| `corporate_gui_console.cpp` | Console command `corporate`: `open`, `close`, `view`, `rename`, `give`, `tour` (`corporate` alone prints the usage) |
+| `corporate_gui_console.cpp` | Console command `corporate`: `open`, `close`, `view`, `found`, `rename`, `give`, `tour` (`corporate` alone prints the usage) |
 
 **Window skeleton.** Copy `climate_gui.cpp` for a small window, `stock_exchange_gui.cpp` for a
 sortable list, `company_shares_gui.cpp` for a window per company with buttons.
@@ -560,7 +592,9 @@ sortable list, `company_shares_gui.cpp` for a window per company with buttons.
 5. Text: captions `{WHITE}…`, buttons and tooltips `{BLACK}…`; labels and values without colour codes,
    drawn in `TC_GOLD` (label) and `TC_WHITE` (value) on grey, as the company window; numbers
    right-aligned; every number with its unit; one decimal for multiples, two for percentages and
-   share prices (`corporate_gui_common.h`).
+   share prices (`corporate_gui_common.h`). Tables of figures (`DrawCorporateFigures()`) step by
+   `GetCorporateFigureLineHeight()`: the font's height plus `vsep_normal`, as upstream spaces lines of
+   figures; a bare font height packs the descenders of one line onto the next.
 
 **Conventions.**
 * Read through `*_func.h` only; change state only by posting commands
@@ -701,6 +735,11 @@ the long-name check renames the human company.
   dependencies and earns money (`python dev/fetch_ais.py --dest <dir>/ai WrightAI`; with `-c
   <dir>/openttd.cfg` the game finds `<dir>/ai`). It cannot continue after a savegame load (its own
   bug, "the index doesn't exist"), but its vehicles keep earning.
+* Reproducible headless games: which AI an empty slot gets is drawn with `InteractiveRandom()`, so two
+  games with the same seed differ unless `[ai_players]` names the AIs. Script AIs restart from
+  scratch after a load, so a game continued from a save differs from one played through; without AI
+  scripts available (a copy of the binary with only `lang/` and `baseset/`) every AI company runs
+  upstream's idle dummy AI and a loaded game continues exactly (`dev/determinism_check.sh`).
 
 ## Verification commands
 
@@ -722,6 +761,8 @@ cd $W && /path/to/build/openttd.exe -vnull:ticks=810300 -snull -mnull -g -G 4242
 cmd.exe //c "dev\\smoke.cmd 25 4242"
 grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame.log
 sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
+sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~5 min): same seed twice, and play-through
+                                                       # versus save -> load in the middle, must end in identical states
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK
 sh dev/gui_screens.sh                                  # GUI SCREENS OK; look at build/gui_screens/screenshot/*.png
 grep -a "Stock news:" build/smoke/newgame.log          # what the newspaper made of every stake change

@@ -159,8 +159,8 @@ struct CompanySharesWindow : Window {
 		add(q.listed ? STR_COMPANY_SHARES_PRICE : STR_COMPANY_SHARES_PRICE_PRIVATE, GetStockPriceString(q.price));
 		if (q.listed) add(STR_COMPANY_SHARES_CHANGE, GetCorporateChangeString(q.day_change), q.day_change == 0 ? TC_WHITE : GetCorporateChangeColour(q.day_change));
 		add(STR_COMPANY_SHARES_FAIR_VALUE, GetStockPriceString(q.fair_value));
-		/* A private company has no market: its shares count at book value, shown below. */
-		if (q.listed) add(STR_COMPANY_SHARES_MARKET_VALUE, GetCorporateMoneyString(q.market_cap));
+		/* A private company has no market: its shares count at the fair value less the private discount on the earnings part. */
+		add(q.listed ? STR_COMPANY_SHARES_MARKET_VALUE : STR_COMPANY_SHARES_PRIVATE_VALUE, GetCorporateMoneyString(q.market_cap));
 		add(STR_COMPANY_SHARES_SHARES, GetCorporateSharesString(q.total_shares));
 		add(STR_COMPANY_SHARES_BOOK_VALUE, GetCorporateMoneyString(q.book_value), q.book_value < 0 ? TC_RED : TC_WHITE);
 		add(STR_COMPANY_SHARES_BOOK_VALUE_PER_SHARE, GetStockPriceString(q.book_value_per_share));

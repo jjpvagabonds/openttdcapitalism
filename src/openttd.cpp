@@ -850,7 +850,7 @@ static void OnStartGame(bool dedicated_server)
 {
 	/* Update the local company for a loaded game. It is either the first available company
 	 * or in the case of a dedicated server, a spectator */
-	SetLocalCompany(dedicated_server ? COMPANY_SPECTATOR : GetFirstPlayableCompanyID());
+	SetLocalCompany(dedicated_server || CorporateKeepsLocalPlayerSpectator() ? COMPANY_SPECTATOR : GetFirstPlayableCompanyID()); // MAGNATE: a single player whose company was taken over stays a spectator
 
 	NetworkOnGameStart();
 

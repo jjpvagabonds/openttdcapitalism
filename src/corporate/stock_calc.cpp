@@ -95,6 +95,21 @@ BasisPoints GetEffectiveMultiple(const ValuationInputs &inputs)
 }
 
 /**
+ * Get the part of a company's fair equity its earnings make up: #STOCK_EARNINGS_VALUE_WEIGHT of the
+ * positive trailing earnings times the multiple. Losses add nothing.
+ * @param annual_earnings The trailing annual earnings.
+ * @param multiple The effective multiple.
+ * @return The weighted earnings value; zero or more.
+ */
+Money GetEarningsValue(Money annual_earnings, BasisPoints multiple)
+{
+	if (annual_earnings <= 0 || multiple <= 0) return 0;
+	/* At most 30x times 60 %: the product of the two ratios fits easily. */
+	const int64_t weighted_multiple = static_cast<int64_t>(multiple.base()) * STOCK_EARNINGS_VALUE_WEIGHT.base();
+	return MulDivSaturating(static_cast<int64_t>(annual_earnings), weighted_multiple, static_cast<int64_t>(BASIS_POINTS_PER_UNIT) * BASIS_POINTS_PER_UNIT, Rounding::Down);
+}
+
+/**
  * Value a company. Fair equity = book value + #STOCK_EARNINGS_VALUE_WEIGHT of the earnings value
  * (positive trailing earnings times the effective multiple), never below zero. Book value counts
  * in full so that cash moved in or out of the company (issues, buybacks, dividends, injections)
@@ -111,20 +126,41 @@ Valuation ValueCompany(const ValuationInputs &inputs)
 	valuation.annual_earnings = inputs.earnings.annual;
 	valuation.multiple = GetEffectiveMultiple(inputs);
 
-	Money earnings_value = 0;
-	if (inputs.earnings.annual > 0) {
-		/* At most 30x times 60 %: the product of the two ratios fits easily. */
-		const int64_t weighted_multiple = static_cast<int64_t>(valuation.multiple.base()) * STOCK_EARNINGS_VALUE_WEIGHT.base();
-		earnings_value = MulDivSaturating(static_cast<int64_t>(inputs.earnings.annual), weighted_multiple, static_cast<int64_t>(BASIS_POINTS_PER_UNIT) * BASIS_POINTS_PER_UNIT, Rounding::Down);
-	}
-
+	const Money earnings_value = GetEarningsValue(inputs.earnings.annual, valuation.multiple);
 	valuation.fair_equity = std::max<Money>(inputs.book_value + earnings_value, 0);
 	valuation.fair_value = ClampSharePrice(GetPricePerShare(valuation.fair_equity, inputs.shares, Rounding::Down));
 	return valuation;
 }
 
 /**
- * Get the book value per share, the share price of an unlisted company's founder.
+ * Get what all shares of a private (unlisted) company are worth: the same fundamentals as a listed
+ * company's fair equity, with #STOCK_PRIVATE_COMPANY_DISCOUNT taken off the earnings value. The book
+ * value counts in full, so cash paid out of the company or into it changes the value by exactly the
+ * amount moved; the discount is rounded up, so a private company is never worth more than its fair
+ * equity.
+ * @param valuation The company's valuation.
+ * @return The value; zero or more, and at most the fair equity.
+ */
+Money GetPrivateEquityValue(const Valuation &valuation)
+{
+	const Money earnings_value = GetEarningsValue(valuation.annual_earnings, valuation.multiple);
+	const Money discount = ApplyBasisPoints(earnings_value, STOCK_PRIVATE_COMPANY_DISCOUNT, Rounding::Up);
+	return std::max<Money>(valuation.book_value + (earnings_value - discount), 0);
+}
+
+/**
+ * Get the value per share of a private company, the price its founder's shares count at for the score.
+ * @param valuation The company's valuation.
+ * @param shares Shares outstanding; must be positive.
+ * @return GetPrivateEquityValue() per share, rounded down; zero or more.
+ */
+SharePrice GetPrivateValuePerShare(const Valuation &valuation, ShareCount shares)
+{
+	return GetPricePerShare(GetPrivateEquityValue(valuation), shares, Rounding::Down);
+}
+
+/**
+ * Get the book value per share, for the shares window's key figures.
  * @param book_value The book value; a negative one counts as zero (limited liability).
  * @param shares Shares outstanding; must be positive.
  * @return The book value per share; zero or more.
@@ -467,7 +503,7 @@ SharePrice GetMergerPrice(SharePrice market_price, SharePrice fair_value)
  * Get a founder's net worth, the score: banked fortune plus the founder shares at a price.
  * @param fortune The banked fortune.
  * @param founder_shares The founder shares.
- * @param price The market price of a listed company, the book value per share of an unlisted one.
+ * @param price The market price of a listed company, the private value per share of an unlisted one (GetPrivateValuePerShare()).
  * @return The net worth.
  */
 Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice price)
@@ -478,7 +514,7 @@ Money GetFounderNetWorth(Money fortune, ShareCount founder_shares, SharePrice pr
 /**
  * Get the value of a founder's shares, the part of the net worth that is not banked.
  * @param founder_shares The founder shares.
- * @param price The market price of a listed company, the book value per share of an unlisted one.
+ * @param price The market price of a listed company, the private value per share of an unlisted one (GetPrivateValuePerShare()).
  * @return The value; never negative.
  */
 Money GetFounderStakeValue(ShareCount founder_shares, SharePrice price)

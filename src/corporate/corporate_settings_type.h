@@ -19,7 +19,7 @@
 struct CorporateSettings {
 	bool enabled; ///< Master switch of the corporate layer; when off, no fork periodic work runs. Only changeable before a game starts.
 	bool business_cycle; ///< Whether the economic climate goes through the business cycle and decides when recessions happen; when off, the climate stays neutral and upstream's recessions are untouched. Only changeable before a game starts.
-	bool stock_exchange; ///< Whether the stock exchange is open; when off, its commands fail, prices stand still and founders' net worth is their book value. Only changeable before a game starts.
+	bool stock_exchange; ///< Whether the stock exchange is open; when off, its commands fail, prices stand still and founders' net worth is their companies' private value. Only changeable before a game starts.
 	bool finance_director; ///< Whether a built-in finance director runs the corporate finances of every AI company; when off, AI companies never act on the stock exchange.
 	uint8_t ai_finance_aggression; ///< How readily finance directors raid other companies (a #DirectorAggression).
 };

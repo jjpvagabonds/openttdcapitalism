@@ -20,6 +20,7 @@
 #include "stock_func.h"
 
 #include "../debug.h"
+#include "../network/network.h"
 #include "../settings_type.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_economy.h"
@@ -116,6 +117,11 @@ void CorporateRegisterConsoleCommands()
 void CorporateOnStateGameLoopEnd()
 {
 	SyncCurrentCompanyAfterTakeover();
+}
+
+bool CorporateKeepsLocalPlayerSpectator()
+{
+	return !_networking && IsLocalFounderRetired();
 }
 
 /**
