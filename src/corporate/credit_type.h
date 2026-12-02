@@ -70,6 +70,7 @@ enum class DebtKind : uint8_t {
 	BankLoan, ///< A loan of one of the banks (#Lender).
 	Bond, ///< A bond sold to the public (bond_type.h).
 	CompanyLoan, ///< A loan from another company (company_loan_type.h).
+	Restructured, ///< The term loan a restructuring left (restructured_loan_type.h), owed to the former creditors.
 
 	End, ///< End marker.
 };
@@ -188,6 +189,8 @@ struct CreditRecord {
 	uint8_t arrears_months = 0; ///< Whole months the current arrears have lasted; 0 while not in arrears.
 	TimerGameEconomy::Date arrears_since{}; ///< When the current arrears began; meaningful while in arrears.
 	bool in_arrears = false; ///< Whether the company was in arrears (with any creditor: banks, bondholders, companies) when the record was last brought up to date.
+	CourtRestriction court = CourtRestriction::None; ///< What an insolvency court order restricts the company to (set by the court, insolvency_court.h).
+	CreditGrade grade_ceiling = CreditGrade::End; ///< The best grade a court order allows while the company is on probation; CreditGrade::End for none.
 
 	/**
 	 * Compare two records field by field.

@@ -12,7 +12,8 @@
 #   - company 2 buys shares of company 4 for three months, pledges them to Meridian Capital, borrows
 #     all Meridian lends against them and gives its cash away: arrears, default, and Meridian seizes
 #     the shares; companies 3 and 1 bid in the auction (a contested auction: 1 bids more and wins),
-#     the proceeds repay Meridian;
+#     the proceeds repay Meridian; the default also opens restructuring proceedings, and a month later
+#     the court settles what is left of company 2's debts (docs/magnate/DEV_NOTES.md, "Insolvency");
 #   - company 1 pledges the shares it won to the Union Commercial Bank; company 3 offers company 1 a
 #     loan left open; then a save -> load -> save round trip must give an identical dump of the debt
 #     market (and the rest of the corporate layer). Prints DEBT SCENARIO OK. Company ids of the

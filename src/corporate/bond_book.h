@@ -41,6 +41,8 @@ public:
 	Money ServiceMonth(CompanyID issuer, CompanyAccounts &accounts, const CreditContext &context, DebtSettlement &settlement);
 	void TransferIssuer(CompanyID from, CompanyID to);
 	void WriteOff(CompanyID issuer, DebtSettlement &settlement);
+	Money Recover(uint32_t id, Money amount, DebtSettlement &settlement);
+	Money Remove(uint32_t id);
 
 	std::optional<std::string> FindInconsistency() const;
 

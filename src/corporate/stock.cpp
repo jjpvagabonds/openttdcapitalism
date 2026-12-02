@@ -19,6 +19,7 @@
 #include "climate_func.h"
 #include "credit_func.h"
 #include "debt_func.h"
+#include "insolvency_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "ledger_func.h"
@@ -214,6 +215,7 @@ StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalActio
 		request.fundamentals = GatherCompanyFundamentals(company, basis);
 		request.available_cash = GetAvailableMoney(company);
 		request.in_arrears = IsCompanyInArrears(company);
+		request.court = GetCompanyCourtRestriction(company);
 	}
 	return request;
 }
@@ -234,6 +236,8 @@ StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction actio
 	request.issuer = issuer;
 	request.shares = shares;
 	request.pledged = ShareCount{GetPledgedShares(trader, issuer)};
+	request.trader_court = GetCompanyCourtRestriction(trader);
+	request.issuer_suspended = GetCompanyCourtRestriction(issuer) == CourtRestriction::Proceedings;
 	if (Company::IsValidID(trader)) request.available_cash = GetAvailableMoney(trader);
 	return request;
 }
@@ -252,6 +256,8 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 	request.target = target;
 	request.market_multiple = GetMarketPriceEarningsMultiple();
 	request.acquirer_pledged = ShareCount{GetPledgedShares(acquirer, target)};
+	request.acquirer_court = GetCompanyCourtRestriction(acquirer);
+	request.target_suspended = GetCompanyCourtRestriction(target) == CourtRestriction::Proceedings;
 	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
 	if (Company::IsValidID(target)) request.target_fundamentals = GatherCompanyFundamentals(target, basis);
 	return request;
@@ -271,7 +277,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
 		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
-		"dividend not covered by profits", "in arrears", "pledged",
+		"dividend not covered by profits", "in arrears", "pledged", "court order", "trading suspended",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }
@@ -441,6 +447,32 @@ static void ApplyStockSettlement(const StockSettlement &settlement)
 }
 
 /**
+ * Apply a settlement another system made on the stock exchange's model (an insolvency court issuing
+ * shares to creditors, paying a liquidation's residual to the shareholders, taking dividends back from
+ * a founder): book the companies' cash flows, value them again, report the stakes, update the windows
+ * and check the market.
+ * @param settlement The settlement; the model applied its own part (shares, fortunes) already.
+ */
+void ApplyCourtStockSettlement(const StockSettlement &settlement)
+{
+	ApplyStockSettlement(settlement);
+	CheckStockConsistency("after a court order");
+}
+
+/**
+ * Value a company again at once, after a court changed its shares or its debts outside the
+ * exchange's own actions (a restructuring's new shares, a settlement of its claims): its price and its
+ * founder's net worth follow the new share count now, not at the next monthly valuation.
+ * @param company The company.
+ */
+void RevalueStockCompanyNow(CompanyID company)
+{
+	if (!Company::IsValidID(company)) return;
+	RevalueCompany(company);
+	InvalidateStockWindows();
+}
+
+/**
  * Describe a company's founder for the list of retired founders.
  * @param company The company; must exist.
  * @param exit How the company ends.
@@ -573,7 +605,7 @@ bool IsLocalPlayerRetiredSpectator()
  * ChangeOwnershipOfCompanyItems()); in single player upstream would instead switch the player into
  * another company, as if they had cheated their way into it.
  */
-static void MoveLocalPlayerToSpectators()
+void MoveLocalPlayerToSpectators()
 {
 	_local_player_bought_out = true;
 	if (_networking) return;
@@ -858,18 +890,26 @@ static void StockEconomyMonth()
 	InvalidateStockWindows();
 }
 
-/** Pay every company's dividend, in company order; each payer's cash and retained earnings are checked when its turn comes. */
+/**
+ * Pay every company's dividend, in company order; each payer's cash and retained earnings are checked
+ * when its turn comes. The dividend on seized shares goes to the creditor that seized them, and the
+ * founder's part is remembered for a court's claw-back (insolvency_func.h).
+ */
 static void PayAllDividends()
 {
 	for (const Company *c : Company::Iterate()) {
 		if (!_stock_market.HasCompany(c->index)) continue;
-		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index), IsCompanyInArrears(c->index));
+		const bool court_order = GetCompanyCourtRestriction(c->index) != CourtRestriction::None;
+		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index), IsCompanyInArrears(c->index), court_order);
 		if (!result.declared) continue;
 		BookStockCashFlows(result.settlement);
 		const SharePrice dividend = _stock_market.Get(c->index).dividend_per_share;
-		const std::string_view why = result.paid ? "" : (!result.covered_by_profits ? " (not covered by its retained earnings)" : (result.in_arrears ? " (in arrears with a bank)" : " (not enough cash)"));
+		const std::string_view why = result.paid ? "" : (!result.covered_by_profits ? " (not covered by its retained earnings)" : (result.in_arrears ? " (in arrears with a bank)" : (result.court_order ? " (court order)" : " (not enough cash)")));
 		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total{}", c->index, result.paid ? "pays" : "misses", FormatLogPrice(dividend), result.total, why);
-		if (!result.paid) AdviseMissedDividend(c->index, result.total, dividend, result.covered_by_profits, result.in_arrears);
+		if (!result.paid) AdviseMissedDividend(c->index, result.total, dividend, result.covered_by_profits, result.in_arrears || result.court_order);
+		if (!result.paid) continue;
+		PayDividendsOnSeizedShares(c->index, dividend);
+		RecordFounderDividend(c->index, result.founder);
 	}
 }
 

@@ -49,5 +49,6 @@ DirectorThreatAssessment AssessDirectorThreat(const DirectorOwnCompany &own);
 BasisPoints GetDirectorExpectedReturn(const DirectorRival &rival);
 
 DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot, const DirectorExchange &exchange);
+DirectorCourtDecision DecideDirectorCourtAction(const DirectorInsolvencyView &view);
 
 #endif /* FINANCE_DIRECTOR_CALC_H */

@@ -40,6 +40,7 @@ Money GetCompanyInstrumentArrears(CompanyID company);
 void AddDebtInstrumentsToAccounts(CompanyID company, CompanyAccounts &accounts);
 void TransferDebtInstruments(CompanyID from, CompanyID to);
 void SettleBoughtOutPledges(CompanyID issuer, SharePrice price);
+void PayDividendsOnSeizedShares(CompanyID issuer, SharePrice dividend);
 
 /** The terms a company would get for a bond of one term today. */
 struct BondTermOffer {

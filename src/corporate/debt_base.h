@@ -50,6 +50,7 @@ public:
 	Money GetAvailableCash(CompanyID company) const override;
 	CompanyAccounts GetAccounts(CompanyID company) const override;
 	const PledgeAssets &GetAssets() const override;
+	CourtRestriction GetCourt(CompanyID company) const override;
 
 private:
 	StockQueryBasis basis; ///< Whether to walk the vehicles.

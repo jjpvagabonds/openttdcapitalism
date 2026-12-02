@@ -37,6 +37,7 @@
 #include "lien_registry.h"
 #include "offer_book.h"
 #include "pledge_asset.h"
+#include "restructured_loan_book.h"
 
 /** What the debt market reads of the game: the companies, their figures and the assets. */
 class DebtEnvironment {
@@ -76,6 +77,13 @@ public:
 	 * @return The classes.
 	 */
 	virtual const PledgeAssets &GetAssets() const = 0;
+
+	/**
+	 * Get the insolvency court order a company is under (the banks keep it with the credit record).
+	 * @param company The company.
+	 * @return The restriction; CourtRestriction::None unless a court restricts the company.
+	 */
+	virtual CourtRestriction GetCourt([[maybe_unused]] CompanyID company) const { return CourtRestriction::None; }
 };
 
 /** The debt market. */
@@ -86,6 +94,7 @@ public:
 	OfferBook<LoanProposal> offers; ///< Open offers and requests of loans between companies.
 	LienRegistry liens; ///< Every lien.
 	AuctionHouse auctions; ///< Every open auction.
+	RestructuredLoanBook restructured; ///< Every term loan a restructuring left.
 
 	void Clear();
 
@@ -98,6 +107,7 @@ public:
 	Money GetReceivablesValue(CompanyID lender, const CreditMarket &banks, const PledgeAssets &assets) const;
 	Money GetCollateralValue(const DebtRef &debt, const PledgeAssets &assets) const;
 	Money GetOwed(const DebtRef &debt, const CreditMarket &banks) const;
+	Money GetOwedTo(const DebtRef &debt, const Creditor &creditor, const CreditMarket &banks) const;
 	bool IsDueForSeizure(const Lien &lien, const CreditMarket &banks) const;
 	std::vector<DebtClaim> GetClaims(CompanyID debtor, Money crown_loan, const CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context) const;
 
@@ -129,6 +139,10 @@ public:
 	DebtRefusal QuoteWithdrawBid(CompanyID company, uint32_t auction, const CreditContext &context) const;
 	DebtSettlement WithdrawBid(CompanyID company, uint32_t auction, const CreditContext &context);
 
+	/* Restructured loans. */
+	RestructuredLoanQuote QuoteRestructuredRepayment(CompanyID company, uint32_t loan, Money amount, const CreditMarket &banks, const DebtEnvironment &env) const;
+	DebtSettlement RepayRestructured(CompanyID company, uint32_t loan, Money amount, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
+
 	/* Periodic work. */
 	void AccrueDay();
 	DebtSettlement RunMonth(CompanyID company, CompanyAccounts accounts, CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context, uint days_in_month, bool new_quarter);
@@ -140,6 +154,14 @@ public:
 	DebtSettlement SettleBoughtOutShares(CompanyID issuer, SharePrice price, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
 	DebtSettlement TransferCompany(CompanyID from, CompanyID to);
 	DebtSettlement RemoveCompany(CompanyID company, CompanyID successor, const CreditMarket &banks, const PledgeAssets &assets);
+	DebtSettlement ApplySeizedDividends(CompanyID issuer, SharePrice dividend, CreditMarket &banks);
+
+	/* What an insolvency court does with the instruments (insolvency_court.h). */
+	Money Recover(const AuctionClaim &claim, Money amount, CreditMarket &banks, DebtSettlement &settlement);
+	Money EndClaim(const DebtRef &debt, const Creditor &creditor, CreditMarket &banks, DebtSettlement &settlement);
+	void SeizeAllLiens(CompanyID owner, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, DebtSettlement &settlement);
+	void SellReceivables(CompanyID lender, const CreditMarket &banks, const PledgeAssets &assets, DebtSettlement &settlement);
+	void EndLien(uint32_t id, DebtSettlement &settlement);
 
 	std::optional<std::string> FindInconsistency() const;
 
@@ -151,7 +173,6 @@ private:
 	void RemoveLien(uint32_t id, DebtEventKind kind, DebtSettlement &settlement);
 	void ReleaseLiensOnLoan(uint32_t loan, DebtSettlement &settlement);
 	void CloseRepaidLoans(DebtSettlement &settlement);
-	Money Recover(const AuctionClaim &claim, Money amount, CreditMarket &banks, DebtSettlement &settlement);
 	void SeizeLien(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, DebtSettlement &settlement);
 };
 

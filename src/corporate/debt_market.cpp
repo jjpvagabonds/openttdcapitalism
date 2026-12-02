@@ -65,6 +65,33 @@ static CompanyID GetCreditorCompany(const Creditor &creditor)
 }
 
 /**
+ * Get the court order a company is under, from its credit record.
+ * @param company The company.
+ * @param banks The credit market, which keeps the record.
+ * @return The restriction; none for an unregistered company.
+ */
+static CourtRestriction GetCourt(CompanyID company, const CreditMarket &banks)
+{
+	return banks.HasCompany(company) ? banks.Get(company).record.court : CourtRestriction::None;
+}
+
+/**
+ * Check a loan between companies against the court orders of its parties: in proceedings a company
+ * neither lends nor borrows, and on probation it borrows only against collateral.
+ * @param lender The lender.
+ * @param borrower The borrower.
+ * @param terms The terms (whether the loan is secured).
+ * @param banks The credit market, which keeps the court orders.
+ * @return DebtRefusal::CourtOrder, or DebtRefusal::None when no order forbids the loan.
+ */
+static DebtRefusal CheckLoanCourtOrders(CompanyID lender, CompanyID borrower, const CompanyLoanTerms &terms, const CreditMarket &banks)
+{
+	if (GetCourt(lender, banks) == CourtRestriction::Proceedings || GetCourt(borrower, banks) == CourtRestriction::Proceedings) return DebtRefusal::CourtOrder;
+	if (GetCourt(borrower, banks) == CourtRestriction::Probation && !terms.security.IsValid()) return DebtRefusal::CourtOrder;
+	return DebtRefusal::None;
+}
+
+/**
  * Turn a refusal of the offer protocol into a refusal of the debt market.
  * @param refusal The protocol's refusal.
  * @return The debt market's.
@@ -88,6 +115,7 @@ void DebtMarket::Clear()
 	this->offers.Clear();
 	this->liens.Clear();
 	this->auctions.Clear();
+	this->restructured.Clear();
 }
 
 /* The balance sheet. */
@@ -106,6 +134,7 @@ void DebtMarket::FillAccounts(CompanyID company, CompanyAccounts &accounts, cons
 	accounts.other_debts.clear();
 	this->bonds.AddPositions(company, accounts.other_debts);
 	this->loans.AddPositions(company, accounts.other_debts);
+	this->restructured.AddPositions(company, accounts.other_debts);
 	accounts.receivables = this->GetReceivablesValue(company, banks, assets);
 	accounts.collateral = {};
 	for (const Lien &lien : this->liens.liens) {
@@ -121,7 +150,7 @@ void DebtMarket::FillAccounts(CompanyID company, CompanyAccounts &accounts, cons
  */
 Money DebtMarket::GetDebt(CompanyID company) const
 {
-	return this->bonds.GetDebt(company) + this->loans.GetOwed(company);
+	return this->bonds.GetDebt(company) + this->loans.GetOwed(company) + this->restructured.GetOwed(company);
 }
 
 /**
@@ -131,7 +160,7 @@ Money DebtMarket::GetDebt(CompanyID company) const
  */
 Money DebtMarket::GetArrears(CompanyID company) const
 {
-	return this->bonds.GetArrears(company) + this->loans.GetArrears(company);
+	return this->bonds.GetArrears(company) + this->loans.GetArrears(company) + this->restructured.GetArrears(company);
 }
 
 /**
@@ -210,8 +239,26 @@ Money DebtMarket::GetOwed(const DebtRef &debt, const CreditMarket &banks) const
 			const CompanyLoan *loan = this->loans.Find(debt.id);
 			return loan != nullptr ? loan->principal : Money{0};
 		}
+		case DebtKind::Restructured: {
+			const RestructuredLoan *loan = this->restructured.Find(debt.id);
+			return loan != nullptr ? loan->GetPrincipal() : Money{0};
+		}
 		default: return 0;
 	}
+}
+
+/**
+ * Get what is owed on a debt to one creditor: a restructured loan is owed to several, every other
+ * debt to one.
+ * @param debt The debt.
+ * @param creditor The creditor.
+ * @param banks The credit market.
+ * @return The principal owed to the creditor, unpaid interest included.
+ */
+Money DebtMarket::GetOwedTo(const DebtRef &debt, const Creditor &creditor, const CreditMarket &banks) const
+{
+	if (debt.kind == DebtKind::Restructured) return this->restructured.GetOwedTo(debt.id, creditor);
+	return this->GetOwed(debt, banks);
 }
 
 /**
@@ -318,6 +365,25 @@ std::vector<DebtClaim> DebtMarket::GetClaims(CompanyID debtor, Money crown_loan,
 		add_security(claim);
 		claims.push_back(claim);
 	}
+	for (const RestructuredLoan &loan : this->restructured.loans) {
+		if (loan.debtor != debtor) continue;
+		const uint payments_left = GetRestructuredPaymentsLeft(std::max(next_month, loan.first_payment), loan.maturity);
+		for (const RestructuredShare &share : loan.shares) {
+			if (share.principal <= 0) continue;
+			DebtClaim claim;
+			claim.debt = {DebtKind::Restructured, debtor, Lender::End, loan.id};
+			claim.creditor = share.creditor;
+			claim.seniority = share.seniority;
+			claim.principal = share.principal;
+			claim.overdue = share.arrears;
+			claim.rate = loan.rate;
+			claim.next_payment = std::max(next_month, loan.first_payment);
+			claim.next_payment_amount = share.arrears + GetRestructuredInstallment(share.principal - share.arrears, payments_left) + GetMonthlyInterest(share.principal, loan.rate);
+			claim.maturity = loan.maturity;
+			claim.in_default = in_default && share.arrears > 0;
+			claims.push_back(claim);
+		}
+	}
 	return claims;
 }
 
@@ -384,6 +450,8 @@ BondIssueRequest DebtMarket::MakeBondIssueRequest(CompanyID company, uint8_t ter
 BondQuote DebtMarket::QuoteBondIssue(CompanyID company, uint8_t term_years, Money face, const CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context) const
 {
 	if (!env.IsCompany(company) || !banks.HasCompany(company)) return BondQuote::Refused(DebtRefusal::InvalidCompany);
+	/* On probation no new unsecured borrowing; in proceedings nothing. */
+	if (GetCourt(company, banks) != CourtRestriction::None) return BondQuote::Refused(DebtRefusal::CourtOrder);
 	return this->bonds.QuoteIssue(this->MakeBondIssueRequest(company, term_years, face, banks, env, context));
 }
 
@@ -417,6 +485,8 @@ DebtSettlement DebtMarket::IssueBond(CompanyID company, uint8_t term_years, Mone
 BondQuote DebtMarket::QuoteBondRedemption(CompanyID company, uint32_t bond, const DebtEnvironment &env, const CreditContext &context) const
 {
 	if (!env.IsCompany(company)) return BondQuote::Refused(DebtRefusal::InvalidCompany);
+	/* In proceedings no creditor is paid ahead of the others. */
+	if (env.GetCourt(company) == CourtRestriction::Proceedings) return BondQuote::Refused(DebtRefusal::CourtOrder);
 	return this->bonds.QuoteRedemption({company, bond, env.GetAvailableCash(company), context});
 }
 
@@ -481,6 +551,7 @@ CompanyLoanQuote DebtMarket::QuoteLoanProposal(CompanyID proposer, CompanyID cou
 	if (!env.IsCompany(proposer) || !env.IsCompany(counterparty) || !banks.HasCompany(proposer) || !banks.HasCompany(counterparty)) return CompanyLoanQuote::Refused(DebtRefusal::InvalidCompany);
 	if (proposer == counterparty) return CompanyLoanQuote::Refused(DebtRefusal::OwnCompany);
 	if (this->offers.CountMadeBy(proposer) >= COMPANY_LOAN_MAX_OPEN_OFFERS) return CompanyLoanQuote::Refused(DebtRefusal::TooManyOffers);
+	if (DebtRefusal court = CheckLoanCourtOrders(by_lender ? proposer : counterparty, by_lender ? counterparty : proposer, terms, banks); court != DebtRefusal::None) return CompanyLoanQuote::Refused(court);
 
 	CompanyLoanQuote quote;
 	quote.lender = by_lender ? proposer : counterparty;
@@ -561,6 +632,7 @@ CompanyLoanQuote DebtMarket::QuoteLoanAcceptance(CompanyID by, uint32_t offer, c
 	quote.borrower = proposal.payload.by_lender ? proposal.to : proposal.from;
 	if (!env.IsCompany(quote.lender) || !env.IsCompany(quote.borrower) || !banks.HasCompany(quote.lender) || !banks.HasCompany(quote.borrower)) return CompanyLoanQuote::Refused(DebtRefusal::InvalidCompany);
 	const CompanyLoanTerms &terms = proposal.payload.terms;
+	if (DebtRefusal court = CheckLoanCourtOrders(quote.lender, quote.borrower, terms, banks); court != DebtRefusal::None) return CompanyLoanQuote::Refused(court);
 	quote.terms = terms;
 	quote.monthly_interest = GetMonthlyInterest(terms.principal, terms.rate);
 	quote.expires = proposal.expires;
@@ -666,6 +738,7 @@ DebtSettlement DebtMarket::AnswerLoan(CompanyID by, uint32_t offer, CompanyLoanA
 CompanyLoanQuote DebtMarket::QuoteLoanRepayment(CompanyID by, uint32_t loan, Money amount, const DebtEnvironment &env, const CreditContext &context) const
 {
 	if (!env.IsCompany(by)) return CompanyLoanQuote::Refused(DebtRefusal::InvalidCompany);
+	if (env.GetCourt(by) == CourtRestriction::Proceedings) return CompanyLoanQuote::Refused(DebtRefusal::CourtOrder);
 	return this->loans.QuoteRepay(by, loan, amount, env.GetAvailableCash(by), context);
 }
 
@@ -709,6 +782,10 @@ LienQuote DebtMarket::QuotePledge(CompanyID company, Lender lender, const AssetR
 	quote.asset = asset;
 	if (!env.IsCompany(company) || !banks.HasCompany(company)) {
 		quote.refusal = DebtRefusal::InvalidCompany;
+		return quote;
+	}
+	if (GetCourt(company, banks) == CourtRestriction::Proceedings) {
+		quote.refusal = DebtRefusal::CourtOrder;
 		return quote;
 	}
 	if (!IsValidLender(lender) || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE) {
@@ -778,6 +855,10 @@ LienQuote DebtMarket::QuoteRelease(CompanyID company, uint32_t lien, const Credi
 		return quote;
 	}
 	quote.asset = pledge->asset;
+	if (GetCourt(company, banks) == CourtRestriction::Proceedings) {
+		quote.refusal = DebtRefusal::CourtOrder;
+		return quote;
+	}
 	if (pledge->creditor.kind != CreditorKind::Bank || !IsValidLender(pledge->creditor.lender)) {
 		quote.refusal = DebtRefusal::NotReleasable;
 		return quote;
@@ -883,6 +964,7 @@ void DebtMarket::CloseRepaidLoans(DebtSettlement &settlement)
 DebtRefusal DebtMarket::QuoteBid(CompanyID company, uint32_t auction, Money amount, const CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context) const
 {
 	if (!env.IsCompany(company)) return DebtRefusal::InvalidCompany;
+	if (GetCourt(company, banks) == CourtRestriction::Proceedings) return DebtRefusal::CourtOrder;
 	const DebtRefusal protocol = this->auctions.CheckBid(auction, company, amount, context.today);
 	if (protocol != DebtRefusal::None) return protocol;
 	const Auction &lot = *this->auctions.Find(auction);
@@ -952,7 +1034,8 @@ void DebtMarket::AccrueDay()
 
 /**
  * The monthly work for one company, on the first day of a month: its debt service in order of
- * seniority (the banks, then the bondholders, then the lending companies), each paid from what the
+ * seniority (the banks, then the bondholders, then the creditors of a restructured loan, then the
+ * lending companies), each paid from what the
  * available cash leaves after the one before; then the one record of arrears is brought up to date
  * with every creditor, rates are set and lines reviewed (CreditMarket::CloseMonth()).
  * @param company The company.
@@ -970,8 +1053,10 @@ DebtSettlement DebtMarket::RunMonth(CompanyID company, CompanyAccounts accounts,
 	if (!banks.HasCompany(company)) return settlement;
 	banks.ServiceMonth(company, accounts, days_in_month, new_quarter, settlement.bank);
 	banks.RecordInterestPaid(company, this->bonds.ServiceMonth(company, accounts, context, settlement));
+	banks.RecordInterestPaid(company, this->restructured.ServiceMonth(company, accounts, context, settlement));
 	banks.RecordInterestPaid(company, this->loans.ServiceMonth(company, accounts, context, days_in_month, settlement));
 	this->CloseRepaidLoans(settlement);
+	this->restructured.TakeRepaid();
 	this->FillAccounts(company, accounts, banks, assets);
 	banks.CloseMonth(company, accounts, context, settlement.bank);
 	return settlement;
@@ -1067,9 +1152,189 @@ Money DebtMarket::Recover(const AuctionClaim &claim, Money amount, CreditMarket 
 			AppendBankSettlement(settlement, recovery);
 			return paid;
 		}
+		case DebtKind::Bond: return this->bonds.Recover(claim.debt.id, amount, settlement);
 		case DebtKind::CompanyLoan: return this->loans.Recover(claim.debt.id, amount, settlement);
+		case DebtKind::Restructured: return this->restructured.Recover(claim.debt.id, claim.creditor, amount, settlement);
 		default: return 0;
 	}
+}
+
+/**
+ * End a claim because an insolvency court settled it: what was not paid, converted into shares or
+ * termed out is lost to the creditor. A bank's facility ends (the Crown Savings Bank's principal is
+ * upstream's loan: the court settles it), a bond is taken off the book, a loan between companies ends
+ * and its liens are released, a creditor's share of a restructured loan ends.
+ * @param debt The debt.
+ * @param creditor The creditor (a restructured loan has several).
+ * @param banks The credit market.
+ * @param settlement The settlement to add the event to.
+ * @return What was owed and is now lost (or replaced by what the court gave instead).
+ */
+Money DebtMarket::EndClaim(const DebtRef &debt, const Creditor &creditor, CreditMarket &banks, DebtSettlement &settlement)
+{
+	Money owed = 0;
+	switch (debt.kind) {
+		case DebtKind::BankLoan: owed = banks.EndFacility(debt.debtor, debt.lender); break;
+		case DebtKind::Bond: owed = this->bonds.Remove(debt.id); break;
+		case DebtKind::CompanyLoan: {
+			const CompanyLoan *loan = this->loans.Find(debt.id);
+			if (loan == nullptr) break;
+			owed = loan->principal;
+			this->loans.ReduceByCollateral(debt.id, owed);
+			this->CloseRepaidLoans(settlement);
+			break;
+		}
+		case DebtKind::Restructured: owed = this->restructured.EndShare(debt.id, creditor); break;
+		default: break;
+	}
+	AddDebtEvent(settlement, {DebtEventKind::ClaimSettled, debt.debtor, GetCreditorCompany(creditor), creditor.lender, debt.id, owed, {}});
+	return owed;
+}
+
+/**
+ * Seize every asset a company has pledged at once: its insolvency proceedings opened, so every secured
+ * creditor is satisfied from its collateral before the court settles the rest (a lending company that
+ * chose to keep collateral takes shares worth what is owed, the rest is auctioned).
+ * @param owner The company.
+ * @param banks The credit market.
+ * @param env The game.
+ * @param context The date and the calendar.
+ * @param settlement The settlement to add to.
+ */
+void DebtMarket::SeizeAllLiens(CompanyID owner, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, DebtSettlement &settlement)
+{
+	std::vector<uint32_t> pledged;
+	for (const Lien &lien : this->liens.liens) {
+		if (lien.owner == owner && lien.state == LienState::Pledged) pledged.push_back(lien.id);
+	}
+	for (uint32_t id : pledged) {
+		if (this->liens.Find(id) != nullptr) this->SeizeLien(id, banks, env, context, settlement);
+	}
+}
+
+/**
+ * A company ceases to exist (liquidation, or removal) while others owe it money: its loans to other
+ * companies and its shares in restructured loans pass to the public, which pays the company what they
+ * are worth to it (the borrower's grade discounts them, their collateral backs them) and goes on
+ * collecting them; their liens pass to the public too (it auctions collateral, it keeps none). The
+ * borrowers keep owing: a lender's end forgives nothing.
+ * @param lender The company.
+ * @param banks The credit market (the borrowers' grades).
+ * @param assets The pledgeable assets (the collateral's value).
+ * @param settlement The settlement to add the payments and events to.
+ */
+void DebtMarket::SellReceivables(CompanyID lender, const CreditMarket &banks, const PledgeAssets &assets, DebtSettlement &settlement)
+{
+	const Creditor public_creditor{CreditorKind::Public, Lender::End, CompanyID::Invalid()};
+	std::vector<std::pair<uint32_t, Money>> prices;
+	for (const CompanyLoan &loan : this->loans.loans) {
+		if (loan.lender == lender) prices.emplace_back(loan.id, this->GetLoanValue(loan, banks, assets));
+	}
+	for (const auto &[id, principal] : this->loans.SellLender(lender)) {
+		Money price = 0;
+		for (const auto &[loan, value] : prices) {
+			if (loan == id) price = value;
+		}
+		for (Lien &lien : this->liens.liens) {
+			if (lien.debt.kind == DebtKind::CompanyLoan && lien.debt.id == id) lien.creditor = public_creditor;
+		}
+		for (Auction &auction : this->auctions.auctions) {
+			for (AuctionClaim &claim : auction.claims) {
+				if (claim.debt.kind == DebtKind::CompanyLoan && claim.debt.id == id) claim.creditor = public_creditor;
+			}
+		}
+		AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, -price);
+		AddDebtFlow(settlement, DebtParty::Company, lender, LedgerCategory::Liquidation, price);
+		AddDebtEvent(settlement, {DebtEventKind::LoanSold, lender, CompanyID::Invalid(), Lender::End, id, price, {}});
+	}
+	for (const auto &[id, owed] : this->restructured.SellCreditor(lender)) {
+		const RestructuredLoan *loan = this->restructured.Find(id);
+		const CreditGrade grade = loan != nullptr && banks.HasCompany(loan->debtor) ? banks.Get(loan->debtor).record.grade : CreditGrade::D;
+		const Money price = GetCompanyLoanValue(owed, grade, 0);
+		AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, -price);
+		AddDebtFlow(settlement, DebtParty::Company, lender, LedgerCategory::Liquidation, price);
+		AddDebtEvent(settlement, {DebtEventKind::LoanSold, lender, CompanyID::Invalid(), Lender::End, id, price, {}});
+	}
+}
+
+/**
+ * End a lien: its asset is no longer security (a court paid the debt from the sale of the whole
+ * company, whose buyer takes the asset). A running auction of it is cancelled.
+ * @param id The lien.
+ * @param settlement The settlement to add the events to.
+ */
+void DebtMarket::EndLien(uint32_t id, DebtSettlement &settlement)
+{
+	const Lien *lien = this->liens.Find(id);
+	if (lien == nullptr) return;
+	this->CancelAuctionOf(*lien, settlement);
+	this->RemoveLien(id, DebtEventKind::Released, settlement);
+}
+
+/**
+ * Pay the dividend on seized shares to the creditor that seized them: while the auction runs the
+ * shares are still the defaulter's, but what they earn belongs to the debt they secure. The holder,
+ * who received the dividend with its others, pays it on, up to what is owed.
+ * @param issuer The company whose dividend was paid.
+ * @param dividend The dividend per share.
+ * @param banks The credit market.
+ * @return The settlement (the payments and an event per lien).
+ */
+DebtSettlement DebtMarket::ApplySeizedDividends(CompanyID issuer, SharePrice dividend, CreditMarket &banks)
+{
+	DebtSettlement settlement;
+	if (dividend <= 0) return settlement;
+	std::vector<uint32_t> seized;
+	for (const Lien &lien : this->liens.liens) {
+		if (lien.state == LienState::Seized && lien.asset.kind == AssetKind::Shares && lien.asset.issuer == issuer) seized.push_back(lien.id);
+	}
+	for (uint32_t id : seized) {
+		const Lien lien = *this->liens.Find(id);
+		const Money amount = std::min(GetSharesValue(ShareCount{lien.asset.quantity}, dividend, Rounding::Down), this->GetOwed(lien.debt, banks));
+		if (amount <= 0) continue;
+		const Money paid = this->Recover({lien.debt, lien.creditor}, amount, banks, settlement);
+		if (paid > 0) AddDebtEvent(settlement, {DebtEventKind::DividendToCreditor, lien.owner, GetCreditorCompany(lien.creditor), lien.creditor.lender, id, paid, lien.asset});
+	}
+	this->CloseRepaidLoans(settlement);
+	return settlement;
+}
+
+/* Restructured loans. */
+
+/**
+ * Check an early repayment of a restructured loan by its debtor.
+ * @param company The debtor.
+ * @param loan The loan.
+ * @param amount What it repays.
+ * @param banks The credit market (the court order).
+ * @param env The game.
+ * @return The quote.
+ */
+RestructuredLoanQuote DebtMarket::QuoteRestructuredRepayment(CompanyID company, uint32_t loan, Money amount, const CreditMarket &banks, const DebtEnvironment &env) const
+{
+	if (!env.IsCompany(company)) return RestructuredLoanQuote::Refused(DebtRefusal::InvalidCompany);
+	if (GetCourt(company, banks) == CourtRestriction::Proceedings) return RestructuredLoanQuote::Refused(DebtRefusal::CourtOrder);
+	return this->restructured.QuoteRepay(company, loan, amount, env.GetAvailableCash(company));
+}
+
+/**
+ * Repay a restructured loan early as quoted; the arrears are brought up to date.
+ * @param company The debtor.
+ * @param loan The loan.
+ * @param amount What it repays.
+ * @param banks The credit market.
+ * @param env The game.
+ * @param context The date.
+ * @return The settlement; empty when refused.
+ */
+DebtSettlement DebtMarket::RepayRestructured(CompanyID company, uint32_t loan, Money amount, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context)
+{
+	DebtSettlement settlement;
+	if (!this->QuoteRestructuredRepayment(company, loan, amount, banks, env).IsAllowed()) return settlement;
+	this->restructured.ExecuteRepay(company, loan, amount, env.GetAvailableCash(company), settlement);
+	this->restructured.TakeRepaid();
+	banks.ReviewArrears(company, this->GetAccountsAfter(company, env, settlement), context, settlement.bank);
+	return settlement;
 }
 
 /**
@@ -1196,6 +1461,8 @@ DebtSettlement DebtMarket::TransferCompany(CompanyID from, CompanyID to)
 	DebtSettlement settlement;
 	if (from == to) return settlement;
 	this->bonds.TransferIssuer(from, to);
+	this->restructured.ReplaceDebtor(from, to);
+	this->restructured.ReplaceCreditor(from, to, settlement);
 	for (Lien &lien : this->liens.liens) {
 		if (lien.owner == from) lien.owner = to;
 		if (lien.debt.debtor == from) lien.debt.debtor = to;
@@ -1219,12 +1486,15 @@ DebtSettlement DebtMarket::TransferCompany(CompanyID from, CompanyID to)
 
 /**
  * A company ceases to exist: deleted (no successor), or sold in a bankruptcy sale (the buyer is its
- * successor, which took over its shareholdings and takes over the loans it made). Its debts to
- * bondholders and companies are written off; first every company that lent to it against collateral
- * takes shares worth what is owed (they are still held by the company, or by the buyer). Pledges to
- * banks lapse with the banks' written-off debts. Liens on its own shares lapse (they are written off),
- * and their auctions are cancelled; offers made or received are void; its bids end. Without a
- * successor the loans it made are forgiven.
+ * successor, which took over its shareholdings and takes over the loans it made). While banking is on
+ * the insolvency court has settled its claims and sold its assets before (a dissolution or a sale pays
+ * the creditors in order of seniority), so this is the safety net for what is left. Its debts to
+ * bondholders and companies (and its restructured loans) are written off; first every company that lent
+ * to it against collateral takes shares worth what is owed (they are still held by the company, or by
+ * the buyer). Pledges to banks lapse with the banks' written-off debts. Liens on its own shares lapse
+ * (they are written off), and their auctions are cancelled; offers made or received are void; its bids
+ * end. Without a successor the loans it made, and its shares in restructured loans, pass to the public:
+ * the borrowers keep owing.
  * @param company The company.
  * @param successor The buyer of a bankruptcy sale, or CompanyID::Invalid() for a deletion.
  * @param banks The credit market.
@@ -1269,14 +1539,21 @@ DebtSettlement DebtMarket::RemoveCompany(CompanyID company, CompanyID successor,
 
 	this->bonds.WriteOff(company, settlement);
 	this->loans.WriteOffBorrower(company, settlement);
+	this->restructured.WriteOffDebtor(company, settlement);
 	if (successor != CompanyID::Invalid()) {
 		for (Lien &lien : this->liens.liens) {
 			if (lien.creditor.kind == CreditorKind::Company && lien.creditor.company == company) lien.creditor.company = successor;
 		}
 		for (uint32_t id : this->loans.ReplaceCompany(company, successor, true, settlement)) this->ReleaseLiensOnLoan(id, settlement);
+		this->restructured.ReplaceCreditor(company, successor, settlement);
 		this->auctions.ReplaceCompany(company, successor);
 	} else {
-		for (uint32_t id : this->loans.ForgiveLender(company, settlement)) this->ReleaseLiensOnLoan(id, settlement);
+		/* Nobody takes over what it lent: the public does, and the borrowers keep owing. The insolvency
+		 * court's dissolution sold them for its estate before (CorporateOnCompanyDissolving()); a company
+		 * removed without one (banking off at the time, a damaged savegame) gets nothing for them. */
+		DebtSettlement sale;
+		this->SellReceivables(company, banks, assets, sale);
+		for (const DebtEvent &event : sale.events) AddDebtEvent(settlement, event);
 	}
 	/* Auctions of liens that ended above. */
 	std::vector<uint32_t> orphaned;
@@ -1302,11 +1579,13 @@ std::optional<std::string> DebtMarket::FindInconsistency() const
 	if (auto problem = this->offers.FindInconsistency(); problem.has_value()) return problem;
 	if (auto problem = this->liens.FindInconsistency(); problem.has_value()) return problem;
 	if (auto problem = this->auctions.FindInconsistency(); problem.has_value()) return problem;
+	if (auto problem = this->restructured.FindInconsistency(); problem.has_value()) return problem;
 	for (const Lien &lien : this->liens.liens) {
 		if (lien.debt.kind == DebtKind::CompanyLoan) {
 			const CompanyLoan *loan = this->loans.Find(lien.debt.id);
 			if (loan == nullptr) return fmt::format("lien {}: secures loan {}, which does not exist", lien.id, lien.debt.id);
-			if (loan->borrower != lien.owner || lien.creditor.kind != CreditorKind::Company || lien.creditor.company != loan->lender) return fmt::format("lien {}: parties differ from loan {}", lien.id, loan->id);
+			const bool creditor_matches = loan->IsHeldByPublic() ? lien.creditor.kind == CreditorKind::Public : (lien.creditor.kind == CreditorKind::Company && lien.creditor.company == loan->lender);
+			if (loan->borrower != lien.owner || !creditor_matches) return fmt::format("lien {}: parties differ from loan {}", lien.id, loan->id);
 		} else if (lien.debt.kind == DebtKind::BankLoan) {
 			if (lien.creditor.kind != CreditorKind::Bank || lien.creditor.lender != lien.debt.lender || !IsValidLender(lien.debt.lender)) return fmt::format("lien {}: bank differs", lien.id);
 		} else {

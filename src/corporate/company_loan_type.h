@@ -62,7 +62,7 @@ struct LoanProposal {
 /** One loan between companies. Saved. */
 struct CompanyLoan {
 	uint32_t id = 0; ///< The loan's number; never reused.
-	CompanyID lender = CompanyID::Invalid(); ///< Who lent.
+	CompanyID lender = CompanyID::Invalid(); ///< Who lent; CompanyID::Invalid() once the public holds the loan (its lender ceased to exist).
 	CompanyID borrower = CompanyID::Invalid(); ///< Who owes.
 	Money principal = 0; ///< What is owed, including interest that was not paid and so was added to it.
 	Money arrears = 0; ///< The part of #principal that is overdue.
@@ -72,6 +72,13 @@ struct CompanyLoan {
 	Money balance_days = 0; ///< Sum of the principal at the start of every day of the month, for the month's interest.
 	uint8_t arrears_months = 0; ///< Whole months the loan has been in arrears; 0 while nothing is overdue.
 	bool keep_collateral = false; ///< On a default the lender keeps the pledged shares (worth what is owed) instead of auctioning them.
+
+	/**
+	 * Check whether the public holds the loan: its lender ceased to exist and the loan was sold
+	 * (CompanyLoanBook::SellLender()); the borrower keeps paying, to the public.
+	 * @return True when no company lends it any more.
+	 */
+	bool IsHeldByPublic() const { return this->lender == CompanyID::Invalid(); }
 
 	/**
 	 * Compare two loans field by field.

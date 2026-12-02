@@ -44,6 +44,7 @@ public:
 	std::vector<uint32_t> ReplaceCompany(CompanyID from, CompanyID to, bool lender_only, DebtSettlement &settlement);
 	std::vector<uint32_t> WriteOffBorrower(CompanyID company, DebtSettlement &settlement);
 	std::vector<uint32_t> ForgiveLender(CompanyID company, DebtSettlement &settlement);
+	std::vector<std::pair<uint32_t, Money>> SellLender(CompanyID company);
 
 	std::optional<std::string> FindInconsistency() const;
 

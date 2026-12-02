@@ -139,6 +139,8 @@ enum class DebtRefusal : uint8_t {
 	BelowReserve, ///< The bid is below the auction's reserve.
 	ExcludedBidder, ///< The company may not bid in this auction (the seller, a creditor, or the issuer of the shares).
 	NoBid, ///< The company has no bid in this auction.
+	CourtOrder, ///< An insolvency court order forbids it (proceedings: nothing; probation: no new unsecured borrowing).
+	UnknownRestructuredLoan, ///< No such term loan of a restructuring owed by the company.
 
 	End, ///< End marker.
 };
@@ -199,6 +201,12 @@ enum class DebtEventKind : uint8_t {
 	AuctionCancelled, ///< An auction ended without a sale: the asset ceased to exist.
 	LienLapsed, ///< A pledge ended because its asset ceased to exist.
 	ProceedsPaid, ///< A sale's proceeds paid a creditor.
+	RestructuredLoanMade, ///< A restructuring turned claims into a term loan.
+	RestructuredLoanPaid, ///< An installment (or part of one) of a restructured loan was paid.
+	RestructuredLoanRepaid, ///< A restructured loan was repaid early (in part or in full).
+	ClaimSettled, ///< An insolvency court ended a claim: what was not paid, converted or termed out is lost.
+	LoanSold, ///< A loan (or a share in a restructured loan) passed to the public because its lender ceased to exist; the lender's estate received its value.
+	DividendToCreditor, ///< The dividend on seized shares went to the creditor that seized them.
 
 	End, ///< End marker.
 };

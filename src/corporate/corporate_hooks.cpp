@@ -17,6 +17,7 @@
 #include "corporate_subsystem.h"
 #include "debt_base.h"
 #include "finance_director_base.h"
+#include "insolvency_base.h"
 #include "ledger_base.h"
 #include "stock_base.h"
 #include "stock_func.h"
@@ -45,6 +46,7 @@ static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_stock_subsystem,
 	&_bank_subsystem,
 	&_debt_subsystem,
+	&_insolvency_subsystem,
 	&_finance_director_subsystem,
 };
 
@@ -88,6 +90,12 @@ void CorporateOnCompanyCreated(CompanyID company)
 void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer)
 {
 	Debug(corporate, 1, "Company {} merges into company {}", absorbed, acquirer);
+	/* Every subsystem's state is intact while the price of a purchase outside the exchange is paid out. */
+	if (IsStockCompanyRegistered(absorbed)) {
+		for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
+			if (subsystem->company_acquiring != nullptr) subsystem->company_acquiring(absorbed, acquirer);
+		}
+	}
 	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
 		if (subsystem->company_merged != nullptr) subsystem->company_merged(absorbed, acquirer);
 	}
@@ -99,6 +107,29 @@ void CorporateOnCompanyRemoved(CompanyID company)
 	for (auto it = std::rbegin(_corporate_subsystems); it != std::rend(_corporate_subsystems); ++it) {
 		if ((*it)->company_removed != nullptr) (*it)->company_removed(company);
 	}
+}
+
+void CorporateOnCompanyDissolving(CompanyID company)
+{
+	Debug(corporate, 1, "Company {} is wound up", company);
+	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
+		if (subsystem->company_dissolving != nullptr) subsystem->company_dissolving(company);
+	}
+}
+
+bool CorporateOwnsBankruptcy()
+{
+	return IsBankingEnabled();
+}
+
+StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer)
+{
+	return GetCompanyPurchaseRefusal(buyer);
+}
+
+StringID CorporateGetGiveMoneyRefusal(CompanyID company)
+{
+	return GetGiveMoneyRefusal(company);
 }
 
 void CorporateOnAfterLoad()
@@ -137,6 +168,7 @@ void CorporateRegisterConsoleCommands()
 	RegisterStockConsoleCommands();
 	RegisterBankConsoleCommands();
 	RegisterDebtConsoleCommands();
+	RegisterInsolvencyConsoleCommands();
 	RegisterCorporateGuiConsoleCommands();
 }
 
@@ -149,8 +181,8 @@ static constexpr uint64_t LINE_END = 0x0A;
 
 /**
  * Describe the whole game state of the corporate layer as text, one line per entity: what every
- * subsystem saves (CorporateSubsystem::dump), and every company's money and loan, which the layer
- * moves. Two games are in the same corporate state when their descriptions are equal.
+ * subsystem saves (CorporateSubsystem::dump), and every company's money, loan and maximum loan, which
+ * the layer moves (the insolvency court sets the maximum loan). Two games are in the same corporate state when their descriptions are equal.
  * @param lines The lines to append to.
  */
 static void DescribeCorporateState(std::vector<std::string> &lines)
@@ -158,7 +190,7 @@ static void DescribeCorporateState(std::vector<std::string> &lines)
 	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
 		if (subsystem->dump != nullptr) subsystem->dump(lines);
 	}
-	for (const Company *c : Company::Iterate()) lines.push_back(fmt::format("Company {}: money {}, loan {}", c->index, c->money, c->current_loan));
+	for (const Company *c : Company::Iterate()) lines.push_back(fmt::format("Company {}: money {}, loan {}, max loan {}", c->index, c->money, c->current_loan, c->max_loan));
 }
 
 /**

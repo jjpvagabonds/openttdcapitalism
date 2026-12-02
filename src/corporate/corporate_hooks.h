@@ -18,6 +18,7 @@
 
 #include "../company_type.h"
 #include "../economy_type.h"
+#include "../strings_type.h"
 
 struct SettingsContainer;
 
@@ -58,6 +59,40 @@ void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer);
  * @param company The company being deleted.
  */
 void CorporateOnCompanyRemoved(CompanyID company);
+
+/**
+ * A company is about to be deleted without a buyer. Called from ChangeOwnershipOfCompanyItems() when
+ * the new owner is INVALID_OWNER (upstream's CCA_DELETE: bankruptcy, removal by hand or for inactivity;
+ * the scenario editor's reset), before anything is removed and while the company's cash is still real:
+ * the insolvency court winds up its estate (its creditors in order of seniority, then its shareholders).
+ * @param company The company.
+ */
+void CorporateOnCompanyDissolving(CompanyID company);
+
+/**
+ * Check whether the corporate layer replaces upstream's bankruptcy. Called from CompanyCheckBankrupt(),
+ * which then does nothing: no countdown, no "company in trouble" news, no sale and no deletion. The
+ * insolvency ladder (arrears, restructuring, liquidation) takes its place and reuses upstream's sale of
+ * a bankrupt company and its deletion for a liquidation.
+ * @return True while banking is on.
+ */
+bool CorporateOwnsBankruptcy();
+
+/**
+ * Check whether a company may buy another one outside the stock exchange (upstream's CmdBuyCompany()).
+ * @param buyer The buying company.
+ * @return INVALID_STRING_ID when it may, otherwise the error: a company in arrears, in insolvency
+ *         proceedings or on probation buys no company.
+ */
+StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer);
+
+/**
+ * Check whether a company may give money to another one (upstream's CmdGiveMoney()).
+ * @param company The giving company.
+ * @return INVALID_STRING_ID when it may, otherwise the error: a company in arrears or under an
+ *         insolvency court order gives nothing away, its creditors come first.
+ */
+StringID CorporateGetGiveMoneyRefusal(CompanyID company);
 
 /** All chunks of a savegame have been loaded. Called from AfterLoadGame() before scripts start and before a first company may be created. */
 void CorporateOnAfterLoad();

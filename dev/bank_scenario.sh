@@ -3,14 +3,15 @@
 # three AI companies for three years, then drives the banks' real command from console scripts:
 # company 2 (the healthiest with seed 4242) borrows all the Union Commercial Bank and Meridian
 # Capital lend, repays its Crown loan, and its cash is given away to company 1 at the start of every
-# month (upstream's give-money command), so the month's interest finds nothing to collect: a missed
-# payment, arrears, the rating falling to C, Meridian calling its loan (its covenant wants CCC), the
-# call unpaid, default (D) after the grace period, and a year after the line opened the Union review
-# cuts it. Company 3 borrows from the Crown Savings Bank (upstream's loan) through the same command
-# and repays part. Then company 1 gives the money back and company 2 repays everything: the arrears
-# are cured. Finally a save -> load -> save round trip must give an identical dump of the banks (and
-# the rest of the corporate layer). Prints BANK SCENARIO OK. Company ids of the console start at 1,
-# those of the log at 0.
+# month (upstream's give-money command; refused while it is in arrears), so the month's interest
+# finds nothing to collect: a missed payment, arrears, the rating falling to C, Meridian calling its
+# loan (its covenant wants CCC), the call unpaid, default (D) after the grace period. At the default
+# the insolvency ladder takes over (docs/magnate/DEV_NOTES.md, "Insolvency"): the court settles the
+# banks' claims a month later, the arrears end and the company is on probation, where the banks lend
+# it nothing. Company 3 borrows from the Crown Savings Bank (upstream's loan) through the same command
+# and repays part. Then a rich founder repays company 2's restructured loan early. Finally a
+# save -> load -> save round trip must give an identical dump of the banks (and the rest of the
+# corporate layer). Prints BANK SCENARIO OK. Company ids of the console start at 1, those of the log at 0.
 #
 # Usage (Git Bash, from the repository root):  sh dev/bank_scenario.sh [work dir]
 #   work dir  default build/bank_scenario; it needs WrightAI (an AI without library dependencies)
@@ -57,8 +58,8 @@ run start -g $((3 * TICKS_PER_YEAR)) 1
 grep -a -q "Credit: company 0 first rated" runs/start.log || fail "the new companies were not rated"
 
 # A loaded game is still paused while scripts/game_start.scr runs: the bank orders go at the start of
-# the next month, before the banks' monthly work of the same day. Fourteen months: the line's review
-# comes a year after it opened.
+# the next month, before the banks' monthly work of the same day. Fourteen months: the default, the
+# settlement and the probation's first months.
 printf 'script bank_console.log\r\nschedule on-next-calendar-month scripts/borrow.scr\r\n' > scripts/game_start.scr
 printf 'bank info\r\nbank draw 2 union max\r\nbank draw 2 meridian max\r\nbank repay 2 crown all\r\nbank draw 3 crown 50000\r\nbank repay 3 crown 20000\r\ncorporate give 2 1 max\r\nbank info 2\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/borrow.scr
 printf 'corporate give 2 1 max\r\nbank info 2\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/drain.scr
@@ -73,16 +74,21 @@ expect a "Credit: company 1 rated C " "company 2's rating did not fall to C"
 expect a "Bank: company 1 Meridian Capital: loan called" "Meridian Capital did not call its loan"
 expect a "Bank: company 1: default" "company 2 did not default"
 expect a "Credit: company 1 rated D " "company 2 was not rated D"
-expect a "Bank: company 1 Union Commercial Bank: line cut" "the Union Commercial Bank did not cut the line"
+expect a "Insolvency: company 1 restructuring proceedings opened" "the court did not open proceedings at company 2's default"
+expect a "Debt: company 1 claim settled by the court: .*Union Commercial Bank" "the court did not settle the Union Commercial Bank's claim"
+expect a "Debt: company 1 claim settled by the court: .*Meridian Capital" "the court did not settle Meridian Capital's claim"
+expect a "Bank: company 1: arrears cured" "company 2's arrears did not end"
+expect a "Insolvency: company 1 restructuring settled" "company 2 was not restructured"
+[ "$(grep -a -c "Bank: company 1 [A-Za-z ]*: draws" runs/a.log)" -eq 2 ] || fail "run a: company 2 borrowed after its default"
 
 # The rescue: the AI scripts spend what they were given, so upstream's sandbox setting "infinite
-# money" stands in for a rich founder; company 2 repays all it owes through the real command, and
-# keeps paying the interest accrued until each repayment, which the month's end charges.
+# money" stands in for a rich founder; company 2 repays its restructured loan early through the real
+# command, and the banks still lend it nothing on probation.
 printf 'script bank_console.log\r\nschedule on-next-calendar-month scripts/cure.scr\r\n' > scripts/game_start.scr
-printf 'setting difficulty.infinite_money true\r\nbank repay 2 meridian all\r\nbank repay 2 union all\r\nbank info 2\r\n' > scripts/cure.scr
+printf 'setting difficulty.infinite_money true\r\ninsolvency repay 2 first all\r\nbank draw 2 union 10000\r\nbank info 2\r\ninsolvency info 2\r\n' > scripts/cure.scr
 run b runs/a.sav 4000 1
-expect b "Bank: company 1 Meridian Capital: repays" "company 2 did not repay Meridian Capital"
-expect b "Bank: company 1: arrears cured" "company 2's arrears were not cured"
+expect b "Debt: company 1 repays early restructured loan" "company 2 did not repay its restructured loan"
+! grep -a -q "Bank: company 1 Union Commercial Bank: draws" runs/b.log || fail "run b: the Union Commercial Bank lent to a company on probation"
 
 # Round trip: load and dump, save after one tick (no day boundary), load and dump again.
 rm -f scripts/game_start.scr

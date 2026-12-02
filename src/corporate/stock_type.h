@@ -90,6 +90,8 @@ enum class StockRefusal : uint8_t {
 	DividendNotCovered, ///< One quarter of the dividend exceeds the retained earnings: dividends are paid out of profits only.
 	InArrears, ///< The company is in arrears with a bank: it pays no dividends.
 	Pledged, ///< The shares are pledged as security for a debt: they cannot be sold (or cancelled by a merger) until the pledge ends.
+	CourtOrder, ///< An insolvency court order forbids it: on probation no dividends, buybacks or mergers; in proceedings nothing at all.
+	TradingSuspended, ///< The company is in insolvency proceedings: its shares are not traded and it cannot be merged until the court has settled.
 
 	End, ///< End marker.
 };

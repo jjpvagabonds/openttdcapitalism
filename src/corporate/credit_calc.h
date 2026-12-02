@@ -71,6 +71,7 @@ Money GetAnnualInterestCost(const CompanyBalanceSheet &sheet);
 Money GetMonthlyCosts(const CompanyBalanceSheet &sheet);
 int64_t GetLeverage(const CompanyBalanceSheet &sheet);
 int64_t GetLeverageOf(Money net_debt, Money asset_value);
+Money GetCrownOverdraftArrears(const CompanyAccounts &accounts);
 
 /* The rating. */
 
@@ -81,6 +82,7 @@ CreditAssessment AssessCredit(const CreditAssessmentInputs &inputs);
 CreditGrade GetCreditGradeForScore(int score);
 CreditGrade ReviewCreditGrade(CreditGrade current, int score, CreditReviewKind kind);
 CreditGrade CapCreditGradeForArrears(CreditGrade grade, bool in_arrears, uint8_t arrears_months);
+CreditGrade CapCreditGradeForCourt(CreditGrade grade, CreditGrade ceiling);
 int GetCreditUpgradeScore(CreditGrade grade);
 int GetCreditDowngradeScore(CreditGrade grade);
 BasisPoints GetCreditSpread(CreditGrade grade);

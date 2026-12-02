@@ -20,6 +20,7 @@
 #define FINANCE_DIRECTOR_TYPE_H
 
 #include "climate_type.h"
+#include "insolvency_type.h"
 #include "stock_type.h"
 
 /** The character of a finance director. Saved: append only. */
@@ -248,6 +249,23 @@ public:
 struct DirectorDecision {
 	std::vector<DirectorAction> actions{}; ///< The actions, in execution order.
 	DirectorMemory memory{}; ///< The director's memory after the review.
+};
+
+/** What a director sees of its company's standing with the insolvency court (insolvency_func.h). */
+struct DirectorInsolvencyView {
+	InsolvencyRung rung = InsolvencyRung::Solvent; ///< Where the company stands.
+	uint8_t months_to_deadline = 0; ///< Months to the deadline of the current step (the default, for a company in arrears).
+	bool may_file = false; ///< Whether the company may file for restructuring now.
+	Money arrears = 0; ///< What is overdue.
+	Money cash = 0; ///< Cash at hand (negative: an overdraft).
+	Money sellable = 0; ///< What its shareholdings would fetch, which it sells first when it needs cash.
+};
+
+/** What a director does before the court. */
+enum class DirectorCourtDecision : uint8_t {
+	CarryOn, ///< Nothing before the court: review the company as usual.
+	StandAside, ///< The company is in proceedings: the court decides, the director does nothing.
+	File, ///< File for restructuring now.
 };
 
 #endif /* FINANCE_DIRECTOR_TYPE_H */

@@ -20,10 +20,11 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/finance_director*.h/.cpp` | Finance directors of the AI companies (see "Finance director") |
 | `src/corporate/bank_*`, `credit_*`, `bank.cpp`, `credit_market.*` | Banks, credit ratings and the balance sheet (see "Banking and credit") |
 | `src/corporate/bond_*`, `company_loan_*`, `offer_*`, `lien_*`, `pledge_*`, `auction_*`, `debt_*` | Bonds, loans between companies, the offer protocol, liens, auctions and the debt market that ties them to the banks (see "Debt instruments") |
+| `src/corporate/insolvency_*`, `insolvency.cpp`, `restructured_loan_*` | The insolvency ladder: arrears, restructuring, probation, liquidation; restructured loans (see "Insolvency") |
 | `src/corporate/corporate_text.h/.cpp` | Plain-text numbers for logs and the console (`FormatLogPrice/Money/Percent/Multiple`) and `ParseDecimal()` (console and order dialog) |
 | `src/corporate/corporate_gui*.h/.cpp`, `*_gui.cpp` | Windows of the corporate layer and the Corporate menu (see "GUI recipes") |
 | `src/widgets/stock_widget.h`, `climate_widget.h` | Widget enums of the fork's windows |
-| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors), `CPBK` (banks and ratings), `CPDM` (debt market counters), `CPBO` (bonds), `CPCO` (loans between companies), `CPLO` (loan offers), `CPLI` (liens), `CPAU` (auctions) |
+| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors), `CPBK` (banks and ratings), `CPDM` (debt market counters), `CPBO` (bonds), `CPCO` (loans between companies), `CPLO` (loan offers), `CPLI` (liens), `CPAU` (auctions), `CPRL` (restructured loans), `CPIN` (the insolvency court) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
 ## Upstream touchpoints (`git grep -n "MAGNATE:"`)
@@ -47,9 +48,13 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `company_gui.cpp` `GetWidgetString()` (+ include) | `if (CorporateOwnsLoanInterest()) return CorporateGetLoanInterestRateText(...)` | The finance window's "Loan Interest" line shows this month's Crown rate ("2.25% (variable)") instead of the fixed setting. |
 | `economy.cpp` `DoAcquireCompany()` | `static` removed | The stock exchange's merger reuses upstream's acquisition (news, script events, transfer of vehicles, stations, tiles, town ratings, `delete c`). Declared in `stock.cpp`. |
 | `economy.cpp` `CmdBuyCompany()` | `if (hostile_takeover && CorporateBlocksHostileTakeover()) return …;` | With the exchange open, upstream's hostile takeover (buy an AI outright) is refused: control is bought through shares. Bankruptcy sales still work. |
-| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY`, `CMD_BOND`, `CMD_COMPANY_LOAN`, `CMD_COLLATERAL` | The three commands of the exchange; the banks' one; the debt instruments' three. |
-| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"`, `#include "corporate/bank_cmd.h"`, `#include "corporate/debt_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
-| `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console commands `stock`, `bank` and `corporate`. |
+| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY`, `CMD_BOND`, `CMD_COMPANY_LOAN`, `CMD_COLLATERAL`, `CMD_INSOLVENCY` | The three commands of the exchange; the banks' one; the debt instruments' three; the court's one. |
+| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"`, `#include "corporate/bank_cmd.h"`, `#include "corporate/debt_cmd.h"`, `#include "corporate/insolvency_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
+| `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console commands `stock`, `bank`, `debt`, `insolvency` and `corporate`. |
+| `economy.cpp` `CompanyCheckBankrupt()` first line | `if (CorporateOwnsBankruptcy()) return;` | While banking is on the insolvency ladder decides what happens to a company that cannot pay (see "Insolvency"); upstream's countdown, sale offer and deletion never run. With banking off upstream's bankruptcy is untouched. |
+| `economy.cpp` `ChangeOwnershipOfCompanyItems()` first line | `if (new_owner == INVALID_OWNER) CorporateOnCompanyDissolving(old_owner);` | Every deletion passes here with the company still whole (cash, shares, debts) before upstream clears its money: the court pays out the estate of a company it liquidates (`company_dissolving`), and the safety net settles any other removed company's claims. |
+| `economy.cpp` `CmdBuyCompany()` | `if (StringID refusal = CorporateGetCompanyPurchaseRefusal(_current_company); …) return CommandCost(refusal);` | A buyer in arrears or under a court order (proceedings, probation) may not buy a company, a bankrupt one included. |
+| `company_cmd.cpp` `CmdGiveMoney()` | `if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company); …) return CommandCost(refusal);` | A company in arrears or under a court order gives no money away (its creditors' money). |
 | `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. It also writes the daily digest of the corporate state at desync debug level ≥ 1 (see "Multiplayer check"). |
 | `network/network_server.cpp` `NetworkServer_Tick()` | the sync packet is sent **before** the frame packet | Upstream sent the frame first. A client that polls faster than the two packets arrive (the headless client of `dev/multiplayer_check.sh`, whose null video driver never sleeps) played the checked frame before it learnt of the check, missed every check ("Missed frame for sync-test" at `net` level 1), never sent its first ack and was dropped after `max_join_time` ("processing map took too long"). Only the order changed; a GUI client, which reads the network once per tick, gets both packets before it plays the frame either way. `dev/multiplayer_check.sh` is the regression check: without the change its client never joins. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
@@ -595,7 +600,7 @@ cure, default), set the new month's rates (`Reprice()`: base + margin + the spre
 grade), review the lines whose year is up. The quarterly work (`RunQuarter()`, after the dividends):
 review every rating, then every bank's covenants. A merger of the stock exchange moves every facility
 to the acquirer (`TransferDebts()` from `AbsorbCompany()`, next to `current_loan`); a bankruptcy
-sale and a deletion write the debts off (`WriteOff()`), as upstream's loan is lost.
+sale and a deletion write off what the insolvency court's settlement left unpaid (`WriteOff()`).
 
 **Balance sheet = stock fundamentals + breakdown.** One gather: the stock exchange's
 `GatherCompanyFundamentals()` (vehicles at sale value, cash, eight quarters of profit) is the base
@@ -682,8 +687,9 @@ first. Cured when nothing is overdue: news, rating review, the track record rest
 company in arrears with positive cash is never bankrupt; the Crown interest (charged into the
 overdraft, as upstream) can. Upstream's sale at month 7 is priced without any debt
 (`CalculateCompanyValue(c, false)`); the buyer inherits no bank debt (written off with
-`WriteOff()`, logged), nor does a deletion's. M2-B2 replaces this: arrears beyond grace (D) →
-restructuring → liquidation. Since M2-B1 the one record of arrears covers every creditor (banks,
+`WriteOff()`, logged), nor does a deletion's. **Since M2-B2 this applies only with banking off**:
+with banking on `CompanyCheckBankrupt()` returns at once and the insolvency ladder decides (see
+"Insolvency"); an overdraft beyond the Crown's headroom is then arrears to the Crown. Since M2-B1 the one record of arrears covers every creditor (banks,
 bondholders, lending companies): `CreditRecord::in_arrears` is the state at its last update, and
 `IsCompanyInArrears()` / `GetCompanyArrears()` add the instruments' arrears.
 
@@ -711,7 +717,7 @@ the bank's own rules), `GetLenderNameString()`. `credit_func.h`: `GetCompanyBala
 upstream's company value, hostile takeover price and performance rating (tagged hooks), the stock
 exchange's book value, fair value and merger preview (`CompanyFundamentals::debt`), the finance
 directors' spare cash, short-of-capital test and merger cost (`GetCompanyTotalDebt()`), the rating.
-Left on upstream's loan on purpose: the bankruptcy check (see above), the finance window's "Loan"
+Left on upstream's loan on purpose: the bankruptcy check (see above; off while banking is on), the finance window's "Loan"
 line and buttons, the script API (`ScriptCompany::GetLoanAmount()`: the Crown loan, which scripts
 manage), the admin port, the console's `companies`.
 
@@ -904,9 +910,14 @@ refused (above).
 (`TransferCompanyDebts()` → `TransferDebtInstruments()`): bonds, loans made and taken (a loan between
 the two ends), liens given and held (one on the acquirer's own shares lapses), seats in auctions;
 offers are void. A company that ceases to exist (`RemoveCompany(company, successor)`; deletion: no
-successor; bankruptcy sale: the buyer): each lending company takes its collateral (worth what is
-owed), bank liens lapse with the banks' written-off debts, liens on its own shares lapse, bonds and
-loans owed are written off; the loans it made pass to the buyer (sale) or are forgiven (deletion).
+successor; bankruptcy sale: the buyer): while banking is on the insolvency court has already settled
+its claims (see "Insolvency": a sale pays the creditors from the price, a deletion dissolves the
+estate: collateral seized and sold, claims paid by seniority), so `RemoveCompany()` is the safety net
+for what is left: each lending company takes its collateral (worth what is owed), bank liens lapse
+with the banks' written-off debts, liens on its own shares lapse, bonds and loans owed are written
+off; the loans it made pass to the buyer (sale) or **to the public** (deletion; `SellReceivables()`:
+the public pays their value, keeps collecting, and the borrowers keep owing — a lender's end forgives
+nothing).
 
 **For the insolvency ladder (M2-B2).** `GetCompanyDebtClaims(company)` (`DebtMarket::GetClaims()`)
 lists every claim in collection order with creditor, `DebtRef`, seniority (Senior: banks, bonds;
@@ -914,8 +925,8 @@ Junior: loans from companies; the secured part ranks by its liens), principal, o
 payment (date, amount), maturity, liens and collateral value, and `in_default`. The auction facility
 sells any asset with an ordered list of claims (a liquidation passes all claims in seniority order);
 `DebtMarket::Recover()` pays a bank or a company claim from proceeds; `CreditMarket::ReviewArrears()`
-updates the record after. Restructuring will need: a haircut on each claim (a book operation per
-instrument), debt-for-shares (the stock exchange's issue to named holders), and term-out (new maturity).
+updates the record after. M2-B2 built on it: see "Insolvency" (`EndClaim()`, `SeizeAllLiens()`,
+`SellReceivables()`, the restructured loans' book).
 
 **Commands.**
 
@@ -984,6 +995,155 @@ the exchange, the switches). In a real game: `sh dev/debt_scenario.sh` (DEBT SCE
 redemption, a secured loan kept on default, an offer that lapses, a declined request, a pledge to
 Meridian through default and seizure to a contested auction, a pledge to Union, and save → load → save
 identity. By hand: `debt` in the console.
+
+## Insolvency (`insolvency_func.h`, `insolvency_cmd.h`)
+
+The insolvency ladder (M2-B2) replaces upstream's bankruptcy while banking is on: arrears → default →
+restructuring (or liquidation) → probation → recovery. The court is a game-free model like the
+others; it settles by asking the banks, the debt market and the exchange for their own operations
+and returns one `InsolvencySettlement` that the shell applies.
+
+| File | Role |
+|------|------|
+| `insolvency_type.h`, `insolvency_balance.h` | Stages, rungs, actions, refusals, the court record, plan inputs/outputs, the settlement; tunables |
+| `insolvency_calc.*` | Pure formulas: the waterfall (`PayInPriority()`), `PlanRestructuring()` (absolute priority), term-loan capacity and installments, distress, probation ceiling, claw-back, Crown working line, cash reserve, settlement day, the decade rule, the going-concern price |
+| `restructured_loan_type.h`, `restructured_loan_calc.*`, `restructured_loan_book.*` | **Restructured loans**: one loan, many creditors (`RestructuredShare` with seniority), holiday, equal installments paid pro rata, early repayment, a creditor's share sold or ended; served by the debt market after bonds and before company loans |
+| `insolvency_court.*` | `InsolvencyCourt`: records, `CheckFiling()`, `Forecast()`, `OpenRestructuring()`, `Settle()`, `ReviewProbation()`, `OpenLiquidation()`, `StartAuctions()`, `SellCompany()`, `Dissolve()`; `InsolvencyEnvironment` (what it reads of the game) |
+| `insolvency.cpp` + `insolvency_base.h` | The shell: `GameInsolvencyEnvironment`, `ApplyInsolvencySettlement()` (Crown orders, cash flows, then the debt and stock settlements), upstream's sale and deletion, the subsystem `insolvency` (after `debt`) |
+| `insolvency_cmd.*` | `CMD_INSOLVENCY` |
+| `insolvency_query.cpp` | Queries of `insolvency_func.h` |
+| `insolvency_news.cpp`, `insolvency_console.cpp` | Public news and the company's own advice; the console command `insolvency` |
+
+**The ladder and its timing** (monthly, after every company's debt service, in company order):
+
+| Rung | Enters | Lasts | Then |
+|------|--------|-------|------|
+| Arrears | a missed payment to any creditor, or an overdraft beyond what the Crown would still lend (`GetCrownOverdraftArrears()`: max(0, −cash − (max loan − loan))) | 3 months (`CREDIT_DEFAULT_GRACE_MONTHS`); advice every month, scripts get `ScriptEventCompanyInTrouble` a month before | paid: solvent; else the default |
+| Restructuring proceedings | the default, if the company may restructure (none in the last 120 months) | to the first of a month ≥ 28 days on (`GetSettlementDate()`) | the settlement → probation |
+| Filing (`InsolvencyAction::File`) | the company itself, when in distress: in arrears, or more due within 3 months than its cash and Crown headroom | **settled at once**, on exactly the terms `PreviewRestructuring()` showed (`Settle(…, &forecast)`) | probation |
+| Probation | the settlement | 36 months | restrictions end, the Crown lends as before |
+| Liquidation: sale | a default on probation, or one within a decade of the last restructuring | 2 months | sold (upstream's `CMD_BUY_COMPANY`), else auctions |
+| Liquidation: auctions | the sale's end | 1 month | the company is deleted (CCA_DELETE, `CRR_BANKRUPT`) and its estate paid out |
+
+**The settlement** (`PlanRestructuring()`, every claim at once, absolute priority). First the court
+funds the overdraft (it becomes a senior Crown claim with the Crown loan, which is cancelled through a
+`CrownLoanOrder`), seizes every lien and closes the company's auctions with the bids they have. Then:
+(1) cash above a month's costs pays senior claims (banks, bonds, the Crown; the secured part of a
+company loan ranks by its lien) before junior ones, pro rata within a rank; (2) up to 50 % of what is
+left, and no more than half the EBIT can serve, becomes one restructured loan, seniors first (12-month
+holiday, 24–96 equal installments, base + 1 % fixed); (3) the rest is cancelled for new shares worth
+the equity the cancellation creates, less what the old shareholders keep — their equity if it was
+positive, else the 10 % floor of the shares; (4) what the shares cannot pay for is written off, junior
+claims first. A company that could pay therefore gives up control, not its creditors' money. Shares
+for bank and bond claims go to the public float; a lending company receives a holding. With the
+exchange closed nothing converts: only the shortfall that would leave the equity negative is written
+off and the rest is termed out. Worked example (`dev/insolvency_scenario.sh`, company 2): owed 270k
+(Union 172k, Meridian 98k), no cash above its reserve, equity 158k → 135k termed (79 installments of
+about 2,413 from the 13th month, 6.3 %), 135k converted into 8,554 new shares (equity after 293k, so
+the founder goes from 100 % to 54 %), nothing written off. An insolvent company (debt scenario): owed
+522k → 58k termed, 139k converted, 325k written off, the founder keeps the 10 % floor.
+
+**Unlisted companies.** A private company whose creditors receive shares is listed by the court
+(`StockMarket::IssueToCreditors()`), so that the creditors' shares can be sold; a lending rival can
+take control through the conversion (tested). A company without the exchange cannot convert (above).
+
+**The Crown.** Proceedings freeze the maximum loan at the loan; the settlement cancels the loan (its
+claim is settled with the others) and sets a working line of three months' costs (rounded up to the
+loan step) for the probation; its end restores the maximum loan the company had
+(`InsolvencyRecord::max_loan_before`).
+
+**Probation** (`CourtRestriction::Probation` on the credit record; `GetCompanyCourtRestriction()`):
+no dividends, buybacks, mergers or purchases of companies, no borrowing but the Crown's working line
+(`BankRefusal::CourtOrder`, `DebtRefusal::CourtOrder`, `StockRefusal::CourtOrder`), no money given
+away; the rating is capped at CCC, B after a clean year, BB after two. During proceedings the shares
+do not trade (`TradingSuspended`) and nothing can be borrowed or repaid.
+
+**Liquidation.** The court takes back the founder's dividends of the last four quarters (up to the
+negative equity, into the estate), freezes the Crown, and offers the whole company through upstream's
+sale of a bankrupt company at `GetGoingConcernPrice()` (vehicles, holdings at market, loans to others
+at their value, earnings value; less the auction discount). A buyer's price pays the secured creditors
+first, then the rest by seniority, then the shareholders (`SellCompany()`, from the
+`company_acquiring` callback). Unsold: its free holdings and seized collateral are auctioned for a
+month, then the company is deleted; `company_dissolving` (`Dissolve()`) closes the auctions, sells
+what is left to the public at the reserve, passes its loans to others to the public, and pays the
+estate out by seniority and the residual to the shareholders. A single player becomes a spectator
+when the liquidation opens (as after a takeover); clients of a network game when the company goes.
+
+**Upstream's bankruptcy.** `CompanyCheckBankrupt()` returns at once while banking is on: no
+countdown, no sale offer from upstream's own logic, no deletion. What stays: upstream's sale machinery
+(`bankrupt_value`, `bankrupt_asked`, the offers to AIs and humans, `CMD_BUY_COMPANY`), its deletion
+(`CCA_DELETE`), `months_of_bankruptcy` (set to 1 in liquidation, for the admin port and the exchange's
+retirement as bankrupt), `ScriptEventCompanyInTrouble`. With banking off nothing of the ladder runs.
+
+**Removal paths** (every one settled):
+
+| Path | What happens to the company's claims and receivables |
+|------|---------------------------------------------------------|
+| Liquidation sale (`CMD_BUY_COMPANY` on a company in liquidation) | the price pays creditors by seniority, the rest the shareholders; the buyer takes the business free of debts |
+| Upstream's purchase outside the exchange (exchange closed) | as a sale, at upstream's takeover price |
+| The exchange's merger | everything transfers to the acquirer (restructured loans too); a probation does not |
+| Deletion (end of a liquidation, inactivity autoclean, a server's `reset_company`) | `Dissolve()`: liens seized, auctions closed, holdings sold, estate paid by seniority |
+| A lender disappears | its loans and restructured-loan shares pass to the public at their value (`SellReceivables()`); the borrowers keep owing |
+| A defaulter's seized shares pay a dividend | it goes to the creditor under the lien (`PayDividendsOnSeizedShares()`), not to the defaulter |
+
+**Abuses closed** (tests "abuse: …"): a solvent company that defaults loses control, not its debts;
+a friendly junior creditor gets nothing while seniors lose; dividends banked within four quarters are
+clawed back; once per decade; nobody can put another company into the court (only the company files,
+and only in distress); a company on probation cannot merge or buy; a buyer in arrears cannot buy a
+company; nobody can give money away in arrears. **Best remaining:** dividends banked more than four
+quarters before the default, funded by debt the banks were willing to lend (the rating and covenants
+limit it), and the 10 % floor an insolvent founder keeps.
+
+**Commands.**
+
+| Command | Parameters | Actions |
+|---------|------------|---------|
+| `CMD_INSOLVENCY` | `InsolvencyAction action, uint32_t subject, Money amount` | `File` (subject, amount unused), `RepayRestructured` (subject = restructured loan, amount) |
+
+**Queries** (`insolvency_func.h`): `IsInsolvencyLadderActive()`; `GetInsolvencyStatus()` (rung,
+stage, arrears, deadline and months to it, what comes next, whether and when a restructuring is
+possible, why filing is refused, what falls due soon, every restriction and until when, sale price,
+claw-back, restructured debt); `PreviewRestructuring()` (per claim with the creditor named: swept,
+termed, converted, shares, written off; founder stake before/after; every holder's stake after; the
+new loan and its schedule; the claw-back and collateral expected; the settlement day);
+`GetCompaniesForSale(viewer)`; `GetRestructuredLoans()`; `QuoteInsolvencyAction()`;
+`GetInsolvencyRefusalMessage/Reason/Name()`, `GetInsolvencyRungName()`. For other systems:
+`IsCompanyInLiquidation()`, `RecordFounderDividend()`, `GetCompanyPurchaseRefusal()`,
+`GetGiveMoneyRefusal()`, `AdviseInsolvencyArrears()`.
+
+**News and advice.** Public: files, before the court, restructured (who took what), in liquidation,
+assets auctioned, sold, wound up. The company's own advice says each month what happens next and when
+(the default, the settlement, the probation's end), the terms after a settlement, and the claw-back.
+
+**Finance directors (minimum).** `DecideDirectorCourtAction()` files when the default is a month away
+and the cash cannot pay the arrears; otherwise they carry on (a company in court stands aside).
+*For director v2*: `PreviewRestructuring()` to choose between paying and filing, `GetCompaniesForSale()`
+to buy distressed rivals, `GetInsolvencyStatus()` of borrowers before lending.
+*For the GUI task*: a company window panel from `GetInsolvencyStatus()`, a "File for restructuring"
+button with `PreviewRestructuring()` as its confirmation, a list of companies for sale.
+
+**Saves**: `CPIN` (court records), `CPRL` (restructured loans), the credit record's `court` and
+`grade_ceiling` in `CPBK`, `next_restructured` in `CPDM`; `CSV_INSOLVENCY`. Older savegames: every
+company in no proceedings, never restructured.
+
+**Diagnostics** (level 1): `Insolvency: company N <files for restructuring|restructuring proceedings
+opened|restructuring settled|probation ended|liquidation opened|assets at auction|sold as a whole to
+company M|wound up|dividends taken back from the founder>: amount, paid, lost, residual, founder before -> after,
+date`; `Insolvency: company N: the maximum loan is now …`; `Debt: company N restructured loan made|pays
+restructured loan|repays early restructured loan|claim settled by the court:|loan sold to the
+public:`; yearly `Insolvency YYYY: company N: stage …`. Level 2: `Insolvency loaded: …` (round trips,
+the multiplayer digest, the determinism check).
+
+**How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_insolvency_calc.cpp` (waterfall,
+plans for solvent/insolvent/worthless companies and without an exchange, random conservation and
+absolute priority, monotonicity, the court's rules, the schedule, the director's rule),
+`corporate_insolvency_court.cpp` (every claim type at once, filing = preview, a private company,
+probation, relapse into a contested liquidation, a sale, the abuses, removal paths, a merger, a loan's
+service), `corporate_insolvency_shell.cpp` (with real companies: overdraft arrears, filing, purchases,
+deletion, banking off). In a real game: `sh dev/insolvency_scenario.sh` (INSOLVENCY SCENARIO OK; about
+a minute): a filing, recovery and the end of probation; a forced restructuring, relapse and a sale as
+a going concern; a forced restructuring, relapse, a contested auction and dissolution; save → load →
+save identity at every stage. By hand: `insolvency` and `corporate drain <company>` in the console.
 
 ## Finance director (`finance_director_func.h`)
 
@@ -1425,6 +1585,7 @@ grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame
 sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
 sh dev/bank_scenario.sh                                # BANK SCENARIO OK; needs WrightAI in build/bank_scenario/ai
 sh dev/debt_scenario.sh                                # DEBT SCENARIO OK; needs WrightAI in build/debt_scenario/ai
+sh dev/insolvency_scenario.sh                          # INSOLVENCY SCENARIO OK; needs WrightAI in build/insolvency_scenario/ai
 sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~5 min): same seed twice, and play-through
                                                        # versus save -> load in the middle, must end in identical states
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK

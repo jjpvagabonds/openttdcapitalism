@@ -66,6 +66,7 @@ BalanceSheetSummary GetBalanceSheetSummary(const CompanyBalanceSheet &sheet);
 CreditRatingInfo GetCreditRating(CompanyID company, StockQueryBasis basis);
 CreditGrade GetCompanyCreditGrade(CompanyID company);
 BasisPoints GetCompanyCreditValuationAdjustment(CompanyID company);
+CourtRestriction GetCompanyCourtRestriction(CompanyID company);
 StringID GetCreditComponentNameString(CreditComponent component);
 StringID GetCreditComponentLeverString(CreditComponent component);
 

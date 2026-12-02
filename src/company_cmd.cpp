@@ -1319,6 +1319,7 @@ uint32_t CompanyInfrastructure::GetRoadTramTotal(RoadTramType rtt) const
 CommandCost CmdGiveMoney(DoCommandFlags flags, Money money, CompanyID dest_company)
 {
 	if (!_settings_game.economy.give_money) return CMD_ERROR;
+	if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company); refusal != INVALID_STRING_ID) return CommandCost(refusal); // MAGNATE: a company in arrears or under a court order gives nothing away: its creditors come first
 
 	const Company *c = Company::Get(_current_company);
 	CommandCost amount(EXPENSES_OTHER, std::min<Money>(money, 20000000LL));

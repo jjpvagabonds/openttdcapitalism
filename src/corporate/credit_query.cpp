@@ -116,6 +116,18 @@ CreditGrade GetCompanyCreditGrade(CompanyID company)
 }
 
 /**
+ * Get the insolvency court order a company is under (insolvency_court.h), which the banks keep with
+ * its credit record: every system refuses what the order forbids.
+ * @param company The company.
+ * @return The restriction; none while banking is off or for a company that does not exist.
+ */
+CourtRestriction GetCompanyCourtRestriction(CompanyID company)
+{
+	if (CheckBankActor(company) != BankRefusal::None) return CourtRestriction::None;
+	return _credit_market.Get(company).record.court;
+}
+
+/**
  * Get the adjustment of a company's earnings multiple on the stock exchange for its credit grade:
  * the extension point the stock valuation left for the rating (ValuationInputs::credit_adjustment).
  * @param company The company.

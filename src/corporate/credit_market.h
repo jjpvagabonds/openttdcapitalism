@@ -69,6 +69,11 @@ public:
 	BankSettlement WriteOff(CompanyID company);
 	void RemoveCompany(CompanyID company);
 
+	/* The insolvency court's part (insolvency_court.h). */
+	Money EndFacility(CompanyID company, Lender lender);
+	void SetCourtOrder(CompanyID company, CourtRestriction court, CreditGrade ceiling, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
+	void RestartRecord(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
+
 	std::optional<std::string> FindInconsistency() const;
 
 private:

@@ -209,6 +209,17 @@ size_t GetStockPriceHistoryCapacity(StockHistoryPeriod period)
 }
 
 /**
+ * Check whether the stock exchange keeps a company's shares: every company from its founding until it
+ * is merged (the exchange's merger removes it before upstream's acquisition) or removed.
+ * @param company The company.
+ * @return True while the exchange knows it.
+ */
+bool IsStockCompanyRegistered(CompanyID company)
+{
+	return _stock_market.HasCompany(company);
+}
+
+/**
  * Check and price a capital action as #CMD_STOCK_CAPITAL would.
  * @param company The acting company.
  * @param action The action.
@@ -370,6 +381,8 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 	this->fundamentals = request.fundamentals;
 	this->available_cash = request.available_cash;
 	this->market_multiple = request.market_multiple;
+	this->in_arrears = request.in_arrears;
+	this->court = request.court;
 }
 
 /**
@@ -381,7 +394,7 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t amount) const
 {
 	if (this->refusal != StockRefusal::None) return MakeRefusedPreview(this->refusal);
-	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple});
+	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court});
 }
 
 /**
@@ -392,7 +405,7 @@ StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t
 StockRange StockCapitalQuotes::Range(StockCapitalAction action) const
 {
 	if (this->refusal != StockRefusal::None) return StockRange::Refused(this->refusal);
-	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple});
+	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court});
 }
 
 /**
@@ -428,6 +441,8 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::DividendNotCovered: return STR_ERROR_STOCK_DIVIDEND_NOT_COVERED;
 		case StockRefusal::InArrears: return STR_ERROR_STOCK_IN_ARREARS;
 		case StockRefusal::Pledged: return STR_ERROR_STOCK_PLEDGED;
+		case StockRefusal::CourtOrder: return STR_ERROR_INSOLVENCY_COURT_ORDER;
+		case StockRefusal::TradingSuspended: return STR_ERROR_INSOLVENCY_TRADING_SUSPENDED;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -464,6 +479,8 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::DividendNotCovered: return GetString(STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED);
 		case StockRefusal::InArrears: return GetString(STR_STOCK_REFUSAL_IN_ARREARS);
 		case StockRefusal::Pledged: return GetString(STR_STOCK_REFUSAL_PLEDGED);
+		case StockRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_STOCK);
+		case StockRefusal::TradingSuspended: return GetString(STR_INSOLVENCY_REFUSAL_TRADING_SUSPENDED);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }

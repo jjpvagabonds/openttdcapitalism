@@ -67,15 +67,17 @@ static Money SumOtherArrears(const CompanyAccounts &accounts)
 }
 
 /**
- * Check whether a company is in arrears with any creditor: a bank, its bondholders or a company. One
- * record of arrears covers them all: the grade, the grace period and the default.
+ * Check whether a company is in arrears with any creditor: a bank, its bondholders, a company, the
+ * term loan of a restructuring, or the Crown Savings Bank for an overdraft beyond what the Crown loan
+ * could still draw (GetCrownOverdraftArrears(): what drove upstream's bankruptcy countdown). One record
+ * of arrears covers them all: the grade, the grace period and the default.
  * @param credit The company.
  * @param accounts Its figures, with the other debts.
  * @return True when anything is overdue.
  */
 static bool IsInArrearsWithAnyone(const CompanyCredit &credit, const CompanyAccounts &accounts)
 {
-	return HasArrears(credit) || SumOtherArrears(accounts) > 0;
+	return HasArrears(credit) || SumOtherArrears(accounts) > 0 || GetCrownOverdraftArrears(accounts) > 0;
 }
 
 /**
@@ -289,6 +291,9 @@ BankLimit CreditMarket::GetLimit(const CompanyCredit &credit, Lender lender, con
 BankRefusal CreditMarket::GetDrawEligibility(const CompanyCredit &credit, Lender lender, const BankLimit &limit, const CompanyAccounts &accounts) const
 {
 	const LenderProfile &profile = GetLenderProfile(lender);
+	/* In proceedings the court decides; on probation only the Crown's working line is left (insolvency_court.h). */
+	if (credit.record.court == CourtRestriction::Proceedings) return BankRefusal::CourtOrder;
+	if (credit.record.court == CourtRestriction::Probation && !IsUpstreamLoan(lender)) return BankRefusal::CourtOrder;
 	if (!profile.lends_in_arrears && IsInArrearsWithAnyone(credit, accounts)) return BankRefusal::InArrears;
 	if (credit.facilities[to_underlying(lender)].called) return BankRefusal::LoanCalled;
 	if (GetLenderGradeFactor(profile, credit.record.grade) <= 0) return BankRefusal::GradeTooLow;
@@ -528,6 +533,8 @@ BankQuote CreditMarket::QuoteRepay(const BankRequest &request) const
 	const BankFacility &facility = credit.facilities[to_underlying(request.lender)];
 	const bool upstream = IsUpstreamLoan(request.lender);
 	const Money owed = upstream ? request.accounts.crown_loan : facility.drawn;
+	/* In proceedings no creditor is paid ahead of the others: the court pays them all at once. */
+	if (credit.record.court == CourtRestriction::Proceedings) return BankQuote::Refused(BankRefusal::CourtOrder);
 	if (owed <= 0) return BankQuote::Refused(BankRefusal::NothingToRepay);
 	if (upstream && (request.amount < LOAN_INTERVAL || request.amount % LOAN_INTERVAL != 0)) return BankQuote::Refused(BankRefusal::LoanStep);
 	if (request.amount > owed) return BankQuote::Refused(BankRefusal::RepayTooMuch);
@@ -901,6 +908,7 @@ void CreditMarket::Review(CompanyID company, const CompanyAccounts &accounts, co
 	CreditGrade grade = ReviewCreditGrade(kind == CreditReviewKind::Initial ? CreditGrade::End : record.grade, assessment.score, kind);
 	/* The record decides the cap: arrears that began since its last update are not arrears yet (UpdateArrears() reviews again then). */
 	grade = CapCreditGradeForArrears(grade, record.in_arrears, record.arrears_months);
+	grade = CapCreditGradeForCourt(grade, record.grade_ceiling);
 	record.score = static_cast<int16_t>(assessment.score);
 	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) {
 		record.values[i] = assessment.components[i].value;
@@ -1109,6 +1117,68 @@ void CreditMarket::RemoveCompany(CompanyID company)
 }
 
 /**
+ * End a company's facility at a bank because an insolvency court settled the bank's claim (a
+ * restructuring, a sale or a liquidation paid, converted or wrote off what was owed): the principal,
+ * the arrears, the line, any deadline or call and this month's accrual are gone. The Crown Savings
+ * Bank's principal is upstream's loan, which the caller settles; its accrual and the overdraft's end here.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param lender The bank.
+ * @return What was owed to the bank (zero for the Crown Savings Bank, whose principal is upstream's).
+ */
+Money CreditMarket::EndFacility(CompanyID company, Lender lender)
+{
+	if (!this->HasCompany(company) || !IsValidLender(lender)) return 0;
+	CompanyCredit &credit = this->GetMutable(company);
+	BankFacility &facility = credit.facilities[to_underlying(lender)];
+	const Money owed = facility.drawn;
+	const BasisPoints rate = facility.rate;
+	facility = {};
+	facility.rate = rate;
+	if (IsUpstreamLoan(lender)) credit.overdraft_balance_days = 0;
+	return owed;
+}
+
+/**
+ * Set the court order a company is under (insolvency_court.h): its restriction and the best grade it
+ * may be rated while on probation. The rating is reviewed at once, so a lower ceiling takes effect now
+ * and a lifted one lets the score speak again.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param court The restriction.
+ * @param ceiling The best grade allowed; CreditGrade::End for none.
+ * @param accounts Its figures.
+ * @param context The climate and the date.
+ * @param settlement The settlement to add a rating change to.
+ */
+void CreditMarket::SetCourtOrder(CompanyID company, CourtRestriction court, CreditGrade ceiling, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
+{
+	if (!this->HasCompany(company)) return;
+	CreditRecord &record = this->GetMutable(company).record;
+	if (record.court == court && record.grade_ceiling == ceiling) return;
+	record.court = court;
+	record.grade_ceiling = ceiling;
+	this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
+}
+
+/**
+ * Restart a company's record of arrears after a restructuring settled every claim: the company is no
+ * longer in arrears (whatever the record said), and its track record starts again from the settlement.
+ * The rating is reviewed (with the court's ceiling).
+ * @param company The company; nothing happens for an unregistered one.
+ * @param accounts Its figures after the settlement.
+ * @param context The climate and the date.
+ * @param settlement The settlement to add events to.
+ */
+void CreditMarket::RestartRecord(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
+{
+	if (!this->HasCompany(company)) return;
+	this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, context, settlement);
+	CreditRecord &record = this->GetMutable(company).record;
+	record.months_since_arrears = 0;
+	if (!record.in_arrears) record.arrears_months = 0;
+	this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
+}
+
+/**
  * Check every invariant of the market: principals and arrears not negative, arrears within the
  * principal, upstream's loan kept upstream, lines, deadlines and calls only where a bank has them,
  * valid grades.
@@ -1120,6 +1190,8 @@ std::optional<std::string> CreditMarket::FindInconsistency() const
 		if (!this->HasCompany(company)) continue;
 		const CompanyCredit &credit = this->Get(company);
 		if (!IsValidCreditGrade(credit.record.grade)) return fmt::format("company {} has an invalid grade", company);
+		if (to_underlying(credit.record.court) >= to_underlying(CourtRestriction::End)) return fmt::format("company {} has an invalid court order", company);
+		if (credit.record.grade_ceiling != CreditGrade::End && !IsValidCreditGrade(credit.record.grade_ceiling)) return fmt::format("company {} has an invalid grade ceiling", company);
 		for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
 			const BankFacility &facility = credit.facilities[to_underlying(lender)];
 			const LenderProfile &profile = GetLenderProfile(lender);

@@ -295,6 +295,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (single player); max: its cash beyond its loan");
 	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
+	IConsolePrint(CC_HELP, "  corporate drain <company>                    the money cheat takes all its cash (single player; a company that spends everything)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
 	IConsolePrint(CC_HELP, "  corporate speed <percent>                     game speed, as fast forward sets it (also on a network server; 0 = as fast as it goes)");
 }
@@ -442,6 +443,22 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		}
 		AutoRestoreBackup cur_company(_current_company, *company);
 		if (!Command<CMD_MONEY_CHEAT>::Post(Money{*money})) IConsolePrint(CC_ERROR, "Command failed.");
+		return true;
+	}
+	if (verb == "drain" && argv.size() >= 3) {
+		/* Upstream's money cheat takes the company's whole cash: test scenarios of companies in trouble (a company in arrears may not give money away). */
+		const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[2]);
+		if (!company.has_value() || _networking) {
+			IConsolePrint(CC_ERROR, "Usage: corporate drain <company> (single player).");
+			return true;
+		}
+		const Money cash = Company::Get(*company)->money;
+		if (cash <= 0) {
+			IConsolePrint(CC_INFO, "Company {} has no cash.", company->base() + 1);
+			return true;
+		}
+		AutoRestoreBackup cur_company(_current_company, *company);
+		if (!Command<CMD_MONEY_CHEAT>::Post(-cash)) IConsolePrint(CC_ERROR, "Command failed.");
 		return true;
 	}
 	if (verb == "give" && argv.size() >= 5) {

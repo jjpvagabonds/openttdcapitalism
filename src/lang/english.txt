@@ -6511,4 +6511,57 @@ STR_DEBT_NEWS_AUCTION_AWARDED                                   :{BIG_FONT}{BLAC
 STR_DEBT_NEWS_SOLD_TO_PUBLIC                                    :{BIG_FONT}{BLACK}Seized Shares Sold{}{}Nobody bid: {NUM} shares of {RAW_STRING} went to the public for {CURRENCY_LONG}
 STR_DEBT_ADVICE_LOAN_OFFERED                                    :{BIG_FONT}{BLACK}Loan Offered!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers your company a loan of {CURRENCY_LONG} at a fixed rate. Accept it or decline it within a month, or it lapses.
 STR_DEBT_ADVICE_LOAN_REQUESTED                                  :{BIG_FONT}{BLACK}Loan Requested!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} asks your company for a loan of {CURRENCY_LONG} at a fixed rate. Lending to a weak rival can win you its pledged shares, and the rival with them. Answer within a month, or the request lapses.
+# Insolvency ladder: errors
+STR_ERROR_INSOLVENCY_ACTION_FAILED                              :{WHITE}Court order failed...
+STR_ERROR_INSOLVENCY_COURT_ORDER                                :{WHITE}... an insolvency court order forbids this
+STR_ERROR_INSOLVENCY_TRADING_SUSPENDED                          :{WHITE}... the company is in insolvency proceedings: its shares are not traded and it cannot be merged
+STR_ERROR_INSOLVENCY_UNKNOWN_LOAN                               :{WHITE}... no such restructured loan
+STR_ERROR_INSOLVENCY_DISABLED                                   :{WHITE}... banking is switched off: there is no insolvency court
+STR_ERROR_INSOLVENCY_INVALID_COMPANY                            :{WHITE}... invalid company
+STR_ERROR_INSOLVENCY_INVALID_ACTION                             :{WHITE}... the court does not know this order
+STR_ERROR_INSOLVENCY_IN_PROCEEDINGS                             :{WHITE}... the company is in proceedings already
+STR_ERROR_INSOLVENCY_ON_PROBATION                               :{WHITE}... the company is on probation after a restructuring
+STR_ERROR_INSOLVENCY_RESTRUCTURED_RECENTLY                      :{WHITE}... a company is restructured once per decade
+STR_ERROR_INSOLVENCY_NOT_IN_DISTRESS                            :{WHITE}... the company can pay its creditors: the court restructures no company that can
+STR_ERROR_INSOLVENCY_NOTHING_OWED                               :{WHITE}... the company owes nothing
+STR_ERROR_INSOLVENCY_BUYER_IN_ARREARS                           :{WHITE}... a company in arrears buys no company
+STR_ERROR_INSOLVENCY_GIFT_IN_ARREARS                            :{WHITE}... a company in arrears gives no money away: its creditors come first
+STR_ERROR_INSOLVENCY_NOT_ASKED                                  :{WHITE}... the liquidator has not offered this company to you (yet)
+
+# Insolvency ladder: refusals, as sentences for windows and tooltips
+STR_INSOLVENCY_REFUSAL_COURT_ORDER_BANK                         :An insolvency court order forbids it: in proceedings a company neither borrows nor repays (the court pays every creditor at once), and on probation only the Crown Savings Bank lends, up to its working line.
+STR_INSOLVENCY_REFUSAL_COURT_ORDER_DEBT                         :An insolvency court order forbids it: in proceedings a company neither borrows, lends, pledges, bids nor repays; on probation it borrows only against collateral and issues no bonds.
+STR_INSOLVENCY_REFUSAL_COURT_ORDER_STOCK                        :An insolvency court order forbids it: on probation a company pays no dividends, buys back no shares and merges nothing; in proceedings it does nothing on the stock exchange.
+STR_INSOLVENCY_REFUSAL_TRADING_SUSPENDED                        :The company is in insolvency proceedings: its shares are not traded, and nobody can merge it, until the court has decided.
+STR_INSOLVENCY_REFUSAL_UNKNOWN_LOAN                             :The company owes no such restructured loan.
+STR_INSOLVENCY_REFUSAL_DISABLED                                 :Banking is switched off in this game: there is no insolvency court.
+STR_INSOLVENCY_REFUSAL_INVALID_COMPANY                          :There is no such company.
+STR_INSOLVENCY_REFUSAL_INVALID_ACTION                           :The court does not know this order.
+STR_INSOLVENCY_REFUSAL_IN_PROCEEDINGS                           :The company is in proceedings already: the court decides.
+STR_INSOLVENCY_REFUSAL_ON_PROBATION                             :The company is on probation after a restructuring: a default now means liquidation.
+STR_INSOLVENCY_REFUSAL_RESTRUCTURED_RECENTLY                    :A company is restructured at most once in {NUM} years; a default before then means liquidation.
+STR_INSOLVENCY_REFUSAL_NOT_IN_DISTRESS                          :A company may file when it is in arrears, or when what falls due within {NUM} months exceeds its cash and what the Crown Savings Bank would still lend.
+STR_INSOLVENCY_REFUSAL_NOTHING_OWED                             :The company owes nothing: there is nothing to restructure.
+
+# Insolvency ladder: news
+STR_INSOLVENCY_NEWS_FILED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Files for Restructuring!{}{}The court settles at once every claim of its creditors, who were owed {CURRENCY_LONG}
+STR_INSOLVENCY_NEWS_OPENED                                      :{BIG_FONT}{BLACK}{RAW_STRING} Before the Court!{}{}It defaulted on debts of {CURRENCY_LONG}: the court restructures it in {NUM} month{P "" s}
+STR_INSOLVENCY_NEWS_SETTLED                                     :{BIG_FONT}{BLACK}{RAW_STRING} Restructured{}{}Its creditors take new shares worth {CURRENCY_LONG} and lose {CURRENCY_LONG}; its founder now holds {RAW_STRING}
+STR_INSOLVENCY_NEWS_LIQUIDATION                                 :{BIG_FONT}{BLACK}{RAW_STRING} in Liquidation!{}{}The whole company is for sale at {CURRENCY_LONG} for {NUM} month{P "" s}; then its assets are auctioned
+STR_INSOLVENCY_NEWS_AUCTIONS                                    :{BIG_FONT}{BLACK}{RAW_STRING}'s Assets Auctioned{}{}Nobody bought it whole: {NUM} lot{P "" s} from {CURRENCY_LONG} in all, sealed bids for {NUM} month{P "" s}
+STR_INSOLVENCY_NEWS_SOLD                                        :{BIG_FONT}{BLACK}{RAW_STRING} Sold!{}{}{RAW_STRING} paid {CURRENCY_LONG}; the creditors recovered {CURRENCY_LONG} and lost {CURRENCY_LONG}
+STR_INSOLVENCY_NEWS_DISSOLVED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wound Up{}{}Its estate of {CURRENCY_LONG} paid the creditors {CURRENCY_LONG}; they lost {CURRENCY_LONG}, the shareholders got {CURRENCY_LONG}
+
+# Insolvency ladder: advice, shown to the local company only
+STR_INSOLVENCY_ADVICE_ARREARS_RESTRUCTURE                       :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s} or the court restructures your company: your creditors' claims become a long loan and new shares that dilute you, possibly out of control. Until it is paid you pay no dividends and borrow only from the Crown Savings Bank. Raise cash: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan. Or file for restructuring at once: a known settlement now instead of more arrears.
+STR_INSOLVENCY_ADVICE_ARREARS_LIQUIDATE                         :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s}: your company was restructured less than a decade ago, so a default now means liquidation, and your company is sold or wound up. Raise cash at any price: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
+STR_INSOLVENCY_ADVICE_ARREARS_PROBATION                         :{BIG_FONT}{BLACK}In Arrears on Probation!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s} or your company is liquidated: a default on probation is the end. Sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
+STR_INSOLVENCY_ADVICE_LAST_MONTH_RESTRUCTURE                    :{BIG_FONT}{BLACK}One Month to the Court!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is still overdue. Next month the court restructures your company unless it is paid. You can still pay it, or file now to have the settlement sooner.
+STR_INSOLVENCY_ADVICE_LAST_MONTH_LIQUIDATE                      :{BIG_FONT}{BLACK}One Month to Liquidation!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is still overdue. Next month your company is put into liquidation unless it is paid: it may not be restructured again.
+STR_INSOLVENCY_ADVICE_PROCEEDINGS                               :{BIG_FONT}{BLACK}Your Company Is Before the Court{}{}{NORMAL_FONT}{BLACK}In {NUM} month{P "" s} the court settles every claim: as things stand {CURRENCY_LONG} becomes a restructured loan, {CURRENCY_LONG} is paid in new shares (your stake falls from {RAW_STRING} to {RAW_STRING}) and {CURRENCY_LONG} is written off. Pledged assets are auctioned meanwhile. Until then your company does nothing on the capital markets; cash it earns pays the creditors.
+STR_INSOLVENCY_ADVICE_SETTLED                                   :{BIG_FONT}{BLACK}Restructuring Settled{}{}{NORMAL_FONT}{BLACK}You now hold {RAW_STRING} of your company. The restructured loan of {CURRENCY_LONG} asks nothing for {NUM} months, then about {CURRENCY_LONG} a month. For {NUM} months you are on probation: no dividends, buybacks, mergers or unsecured borrowing, the Crown Savings Bank lends only a working line, and your rating is held low until your record is clean. A default within {NUM} years means liquidation.
+STR_INSOLVENCY_ADVICE_PROBATION_ENDED                           :{BIG_FONT}{BLACK}Probation Over{}{}{NORMAL_FONT}{BLACK}Your company may pay dividends, buy back shares, merge and borrow again. Remember: a company is restructured once in {NUM} years.
+STR_INSOLVENCY_ADVICE_LIQUIDATION                               :{BIG_FONT}{BLACK}Your Company Is in Liquidation!{}{}{NORMAL_FONT}{BLACK}It defaulted and may not be restructured again. The liquidator runs it now and offers it to your rivals for {CURRENCY_LONG} for {NUM} month{P "" s}; then its assets are auctioned and the company is removed. Its estate pays the creditors first, the shareholders last. You keep your fortune of {CURRENCY_LONG} and retire with it.
+STR_INSOLVENCY_ADVICE_WOUND_UP                                  :{BIG_FONT}{BLACK}Your Company Is Gone{}{}{NORMAL_FONT}{BLACK}Its estate paid the creditors {CURRENCY_LONG}; the shareholders received {CURRENCY_LONG}. You retire with a fortune of {CURRENCY_LONG} and watch as a spectator.
+STR_INSOLVENCY_ADVICE_CLAWBACK                                  :{BIG_FONT}{BLACK}Dividends Taken Back!{}{}{NORMAL_FONT}{BLACK}The court took {CURRENCY_LONG} back from your fortune: the dividends you banked in the last {NUM} quarters, up to what your creditors would lose. A company that cannot pay its creditors does not pay its founder first.
 ##### MAGNATE END

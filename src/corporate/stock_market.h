@@ -105,6 +105,7 @@ struct StockCapitalRequest {
 	Money available_cash = 0; ///< Cash the company may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
 	bool in_arrears = false; ///< Whether the company is in arrears with a bank: it may then declare no dividend.
+	CourtRestriction court = CourtRestriction::None; ///< An insolvency court order: on probation no dividend or buyback, in proceedings nothing.
 };
 
 /** A trade of a company in another company's shares. */
@@ -115,6 +116,8 @@ struct StockTradeRequest {
 	ShareCount shares{0}; ///< Number of shares.
 	Money available_cash = 0; ///< Cash the trader may spend.
 	ShareCount pledged{0}; ///< Shares of the issuer the trader has pledged as security; they cannot be sold.
+	CourtRestriction trader_court = CourtRestriction::None; ///< The trader's insolvency court order: in proceedings it does not trade.
+	bool issuer_suspended = false; ///< Whether the issuer is in insolvency proceedings: its shares are not traded meanwhile.
 };
 
 /** A merger of a target into its controlling shareholder. */
@@ -125,6 +128,14 @@ struct StockMergerRequest {
 	Money available_cash = 0; ///< Cash the acquirer may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
 	ShareCount acquirer_pledged{0}; ///< Shares of the target the acquirer has pledged: the merger would cancel them, so it is refused while they are pledged.
+	CourtRestriction acquirer_court = CourtRestriction::None; ///< The acquirer's insolvency court order: on probation or in proceedings it merges nothing.
+	bool target_suspended = false; ///< Whether the target is in insolvency proceedings: the court, not a shareholder, decides its fate meanwhile.
+};
+
+/** New shares a court issues to one creditor in a restructuring. */
+struct CreditorShareAllocation {
+	CompanyID holder = CompanyID::Invalid(); ///< The creditor company receiving them as a holding; CompanyID::Invalid() for the public float (a bank's or the bondholders' shares).
+	ShareCount shares{0}; ///< The new shares.
 };
 
 /** What a quarter's dividend of a company came to. */
@@ -133,7 +144,9 @@ struct DividendResult {
 	bool paid = false; ///< Whether it was paid; false for a missed dividend.
 	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash or for arrears.
 	bool in_arrears = false; ///< Whether the company was in arrears with a bank, which stops every dividend.
+	bool court_order = false; ///< Whether an insolvency court order (probation, proceedings) stopped it.
 	Money total = 0; ///< Total payout, paid or not.
+	Money founder = 0; ///< The founder's part of a paid dividend, banked into the fortune.
 	StockSettlement settlement{}; ///< The payments, when paid.
 };
 
@@ -174,11 +187,15 @@ public:
 	void AdvanceMonth();
 	void ShiftQuarter();
 	void RetainQuarterProfit(CompanyID company, Money profit);
-	DividendResult PayDividend(CompanyID company, Money available_cash, bool in_arrears);
+	DividendResult PayDividend(CompanyID company, Money available_cash, bool in_arrears, bool court_order = false);
 	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();
 
 	StockSettlement TransferShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
+	StockSettlement IssueToCreditors(CompanyID company, const std::vector<CreditorShareAllocation> &allocations);
+	StockSettlement PayResidual(CompanyID company, Money amount, LedgerCategory category);
+	StockSettlement TakeFromFortune(CompanyID company, Money amount, LedgerCategory category);
+	Money GetSignedFairEquity(CompanyID company, const CompanyFundamentals &fundamentals, BasisPoints market_multiple) const;
 	StockSettlement SettleAcquisition(CompanyID absorbed, CompanyID acquirer, const RetiredFounder &identity);
 	void RemoveCompany(CompanyID company, const RetiredFounder &identity);
 

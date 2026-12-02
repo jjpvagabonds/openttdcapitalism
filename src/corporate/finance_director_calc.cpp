@@ -1032,3 +1032,22 @@ DirectorDecision DecideDirectorActions(const DirectorSnapshot &snapshot, const D
 {
 	return DirectorReview(snapshot, exchange).Run();
 }
+
+/**
+ * Decide what a director does before the insolvency court, ahead of its review. In proceedings the
+ * court decides and every capital-market action is refused: the director stands aside. A company in
+ * arrears that will default next month (it may still restructure) and cannot raise the arrears from its
+ * cash and the sale of its shareholdings files for restructuring now: the settlement comes a month
+ * sooner, with a month less of arrears, instead of drifting into the court's hands at the default. A
+ * company that may still pay never files, and one that may not restructure (liquidation awaits) cannot.
+ * @param view What the director sees of its company's standing.
+ * @return The decision.
+ */
+DirectorCourtDecision DecideDirectorCourtAction(const DirectorInsolvencyView &view)
+{
+	if (view.rung == InsolvencyRung::Restructuring || view.rung == InsolvencyRung::Liquidation) return DirectorCourtDecision::StandAside;
+	if (view.rung != InsolvencyRung::Arrears || !view.may_file || view.arrears <= 0) return DirectorCourtDecision::CarryOn;
+	if (view.months_to_deadline > DIRECTOR_FILE_MONTHS_BEFORE_DEFAULT) return DirectorCourtDecision::CarryOn;
+	if (std::max<Money>(view.cash, 0) + std::max<Money>(view.sellable, 0) >= view.arrears) return DirectorCourtDecision::CarryOn;
+	return DirectorCourtDecision::File;
+}

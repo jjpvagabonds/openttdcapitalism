@@ -47,6 +47,7 @@ enum class BankRefusal : uint8_t {
 	RepayTooMuch, ///< More than is owed.
 	NotEnoughCash, ///< The company does not have the cash to repay.
 	TooMuchCash, ///< The company's cash would overflow.
+	CourtOrder, ///< An insolvency court order forbids it: no borrowing or repaying in proceedings, only the Crown's working line on probation.
 
 	End, ///< End marker.
 };

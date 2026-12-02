@@ -23,6 +23,11 @@
 static void AddLoanPayment(const CompanyLoan &loan, Money amount, bool interest, DebtSettlement &settlement)
 {
 	AddDebtFlow(settlement, DebtParty::Company, loan.borrower, interest ? LedgerCategory::LoanInterestPaid : LedgerCategory::CompanyLoans, -amount);
+	if (loan.IsHeldByPublic()) {
+		/* Its lender ceased to exist and the public bought the loan (CompanyLoanBook::SellLender()). */
+		AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, amount);
+		return;
+	}
 	AddDebtFlow(settlement, DebtParty::Company, loan.lender, interest ? LedgerCategory::LoanInterestReceived : LedgerCategory::CompanyLoans, amount);
 }
 
@@ -400,6 +405,25 @@ std::vector<uint32_t> CompanyLoanBook::ForgiveLender(CompanyID company, DebtSett
 }
 
 /**
+ * A company ceases to exist while others owe it money: its loans pass to the public, which goes on
+ * collecting them on their terms (the borrowers keep owing). The caller prices them for the lender's
+ * estate (a liquidation's waterfall) and settles their liens: the public auctions collateral, it keeps none.
+ * @param company The lender.
+ * @return The loans sold, ascending, with what was owed on each.
+ */
+std::vector<std::pair<uint32_t, Money>> CompanyLoanBook::SellLender(CompanyID company)
+{
+	std::vector<std::pair<uint32_t, Money>> sold;
+	for (CompanyLoan &loan : this->loans) {
+		if (loan.lender != company) continue;
+		loan.lender = CompanyID::Invalid();
+		loan.keep_collateral = false;
+		sold.emplace_back(loan.id, loan.principal);
+	}
+	return sold;
+}
+
+/**
  * Check every invariant of the book: numbers ascending, distinct parties, amounts not negative,
  * arrears within the principal, a rate, a maturity after the start.
  * @return A description of the first broken invariant, or std::nullopt.
@@ -410,7 +434,8 @@ std::optional<std::string> CompanyLoanBook::FindInconsistency() const
 	for (const CompanyLoan &loan : this->loans) {
 		if (loan.id <= previous || loan.id >= this->next_id) return fmt::format("loan {}: number out of order", loan.id);
 		previous = loan.id;
-		if (loan.lender == loan.borrower || loan.lender >= MAX_COMPANIES || loan.borrower >= MAX_COMPANIES) return fmt::format("loan {}: invalid parties", loan.id);
+		if (loan.lender == loan.borrower || (loan.lender >= MAX_COMPANIES && !loan.IsHeldByPublic()) || loan.borrower >= MAX_COMPANIES) return fmt::format("loan {}: invalid parties", loan.id);
+		if (loan.IsHeldByPublic() && loan.keep_collateral) return fmt::format("loan {}: the public keeps no collateral", loan.id);
 		if (loan.principal < 0 || loan.arrears < 0 || loan.arrears > loan.principal || loan.balance_days < 0) return fmt::format("loan {}: principal {}, arrears {}", loan.id, loan.principal, loan.arrears);
 		if (loan.rate <= 0 || loan.maturity <= loan.start) return fmt::format("loan {}: rate {} or maturity", loan.id, loan.rate.base());
 	}

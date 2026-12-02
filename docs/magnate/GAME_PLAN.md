@@ -324,6 +324,30 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   3. **Liquidation** — rivals may bid for the whole company (vanilla mechanism), otherwise assets
      are auctioned piecemeal. The founder's banked fortune remains as score.
 
+  *As built (M2-B2):* while banking is on the ladder replaces upstream's bankruptcy entirely (with
+  banking off upstream's is untouched). An overdraft beyond what the Crown would still lend counts
+  as arrears to the Crown. The default (three months of arrears) opens restructuring proceedings,
+  settled on the first of a month at least 28 days later; a company may instead file at any time it
+  is in distress (in arrears, or more due within three months than its cash and Crown headroom), and
+  a filing is settled **at once, exactly as the preview showed it**. The haircut is not a fixed
+  30–50 %: it follows from **absolute priority**. Cash above a month's costs pays senior claims
+  first; up to half of what is left becomes one restructured term loan, no more than half of the
+  company's EBIT can serve (24–96 monthly installments after a 12-month holiday, base + 1 %); the
+  rest is cancelled for new shares worth the equity the cancellation creates, less what the old
+  shareholders keep (their positive equity, else a 10 % floor); only what those shares cannot pay
+  for is written off, junior claims first. A company that could pay therefore loses control rather
+  than its creditors losing money. Bank and bond claims' shares go to the public float, a lending
+  company gets a holding (an unlisted company is listed by the court for it); with the exchange
+  closed only the shortfall is written off and the rest is termed out. The founder's dividends of
+  the last four quarters are clawed back up to the negative equity. Probation lasts three years: no
+  dividends, buybacks, mergers or purchases of companies, no borrowing but a Crown working line of
+  three months' costs, rating capped at CCC → B → BB with each clean year. A default on probation,
+  or within a decade of the last restructuring, is liquidation: two months of upstream's sale of the
+  whole company at its going-concern value (secured creditors first), else a month of auctions of
+  its holdings and seized collateral, then the estate pays claims by seniority, the residual goes
+  to the shareholders, and the company is removed through upstream's deletion; a human player
+  becomes a spectator.
+
 **Decisions.** Loans are flexible but variable-rate and callable; bonds are cheap but rigid; equity
 is permanent but dilutive. Each crisis type punishes a different financing mix.
 
@@ -763,6 +787,8 @@ there is something worth fighting over.
 | Credit | Auctions (as built M2-B1) | open one month, sealed bids, reserve = value − 20 %, fee 2 % |
 | Credit | Receivables on the lender's books | owed × recovery by the borrower's grade (100 % to BBB … 25 % at D), or the collateral's forced-sale value, never above face |
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
+| Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after a 12-month holiday at base + 1 %; old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
+| Credit | Liquidation (as built M2-B2) | sale of the whole company 2 months at the auction reserve of its going-concern value; auctions 1 month; claw-back of the founder's dividends of the last 4 quarters |
 | Industry | Purchase premium / resale discount | +10 % / −15 % |
 | Industry | Valuation multiple | 8 × trailing-year operating profit |
 | Industry | Pricing-power threshold / max markup | 50 % of world production / +25 % |

@@ -42,6 +42,8 @@ enum class LedgerCategory : uint8_t {
 	LoanInterestPaid, ///< Interest the company paid on loans from other companies.
 	LoanInterestReceived, ///< Interest the company received on loans to other companies. Not earnings: interest paid in a circle between companies must not create earnings.
 	Auctions, ///< Auctions of seized assets: the price paid by the winner (negative), the proceeds received by the seller (positive).
+	Restructuring, ///< An insolvency court's restructuring: the overdraft it funded, cash it paid to the creditors, dividends it took back from the founder, and the principal of the restructured loan paid (negative) and received by a lending company (positive).
+	Liquidation, ///< A liquidation or a sale of a company by the court: the estate paying its creditors and shareholders (negative), and what they received (positive).
 
 	End, ///< End marker; number of categories.
 };
@@ -81,6 +83,8 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::LoanInterestPaid,  LedgerFlowClass::OperatingExpense, "loan_interest_paid"},
 	{LedgerCategory::LoanInterestReceived, LedgerFlowClass::Capital,       "loan_interest_received"},
 	{LedgerCategory::Auctions,          LedgerFlowClass::Capital,          "auctions"},
+	{LedgerCategory::Restructuring,     LedgerFlowClass::Capital,          "restructuring"},
+	{LedgerCategory::Liquidation,       LedgerFlowClass::Capital,          "liquidation"},
 }};
 
 /**

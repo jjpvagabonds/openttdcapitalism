@@ -16,6 +16,7 @@
 
 #include "../stdafx.h"
 #include "bank_base.h"
+#include "insolvency_func.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -83,6 +84,8 @@ void AnnounceCreditEvent(const CreditEvent &event)
 		case CreditEventKind::ArrearsStarted:
 			/* What is overdue to every creditor (banks, bondholders, companies), not only the banks. */
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company)), NewsType::Economy, NewsStyle::Normal, {});
+			/* The court's deadline and what the company can still do. */
+			if (local) AdviseInsolvencyArrears(event.company);
 			break;
 		case CreditEventKind::Default:
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company), CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});

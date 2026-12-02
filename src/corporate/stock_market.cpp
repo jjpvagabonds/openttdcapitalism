@@ -306,6 +306,7 @@ StockQuote StockMarket::QuoteCapitalAction(const StockCapitalRequest &request) c
 StockQuote StockMarket::QuoteIpo(const StockCapitalRequest &request) const
 {
 	const StockIssuer &issuer = this->Get(request.company);
+	if (request.court == CourtRestriction::Proceedings) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (issuer.listed) return StockQuote::Refused(StockRefusal::AlreadyListed);
 	if (request.fundamentals.quarters < STOCK_IPO_MIN_QUARTERS) return StockQuote::Refused(StockRefusal::AccountsTooShort);
 
@@ -336,6 +337,7 @@ StockQuote StockMarket::QuoteIpo(const StockCapitalRequest &request) const
 StockQuote StockMarket::QuoteIssue(const StockCapitalRequest &request) const
 {
 	const StockIssuer &issuer = this->Get(request.company);
+	if (request.court == CourtRestriction::Proceedings) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (!issuer.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (issuer.months_since_buyback < STOCK_CAPITAL_COOLING_OFF_MONTHS) return StockQuote::Refused(StockRefusal::CapitalCoolingOff);
 
@@ -365,6 +367,8 @@ StockQuote StockMarket::QuoteIssue(const StockCapitalRequest &request) const
 StockQuote StockMarket::QuoteBuyback(const StockCapitalRequest &request) const
 {
 	const StockIssuer &issuer = this->Get(request.company);
+	/* Cash belongs to the creditors before the shareholders while a court order runs. */
+	if (request.court != CourtRestriction::None) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (!issuer.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (issuer.months_since_issue < STOCK_CAPITAL_COOLING_OFF_MONTHS) return StockQuote::Refused(StockRefusal::CapitalCoolingOff);
 
@@ -441,6 +445,7 @@ StockQuote StockMarket::QuoteDividendChange(const StockCapitalRequest &request) 
 	quote.price_after = issuer.GetSettledPrice();
 	if (quote.value > std::max<Money>(issuer.retained_earnings, 0)) quote.refusal = StockRefusal::DividendNotCovered;
 	if (dividend > 0 && request.in_arrears) quote.refusal = StockRefusal::InArrears;
+	if (dividend > 0 && request.court != CourtRestriction::None) quote.refusal = StockRefusal::CourtOrder;
 	return quote;
 }
 
@@ -588,7 +593,7 @@ StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request
 		}
 
 		case StockCapitalAction::SetDividend:
-			if (request.in_arrears) return {0, 0};
+			if (request.in_arrears || request.court != CourtRestriction::None) return {0, 0};
 			return {0, GetLargestDividendCovered(issuer.retained_earnings, issuer.total_shares).base()};
 
 		default:
@@ -606,6 +611,8 @@ StockQuote StockMarket::QuoteTrade(const StockTradeRequest &request) const
 {
 	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 	if (request.trader == request.issuer) return StockQuote::Refused(StockRefusal::OwnShares);
+	if (request.trader_court == CourtRestriction::Proceedings) return StockQuote::Refused(StockRefusal::CourtOrder);
+	if (request.issuer_suspended) return StockQuote::Refused(StockRefusal::TradingSuspended);
 	const StockIssuer &issuer = this->Get(request.issuer);
 	if (!issuer.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (request.action != StockTradeAction::Buy && request.action != StockTradeAction::Sell) return StockQuote::Refused(StockRefusal::InvalidAction);
@@ -674,6 +681,8 @@ StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 {
 	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer)) return StockRange::Refused(StockRefusal::InvalidCompany);
 	if (request.trader == request.issuer) return StockRange::Refused(StockRefusal::OwnShares);
+	if (request.trader_court == CourtRestriction::Proceedings) return StockRange::Refused(StockRefusal::CourtOrder);
+	if (request.issuer_suspended) return StockRange::Refused(StockRefusal::TradingSuspended);
 	const StockIssuer &issuer = this->Get(request.issuer);
 	if (request.action == StockTradeAction::Sell && issuer.holdings[request.trader] > 0 && issuer.holdings[request.trader] <= request.pledged) return StockRange::Refused(StockRefusal::Pledged);
 	const ShareCount free_holding = std::max(issuer.holdings[request.trader] - request.pledged, ShareCount{0});
@@ -759,6 +768,8 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 {
 	if (!this->HasCompany(request.acquirer) || !this->HasCompany(request.target)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 	if (request.acquirer == request.target) return StockQuote::Refused(StockRefusal::OwnShares);
+	if (request.acquirer_court != CourtRestriction::None) return StockQuote::Refused(StockRefusal::CourtOrder);
+	if (request.target_suspended) return StockQuote::Refused(StockRefusal::TradingSuspended);
 	const StockIssuer &target = this->Get(request.target);
 	if (!target.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (!HasMergerControl(target.holdings[request.acquirer], target.total_shares)) return StockQuote::Refused(StockRefusal::NoControl);
@@ -1013,9 +1024,10 @@ void StockMarket::RetainQuarterProfit(CompanyID company, Money profit)
  * @param company The company; must be registered.
  * @param available_cash Cash the company may spend.
  * @param in_arrears Whether the company is in arrears with a bank: a company that does not pay its lenders pays no dividend.
+ * @param court_order Whether an insolvency court order (probation, proceedings) stops its dividends.
  * @return What the dividend came to.
  */
-DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash, bool in_arrears)
+DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash, bool in_arrears, bool court_order)
 {
 	StockIssuer &issuer = this->GetMutable(company);
 	const SharePrice dividend = issuer.dividend_per_share;
@@ -1027,7 +1039,8 @@ DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash,
 		for (const Payout &payout : this->GetPayouts(company, CompanyID::Invalid(), dividend, Rounding::Down)) result.total += payout.amount;
 		result.covered_by_profits = issuer.retained_earnings >= result.total;
 		result.in_arrears = in_arrears;
-		result.paid = result.covered_by_profits && !in_arrears && available_cash >= result.total;
+		result.court_order = court_order;
+		result.paid = result.covered_by_profits && !in_arrears && !court_order && available_cash >= result.total;
 	}
 
 	const bool covered = IsDividendCoveredByEarnings(dividend, issuer.total_shares, issuer.valuation.annual_earnings);
@@ -1043,6 +1056,7 @@ DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash,
 		switch (payout.party) {
 			case StockParty::Founder:
 				issuer.fortune += payout.amount;
+				result.founder += payout.amount;
 				AddFlow(result.settlement, StockParty::Founder, company, payout.amount);
 				break;
 			case StockParty::Public:
@@ -1112,6 +1126,117 @@ StockSettlement StockMarket::TransferShares(CompanyID issuer, CompanyID from, Co
 	}
 	this->ReportStakeChanges(issuer, before, settlement);
 	return settlement;
+}
+
+/**
+ * Issue new shares to the creditors of a company, as an insolvency court converts their claims in a
+ * restructuring (insolvency_court.h): a bank's or the bondholders' shares join the public float, a
+ * lending company's become its holding. No money moves (the claims are cancelled instead). A private
+ * company the court gives outside shareholders is listed by it, at a neutral sentiment as a listing
+ * opens; the issue starts the cooling-off of buybacks. Threshold crossings are reported.
+ * @param company The company; must be registered.
+ * @param allocations The new shares by holder; none may go to the company itself.
+ * @return The threshold crossings.
+ */
+StockSettlement StockMarket::IssueToCreditors(CompanyID company, const std::vector<CreditorShareAllocation> &allocations)
+{
+	StockSettlement settlement;
+	StockIssuer &issuer = this->GetMutable(company);
+	ShareCount total{0};
+	for (const CreditorShareAllocation &allocation : allocations) {
+		assert(allocation.shares >= 0 && allocation.holder != company);
+		if (allocation.shares > 0 && allocation.holder != company) total += allocation.shares;
+	}
+	if (total <= 0) return settlement;
+	const StakeLevels before = GetStakeLevels(issuer);
+	if (!issuer.listed) {
+		/* The market has no opinion of a company the court lists: it trades at its fair value. */
+		issuer.listed = true;
+		issuer.sentiment = {};
+		issuer.pressure.fill(SharePrice{0});
+		issuer.previous_close = SharePrice{0};
+		issuer.daily_closes.clear();
+		issuer.monthly_closes.clear();
+	}
+	for (const CreditorShareAllocation &allocation : allocations) {
+		if (allocation.shares <= 0 || allocation.holder == company) continue;
+		if (allocation.holder == CompanyID::Invalid()) {
+			issuer.public_shares += allocation.shares;
+		} else {
+			issuer.holdings[allocation.holder] += allocation.shares;
+		}
+	}
+	issuer.total_shares += total;
+	issuer.months_since_issue = 0;
+	this->ReportStakeChanges(company, before, settlement);
+	return settlement;
+}
+
+/**
+ * Pay what is left of a company's estate to its shareholders, every share alike (a liquidation or a
+ * sale of the whole company by the court, after every creditor was paid): the founder's part into the
+ * fortune, the public's out of the economy, other companies' part into their cash. The amount is shared
+ * per share rounded down; the public receives what the rounding leaves, so exactly the amount is paid.
+ * @param company The company; must be registered.
+ * @param amount What is left for the shareholders.
+ * @param category The ledger category of the payments (the company pays, holders receive).
+ * @return The payments.
+ */
+StockSettlement StockMarket::PayResidual(CompanyID company, Money amount, LedgerCategory category)
+{
+	StockSettlement settlement;
+	if (amount <= 0) return settlement;
+	StockIssuer &issuer = this->GetMutable(company);
+	const SharePrice per_share{MulDivSaturating(static_cast<int64_t>(amount), SHARE_PRICE_SCALE, issuer.total_shares.base(), Rounding::Down)};
+	Money paid = 0;
+	for (const Payout &payout : this->GetPayouts(company, CompanyID::Invalid(), per_share, Rounding::Down)) {
+		if (payout.party == StockParty::Founder) {
+			this->GetMutable(company).fortune += payout.amount;
+			AddFlow(settlement, StockParty::Founder, company, payout.amount);
+			paid += payout.amount;
+		} else if (payout.party == StockParty::Company) {
+			settlement.flows.push_back({StockParty::Company, payout.company, category, payout.amount});
+			paid += payout.amount;
+		}
+	}
+	AddFlow(settlement, StockParty::Public, CompanyID::Invalid(), amount - paid);
+	settlement.flows.push_back({StockParty::Company, company, category, -amount});
+	return settlement;
+}
+
+/**
+ * Take money from a founder's banked fortune into the company: an insolvency court claws back the
+ * dividends the founder banked shortly before the company failed. No shares are issued for it.
+ * @param company The company; must be registered.
+ * @param amount What is taken; at most the fortune.
+ * @param category The ledger category of the company's receipt.
+ * @return The two flows.
+ */
+StockSettlement StockMarket::TakeFromFortune(CompanyID company, Money amount, LedgerCategory category)
+{
+	StockSettlement settlement;
+	StockIssuer &issuer = this->GetMutable(company);
+	const Money taken = std::min(std::max<Money>(amount, 0), issuer.fortune);
+	if (taken <= 0) return settlement;
+	issuer.fortune -= taken;
+	AddFlow(settlement, StockParty::Founder, company, -taken);
+	settlement.flows.push_back({StockParty::Company, company, category, taken});
+	return settlement;
+}
+
+/**
+ * Get what a company's equity is worth at the exchange's valuation, without the floor at zero the fair
+ * value has: book value plus the earnings value. Negative when the debts exceed the assets and the
+ * earnings. An insolvency court ranks shareholders after creditors by it.
+ * @param company The company; must be registered.
+ * @param fundamentals Its fundamentals now.
+ * @param market_multiple Price/earnings multiple of the market.
+ * @return The equity; may be negative.
+ */
+Money StockMarket::GetSignedFairEquity(CompanyID company, const CompanyFundamentals &fundamentals, BasisPoints market_multiple) const
+{
+	const Valuation valuation = this->Value(company, fundamentals, market_multiple);
+	return valuation.book_value + GetEarningsValue(valuation.annual_earnings, valuation.multiple);
 }
 
 /**

@@ -112,6 +112,18 @@ void SettleBoughtOutPledges(CompanyID issuer, SharePrice price)
 	ApplyDebtSettlement(_debt_market.SettleBoughtOutShares(issuer, price, _credit_market, env, GetCreditContext()));
 }
 
+/**
+ * Pay the dividend on seized shares of a company to the creditors that seized them (their auctions
+ * still run, but what the shares earn belongs to the debts they secure).
+ * @param issuer The company whose dividend was paid.
+ * @param dividend The dividend per share.
+ */
+void PayDividendsOnSeizedShares(CompanyID issuer, SharePrice dividend)
+{
+	if (!IsBankingEnabled()) return;
+	ApplyDebtSettlement(_debt_market.ApplySeizedDividends(issuer, dividend, _credit_market));
+}
+
 /* Bonds. */
 
 /**
@@ -620,6 +632,7 @@ StringID GetDebtRefusalMessage(DebtRefusal refusal)
 		STR_ERROR_DEBT_REPAY_TOO_MUCH, STR_ERROR_DEBT_INVALID_SECURITY, STR_ERROR_DEBT_NOT_ENOUGH_FREE_ASSETS, STR_ERROR_DEBT_NO_PLEDGES_TAKEN, STR_ERROR_DEBT_TOO_MANY_LIENS,
 		STR_ERROR_DEBT_UNKNOWN_LIEN, STR_ERROR_DEBT_NOT_RELEASABLE, STR_ERROR_DEBT_LIEN_SEIZED, STR_ERROR_DEBT_COLLATERAL_NEEDED, STR_ERROR_DEBT_UNKNOWN_AUCTION,
 		STR_ERROR_DEBT_AUCTION_CLOSED, STR_ERROR_DEBT_BELOW_RESERVE, STR_ERROR_DEBT_EXCLUDED_BIDDER, STR_ERROR_DEBT_NO_BID,
+		STR_ERROR_INSOLVENCY_COURT_ORDER, STR_ERROR_INSOLVENCY_UNKNOWN_LOAN,
 	};
 	return to_underlying(refusal) < MESSAGES.size() ? MESSAGES[to_underlying(refusal)] : STR_ERROR_DEBT_INVALID_ACTION;
 }
@@ -673,6 +686,8 @@ std::string GetDebtRefusalReason(DebtRefusal refusal)
 		case DebtRefusal::BelowReserve: return GetString(STR_DEBT_REFUSAL_BELOW_RESERVE);
 		case DebtRefusal::ExcludedBidder: return GetString(STR_DEBT_REFUSAL_EXCLUDED_BIDDER);
 		case DebtRefusal::NoBid: return GetString(STR_DEBT_REFUSAL_NO_BID);
+		case DebtRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_DEBT);
+		case DebtRefusal::UnknownRestructuredLoan: return GetString(STR_INSOLVENCY_REFUSAL_UNKNOWN_LOAN);
 		default: return GetString(STR_DEBT_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -690,6 +705,7 @@ std::string_view GetDebtRefusalName(DebtRefusal refusal)
 		"too many offers", "unknown offer", "not addressee", "not proposer", "offer expired", "terms changed", "borrower downgraded", "rate below base rate",
 		"unknown loan", "not borrower", "nothing to repay", "repay too much", "invalid security", "not enough free assets", "no pledges taken", "too many liens",
 		"unknown lien", "not releasable", "lien seized", "collateral needed", "unknown auction", "auction closed", "below reserve", "excluded bidder", "no bid",
+		"court order", "unknown restructured loan",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }

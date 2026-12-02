@@ -59,6 +59,7 @@
 #include "corporate/stock_cmd.h" // MAGNATE: command traits of the stock exchange
 #include "corporate/bank_cmd.h" // MAGNATE: command traits of the banks
 #include "corporate/debt_cmd.h" // MAGNATE: command traits of bonds, loans between companies, collateral and auctions
+#include "corporate/insolvency_cmd.h" // MAGNATE: command traits of the insolvency court
 #include "misc/endian_buffer.hpp"
 #include "string_func.h"
 

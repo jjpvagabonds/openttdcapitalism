@@ -88,6 +88,16 @@ const PledgeAssets &GameDebtEnvironment::GetAssets() const
 }
 
 /**
+ * Get the court order a company is under (insolvency_court.h), from its credit record.
+ * @param company The company.
+ * @return The restriction; none for a company the banks do not know.
+ */
+CourtRestriction GameDebtEnvironment::GetCourt(CompanyID company) const
+{
+	return this->banks.HasCompany(company) ? this->banks.Get(company).record.court : CourtRestriction::None;
+}
+
+/**
  * Get the classes of pledgeable assets of the game: shareholdings (industries join in M3).
  * @return The classes.
  */
@@ -128,6 +138,7 @@ std::string_view GetDebtEventName(DebtEventKind kind)
 		"pays interest of loan", "repays loan", "repays in full loan", "debt written off:", "loan forgiven:",
 		"pledges as lien", "lien released:", "collateral seized under lien", "lender keeps collateral of loan", "auction opened:", "bids in auction", "withdraws its bid in auction",
 		"auction won:", "auction sold to the public:", "auction cancelled:", "lien lapsed:", "proceeds paid from",
+		"restructured loan made", "pays restructured loan", "repays early restructured loan", "claim settled by the court:", "loan sold to the public:", "dividend on seized shares paid to creditor under lien",
 	};
 	return to_underlying(kind) < NAMES.size() ? NAMES[to_underlying(kind)] : "invalid";
 }
@@ -173,7 +184,7 @@ static void CheckDebtConsistency(std::string_view when)
 static void DumpDebtMarket(std::vector<std::string> &lines)
 {
 	const DebtMarket &m = _debt_market;
-	lines.push_back(fmt::format("Debt loaded: next bond {} loan {} offer {} lien {} auction {}", m.bonds.next_id, m.loans.next_id, m.offers.next_id, m.liens.next_id, m.auctions.next_id));
+	lines.push_back(fmt::format("Debt loaded: next bond {} loan {} offer {} lien {} auction {} restructured {}", m.bonds.next_id, m.loans.next_id, m.offers.next_id, m.liens.next_id, m.auctions.next_id, m.restructured.next_id));
 	for (const Bond &b : m.bonds.bonds) {
 		lines.push_back(fmt::format("Debt loaded: bond {} issuer {} face {} coupon {} term {} dates {}/{}/{}/{}/{} overdue {}/{}", b.id, b.issuer, b.face, b.coupon.base(), b.term_years,
 				b.issued, b.accrual_start, b.period_start, b.next_coupon, b.maturity, b.coupons_overdue, b.principal_overdue));
@@ -199,6 +210,11 @@ static void DumpDebtMarket(std::vector<std::string> &lines)
 		for (const AuctionBid &b : a.bids) bids += fmt::format(" {}:{}:{}", b.bidder, b.amount, b.placed);
 		lines.push_back(fmt::format("Debt loaded: auction {} reason {} asset {}:{}:{} seller {} lien {} reserve {} dates {}/{} claims[{} ] bids[{} ]", a.id, to_underlying(a.reason),
 				to_underlying(a.asset.kind), a.asset.issuer, a.asset.quantity, a.seller, a.lien, a.reserve, a.opened, a.closes, claims, bids));
+	}
+	for (const RestructuredLoan &l : m.restructured.loans) {
+		std::string shares;
+		for (const RestructuredShare &s : l.shares) shares += fmt::format(" {}:{}:{}/{}:{}:{}", to_underlying(s.creditor.kind), to_underlying(s.creditor.lender), s.creditor.company, to_underlying(s.seniority), s.principal, s.arrears);
+		lines.push_back(fmt::format("Debt loaded: restructured loan {} debtor {} dates {}/{}/{} rate {} months {} shares[{} ]", l.id, l.debtor, l.start, l.first_payment, l.maturity, l.rate.base(), l.arrears_months, shares));
 	}
 }
 

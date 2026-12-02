@@ -11,6 +11,9 @@ add_test_files(
     corporate_debt_market.cpp # MAGNATE: debt market scenario and exploit tests
     corporate_debt_shell.cpp # MAGNATE: debt instruments commands and shell tests
     corporate_finance_director.cpp # MAGNATE: finance director decision and shell tests
+    corporate_insolvency_calc.cpp # MAGNATE: insolvency ladder formula tests
+    corporate_insolvency_court.cpp # MAGNATE: insolvency court scenario, conservation and exploit tests
+    corporate_insolvency_shell.cpp # MAGNATE: insolvency command, hooks and removal path tests
     corporate_ledger.cpp # MAGNATE: corporate ledger tests
     corporate_offer.cpp # MAGNATE: offer protocol tests
     corporate_settings.cpp # MAGNATE: corporate settings registration tests

@@ -30,6 +30,8 @@
 #include "finance_director_calc.h"
 #include "finance_director_func.h"
 #include "finance_director_log.h"
+#include "insolvency_cmd.h"
+#include "insolvency_func.h"
 #include "stock_calc.h"
 #include "stock_cmd.h"
 #include "stock_func.h"
@@ -344,6 +346,42 @@ static void DeclineLoanOffers(CompanyID id, std::string_view personality)
 }
 
 /**
+ * Let a director act before the insolvency court (DecideDirectorCourtAction()): stand aside while its
+ * company is in proceedings, file for restructuring when its arrears are out of reach a month before
+ * the default. Executed as the company's own command.
+ * @param c The company.
+ * @param personality The director's personality, for the log.
+ * @return True when the director goes on to review the company; false when the court decides.
+ */
+static bool ActBeforeCourt(const Company *c, std::string_view personality)
+{
+	const InsolvencyStatus status = GetInsolvencyStatus(c->index, StockQueryBasis::Now);
+	if (!status.active) return true;
+	DirectorInsolvencyView view;
+	view.rung = status.rung;
+	view.months_to_deadline = status.months_to_deadline;
+	view.may_file = status.file_refusal == InsolvencyRefusal::None;
+	view.arrears = status.arrears;
+	view.cash = c->money;
+	view.sellable = GetStockHoldingsMarketValue(c->index);
+	switch (DecideDirectorCourtAction(view)) {
+		case DirectorCourtDecision::StandAside:
+			Debug(corporate, 2, "Director {} ({}): stands aside, the court decides ({})", c->index, personality, GetInsolvencyRungName(status.rung));
+			return false;
+		case DirectorCourtDecision::File: {
+			Debug(corporate, 1, "Director {} ({}): files for restructuring - {} overdue, default in {} month(s), cash {} and shareholdings {} cannot pay it", c->index, personality,
+					FormatLogMoney(view.arrears), view.months_to_deadline, FormatLogMoney(view.cash), FormatLogMoney(view.sellable));
+			AutoRestoreBackup cur_company(_current_company, c->index);
+			const CommandCost result = Command<CMD_INSOLVENCY>::Do(DoCommandFlags{DoCommandFlag::Execute}, InsolvencyAction::File, uint32_t{0}, Money{0});
+			if (result.Failed()) Debug(corporate, 0, "Director {} ({}): filing for restructuring failed after the court allowed it", c->index, personality);
+			return false;
+		}
+		default:
+			return true;
+	}
+}
+
+/**
  * Review one AI company: decide, remember, and execute the actions in order. Every action is
  * logged at debug level 1 with its reason; an action the exchange refuses (which the decision
  * rules should never produce) is logged and skipped. Loan offers addressed to the company are declined.
@@ -353,6 +391,7 @@ static void ReviewCompany(const Company *c)
 {
 	const CompanyID id = c->index;
 	DirectorState &state = _director_states.Get(id);
+	if (!ActBeforeCourt(c, GetDirectorPersonalityName(state.personality))) return;
 	DeclineLoanOffers(id, GetDirectorPersonalityName(state.personality));
 	const GameDirectorExchange exchange(id);
 	const DirectorSnapshot snapshot = BuildSnapshot(c, state, exchange);

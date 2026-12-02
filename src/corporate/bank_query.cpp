@@ -59,13 +59,32 @@ Money GetCompanyDebtBesidesLoan(CompanyID company)
 }
 
 /**
- * Get what a company owes that is overdue, to any creditor.
+ * Get the part of a company's overdraft the Crown Savings Bank's headroom does not cover, which is
+ * overdue to the Crown (GetCrownOverdraftArrears()).
+ * @param company The company.
+ * @return The overdraft in arrears; zero without banking or for a company that does not exist.
+ */
+Money GetCompanyOverdraftArrears(CompanyID company)
+{
+	if (CheckBankActor(company) != BankRefusal::None) return 0;
+	const Company *c = Company::Get(company);
+	CompanyAccounts accounts;
+	accounts.cash = c->money;
+	accounts.available_cash = GetAvailableMoney(company);
+	accounts.crown_loan = c->current_loan;
+	accounts.crown_limit = c->GetMaxLoan();
+	return GetCrownOverdraftArrears(accounts);
+}
+
+/**
+ * Get what a company owes that is overdue, to any creditor: the banks (the Crown for an overdraft
+ * beyond its headroom included), the bondholders, lending companies and the term loan of a restructuring.
  * @param company The company.
  * @return Its arrears; zero without banking.
  */
 Money GetCompanyArrears(CompanyID company)
 {
-	return _credit_market.GetArrears(company) + GetCompanyInstrumentArrears(company);
+	return _credit_market.GetArrears(company) + GetCompanyInstrumentArrears(company) + GetCompanyOverdraftArrears(company);
 }
 
 /**
@@ -310,6 +329,7 @@ StringID GetBankRefusalMessage(BankRefusal refusal)
 		case BankRefusal::RepayTooMuch: return STR_ERROR_BANK_REPAY_TOO_MUCH;
 		case BankRefusal::NotEnoughCash: return STR_ERROR_CURRENCY_REQUIRED;
 		case BankRefusal::TooMuchCash: return STR_ERROR_BANK_TOO_MUCH_CASH;
+		case BankRefusal::CourtOrder: return STR_ERROR_INSOLVENCY_COURT_ORDER;
 		default: return STR_ERROR_BANK_INVALID_ACTION;
 	}
 }
@@ -358,6 +378,7 @@ std::string GetBankRefusalReason(BankRefusal refusal, Lender lender)
 		case BankRefusal::RepayTooMuch: return GetString(STR_BANK_REFUSAL_REPAY_TOO_MUCH, bank);
 		case BankRefusal::NotEnoughCash: return GetString(STR_BANK_REFUSAL_NOT_ENOUGH_CASH);
 		case BankRefusal::TooMuchCash: return GetString(STR_BANK_REFUSAL_TOO_MUCH_CASH);
+		case BankRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_BANK);
 		default: return GetString(STR_BANK_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -372,7 +393,7 @@ std::string_view GetBankRefusalName(BankRefusal refusal)
 	static constexpr std::array<std::string_view, to_underlying(BankRefusal::End)> NAMES{
 		"allowed", "banking disabled", "invalid company", "invalid bank", "invalid action", "invalid amount", "loan step", "maximum loan",
 		"grade too low", "in arrears", "loan called", "no asset value", "above limit", "breaches covenant", "nothing to repay", "repay too much",
-		"not enough cash", "too much cash",
+		"not enough cash", "too much cash", "court order",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }

@@ -412,6 +412,34 @@ CreditGrade CapCreditGradeForArrears(CreditGrade grade, bool in_arrears, uint8_t
 }
 
 /**
+ * Apply a court order's ceiling to a grade: a company on probation after a restructuring is rated
+ * no better than the ceiling, which rises with its clean record (insolvency_calc.h).
+ * @param grade The grade.
+ * @param ceiling The best grade allowed; CreditGrade::End for no ceiling.
+ * @return The grade.
+ */
+CreditGrade CapCreditGradeForCourt(CreditGrade grade, CreditGrade ceiling)
+{
+	if (!IsValidCreditGrade(ceiling)) return grade;
+	return GetWorseCreditGrade(grade, ceiling);
+}
+
+/**
+ * Get the part of a company's overdraft that the Crown Savings Bank does not cover: the negative cash
+ * beyond what upstream's loan could still draw. It is overdue to the Crown, so a company whose cash
+ * stays below what it could borrow is in arrears like one that misses a payment. This is exactly what
+ * upstream's bankruptcy countdown counted (money - loan < -maximum loan).
+ * @param accounts The company's figures (available cash, the Crown loan and its maximum).
+ * @return The overdraft in arrears; zero while the cash, or the Crown's headroom, covers it.
+ */
+Money GetCrownOverdraftArrears(const CompanyAccounts &accounts)
+{
+	if (accounts.available_cash >= 0) return 0;
+	const Money headroom = std::max<Money>(accounts.crown_limit - accounts.crown_loan, 0);
+	return std::max<Money>(-accounts.available_cash - headroom, 0);
+}
+
+/**
  * Get the rating spread of a grade: what the lenders that price by rating add to their rate.
  * @param grade The grade.
  * @return The spread per year; the D spread for an invalid grade.

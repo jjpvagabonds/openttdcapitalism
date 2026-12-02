@@ -96,6 +96,7 @@ struct StockPosition {
 class PledgeableAssetClass;
 
 CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
+bool IsStockCompanyRegistered(CompanyID company);
 /** Fundamentals of every company, by company. */
 using CompanyFundamentalsTable = TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID>;
 CompanyFundamentalsTable GatherAllCompanyFundamentals();
@@ -138,6 +139,8 @@ private:
 	CompanyFundamentals fundamentals{}; ///< Its fundamentals, gathered once.
 	Money available_cash = 0; ///< Cash it may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	bool in_arrears = false; ///< Whether it is in arrears (no dividend).
+	CourtRestriction court = CourtRestriction::None; ///< Its insolvency court order.
 };
 
 StringID GetStockRefusalMessage(StockRefusal refusal);

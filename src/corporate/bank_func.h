@@ -33,6 +33,7 @@ Money GetCompanyTotalDebt(CompanyID company);
 Money GetCompanyBankDebt(CompanyID company);
 Money GetCompanyDebtBesidesLoan(CompanyID company);
 Money GetCompanyArrears(CompanyID company);
+Money GetCompanyOverdraftArrears(CompanyID company);
 bool IsCompanyInArrears(CompanyID company);
 Money GetCompanyMonthlyInterest(CompanyID company);
 BasisPoints GetBankRateCharged(CompanyID company, Lender lender);

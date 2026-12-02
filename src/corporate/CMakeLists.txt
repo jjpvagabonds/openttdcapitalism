@@ -82,6 +82,20 @@ add_files(
     finance_director_log.h
     finance_director_type.h
     founders_league_gui.cpp
+    insolvency.cpp
+    insolvency_balance.h
+    insolvency_base.h
+    insolvency_calc.cpp
+    insolvency_calc.h
+    insolvency_cmd.cpp
+    insolvency_cmd.h
+    insolvency_console.cpp
+    insolvency_court.cpp
+    insolvency_court.h
+    insolvency_func.h
+    insolvency_news.cpp
+    insolvency_query.cpp
+    insolvency_type.h
     ledger.cpp
     ledger_base.h
     ledger_calc.cpp
@@ -96,6 +110,11 @@ add_files(
     pledge_asset.h
     pledge_shares.cpp
     pledge_shares.h
+    restructured_loan_book.cpp
+    restructured_loan_book.h
+    restructured_loan_calc.cpp
+    restructured_loan_calc.h
+    restructured_loan_type.h
     stock.cpp
     stock_balance.h
     stock_base.h

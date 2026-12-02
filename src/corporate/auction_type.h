@@ -24,6 +24,7 @@
 /** Why an asset is auctioned. The numeric values are saved: append only. */
 enum class AuctionReason : uint8_t {
 	Seizure, ///< A creditor seized a pledged asset.
+	Liquidation, ///< A company in liquidation sells its assets; the proceeds go to its estate, which pays its creditors in order of seniority.
 
 	End, ///< End marker.
 };

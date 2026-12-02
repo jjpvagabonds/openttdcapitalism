@@ -356,6 +356,44 @@ void BondBook::WriteOff(CompanyID issuer, DebtSettlement &settlement)
 }
 
 /**
+ * Pay the bondholders of a bond from proceeds the issuer received (a court's cash sweep, a
+ * liquidation's waterfall, a sale's price): overdue coupons first, then the face value, without the
+ * checks of a redemption. The bond stays until the court ends it (Remove()).
+ * @param id The bond.
+ * @param amount What is to be paid; at most what is owed is taken.
+ * @param settlement The settlement to add the payment to.
+ * @return What was paid.
+ */
+Money BondBook::Recover(uint32_t id, Money amount, DebtSettlement &settlement)
+{
+	Bond *bond = this->FindMutable(id);
+	if (bond == nullptr || amount <= 0) return 0;
+	const Money to_coupons = std::min(amount, bond->coupons_overdue);
+	const Money to_face = std::min(amount - to_coupons, bond->face);
+	bond->coupons_overdue -= to_coupons;
+	bond->face -= to_face;
+	bond->principal_overdue = std::min(std::max<Money>(bond->principal_overdue - to_face, 0), bond->face);
+	AddDebtFlow(settlement, DebtParty::Company, bond->issuer, LedgerCategory::BondCoupons, -to_coupons);
+	AddDebtFlow(settlement, DebtParty::Company, bond->issuer, LedgerCategory::BondPrincipal, -to_face);
+	AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, to_coupons + to_face);
+	return to_coupons + to_face;
+}
+
+/**
+ * End a bond because a court settled the bondholders' claim (paid, converted or wrote it off).
+ * @param id The bond.
+ * @return What was owed on it.
+ */
+Money BondBook::Remove(uint32_t id)
+{
+	const Bond *bond = this->Find(id);
+	if (bond == nullptr) return 0;
+	const Money owed = bond->face + bond->coupons_overdue;
+	std::erase_if(this->bonds, [id](const Bond &b) { return b.id == id; });
+	return owed;
+}
+
+/**
  * Check every invariant of the book: numbers ascending and below the next number, amounts not
  * negative, the overdue principal within the face value, a term on offer, a schedule in order.
  * @return A description of the first broken invariant, or std::nullopt.

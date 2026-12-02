@@ -142,6 +142,13 @@ static constexpr BasisPoints DIRECTOR_DEFENCE_DIVIDEND_RAISE{2'500};
 /** Months between two dividend rises in defence (a year). */
 static constexpr uint8_t DIRECTOR_DEFENCE_DIVIDEND_INTERVAL_MONTHS = 12;
 
+/**
+ * Months before the default at which a director in arrears that cannot raise the cash files for
+ * restructuring itself: a settlement a month earlier, with a month less of arrears, instead of the
+ * court's at the default. Never sooner: a company that may still pay its arrears does not file.
+ */
+static constexpr uint8_t DIRECTOR_FILE_MONTHS_BEFORE_DEFAULT = 1;
+
 /** How one personality behaves. */
 struct DirectorProfile {
 	DirectorPersonality personality; ///< The personality described; must equal the row's position in #_director_profiles.

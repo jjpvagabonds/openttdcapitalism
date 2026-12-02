@@ -27,6 +27,7 @@
 #include "../corporate/corporate_save_version.h"
 #include "../corporate/debt_base.h"
 #include "../corporate/finance_director_base.h"
+#include "../corporate/insolvency_base.h"
 #include "../corporate/ledger_base.h"
 #include "../corporate/stock_base.h"
 
@@ -748,6 +749,8 @@ static const SaveLoad _bank_company_desc[] = {
 	SLE_VARNAME(CompanyCredit, record.arrears_months, "arrears_months", SLE_UINT8),
 	SLE_VARNAME(CompanyCredit, record.arrears_since, "arrears_since", SLE_INT32),
 	SLE_VARNAME(CompanyCredit, record.in_arrears, "in_arrears", SLE_BOOL),
+	SLE_VARNAME(CompanyCredit, record.court, "court", SLE_UINT8),
+	SLE_VARNAME(CompanyCredit, record.grade_ceiling, "grade_ceiling", SLE_UINT8),
 };
 
 /**
@@ -780,6 +783,7 @@ struct CPBKChunkHandler : ChunkHandler {
 			CompanyCredit &credit = _credit_market.companies.Create(company);
 			SlObject(&credit, slt);
 			if (to_underlying(credit.record.grade) >= CREDIT_GRADE_COUNT) SlErrorCorrupt("Invalid credit grade in CPBK");
+			if (to_underlying(credit.record.court) >= to_underlying(CourtRestriction::End) || to_underlying(credit.record.grade_ceiling) > CREDIT_GRADE_COUNT) SlErrorCorrupt("Invalid court order in CPBK");
 		}
 	}
 };
@@ -791,6 +795,7 @@ static const SaveLoad _debt_market_desc[] = {
 	SLEG_VAR("next_offer", _debt_market.offers.next_id, SLE_UINT32),
 	SLEG_VAR("next_lien", _debt_market.liens.next_id, SLE_UINT32),
 	SLEG_VAR("next_auction", _debt_market.auctions.next_id, SLE_UINT32),
+	SLEG_VAR("next_restructured", _debt_market.restructured.next_id, SLE_UINT32),
 };
 
 /**
@@ -813,7 +818,7 @@ struct CPDMChunkHandler : ChunkHandler {
 		if (SlIterateArray() == -1) SlErrorCorrupt("Missing CPDM entry");
 		SlGlobList(slt);
 		if (SlIterateArray() != -1) SlErrorCorrupt("Too many CPDM entries");
-		for (uint32_t next : {_debt_market.bonds.next_id, _debt_market.loans.next_id, _debt_market.offers.next_id, _debt_market.liens.next_id, _debt_market.auctions.next_id}) {
+		for (uint32_t next : {_debt_market.bonds.next_id, _debt_market.loans.next_id, _debt_market.offers.next_id, _debt_market.liens.next_id, _debt_market.auctions.next_id, _debt_market.restructured.next_id}) {
 			if (next < DEBT_FIRST_ID) SlErrorCorrupt("Invalid counter in CPDM");
 		}
 	}
@@ -902,7 +907,8 @@ struct CPCOChunkHandler : ChunkHandler {
 		while (SlIterateArray() != -1) {
 			CompanyLoan &loan = _debt_market.loans.loans.emplace_back();
 			SlObject(&loan, slt);
-			if (loan.id < DEBT_FIRST_ID || loan.lender >= MAX_COMPANIES || loan.borrower >= MAX_COMPANIES) SlErrorCorrupt("Invalid loan in CPCO");
+			/* A lender of CompanyID::Invalid() is the public, which bought the loan when its lender ceased to exist. */
+			if (loan.id < DEBT_FIRST_ID || (loan.lender >= MAX_COMPANIES && !loan.IsHeldByPublic()) || loan.borrower >= MAX_COMPANIES) SlErrorCorrupt("Invalid loan in CPCO");
 		}
 	}
 };
@@ -1104,6 +1110,128 @@ struct CPAUChunkHandler : ChunkHandler {
 	}
 };
 
+/** The share of a restructured loan being saved or loaded. */
+static RestructuredShare _sl_restructured_share;
+
+/** The creditors' shares of a restructured loan, in their order. */
+class SlRestructuredShares : public DefaultSaveLoadHandler<SlRestructuredShares, RestructuredLoan> {
+public:
+	/** Fields of one share. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("creditor_kind", _sl_restructured_share.creditor.kind, SLE_UINT8),
+		SLEG_VAR("creditor_lender", _sl_restructured_share.creditor.lender, SLE_UINT8),
+		SLEG_VAR("creditor_company", _sl_restructured_share.creditor.company, SLE_UINT8),
+		SLEG_VAR("seniority", _sl_restructured_share.seniority, SLE_UINT8),
+		SLEG_VAR("principal", _sl_restructured_share.principal, SLE_INT64),
+		SLEG_VAR("arrears", _sl_restructured_share.arrears, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(RestructuredLoan *loan) const override
+	{
+		SlSetStructListLength(loan->shares.size());
+		for (const RestructuredShare &share : loan->shares) {
+			_sl_restructured_share = share;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(RestructuredLoan *loan) const override
+	{
+		const size_t count = SlGetStructListLength(UINT16_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_restructured_share = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (to_underlying(_sl_restructured_share.creditor.kind) >= to_underlying(CreditorKind::End) || to_underlying(_sl_restructured_share.seniority) >= to_underlying(DebtSeniority::End)) SlErrorCorrupt("Invalid share in CPRL");
+			loan->shares.push_back(_sl_restructured_share);
+		}
+	}
+};
+
+/** Description of a restructured loan. */
+static const SaveLoad _restructured_loan_desc[] = {
+	SLE_VAR(RestructuredLoan, id, SLE_UINT32),
+	SLE_VAR(RestructuredLoan, debtor, SLE_UINT8),
+	SLE_VAR(RestructuredLoan, start, SLE_INT32),
+	SLE_VAR(RestructuredLoan, first_payment, SLE_INT32),
+	SLE_VAR(RestructuredLoan, maturity, SLE_INT32),
+	SLE_VAR(RestructuredLoan, rate, SLE_INT32),
+	SLE_VAR(RestructuredLoan, arrears_months, SLE_UINT8),
+	SLEG_STRUCTLIST("shares", SlRestructuredShares),
+};
+
+/** Every term loan a restructuring left. Absent from savegames before #CSV_INSOLVENCY: there are none. */
+struct CPRLChunkHandler : ChunkHandler {
+	CPRLChunkHandler() : ChunkHandler('CPRL', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.restructured.loans, _restructured_loan_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_restructured_loan_desc);
+		while (SlIterateArray() != -1) {
+			RestructuredLoan &loan = _debt_market.restructured.loans.emplace_back();
+			SlObject(&loan, slt);
+			if (loan.id < DEBT_FIRST_ID || loan.debtor >= MAX_COMPANIES) SlErrorCorrupt("Invalid restructured loan in CPRL");
+		}
+	}
+};
+
+/** Description of a company's standing with the insolvency court. */
+static const SaveLoad _insolvency_record_desc[] = {
+	SLE_VAR(InsolvencyRecord, stage, SLE_UINT8),
+	SLE_VAR(InsolvencyRecord, phase, SLE_UINT8),
+	SLE_VAR(InsolvencyRecord, voluntary, SLE_BOOL),
+	SLE_VAR(InsolvencyRecord, opened, SLE_INT32),
+	SLE_VAR(InsolvencyRecord, deadline, SLE_INT32),
+	SLE_VAR(InsolvencyRecord, probation_until, SLE_INT32),
+	SLE_VAR(InsolvencyRecord, restructured, SLE_INT32),
+	SLE_VAR(InsolvencyRecord, sale_price, SLE_INT64),
+	SLE_VAR(InsolvencyRecord, max_loan_before, SLE_INT64),
+	SLE_VAR(InsolvencyRecord, max_loan_frozen, SLE_BOOL),
+	SLE_VARNAME(InsolvencyRecord, founder_dividends[0], "founder_dividends_0", SLE_INT64),
+	SLE_VARNAME(InsolvencyRecord, founder_dividends[1], "founder_dividends_1", SLE_INT64),
+	SLE_VARNAME(InsolvencyRecord, founder_dividends[2], "founder_dividends_2", SLE_INT64),
+	SLE_VARNAME(InsolvencyRecord, founder_dividends[3], "founder_dividends_3", SLE_INT64),
+	SLE_VAR(InsolvencyRecord, clawed_back, SLE_INT64),
+};
+static_assert(INSOLVENCY_CLAWBACK_QUARTERS == 4, "save every quarter of the founders' dividends");
+
+/**
+ * The insolvency court: one entry per company, indexed by #CompanyID. Savegames before #CSV_INSOLVENCY
+ * lack it: every company is in no proceedings and was never restructured.
+ */
+struct CPINChunkHandler : ChunkHandler {
+	CPINChunkHandler() : ChunkHandler('CPIN', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_insolvency_record_desc);
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (!_insolvency_court.HasCompany(company)) continue;
+			SlSetArrayIndex(company.base());
+			SlObject(&_insolvency_court.records.Get(company), _insolvency_record_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_insolvency_record_desc);
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			if (index >= MAX_COMPANIES) SlErrorCorrupt("Invalid company in CPIN");
+			const CompanyID company{static_cast<CompanyID::BaseType>(index)};
+			if (_insolvency_court.HasCompany(company)) SlErrorCorrupt("Duplicate company in CPIN");
+			InsolvencyRecord &record = _insolvency_court.records.Create(company);
+			SlObject(&record, slt);
+			if (to_underlying(record.stage) >= to_underlying(InsolvencyStage::End) || to_underlying(record.phase) >= to_underlying(LiquidationPhase::End)) SlErrorCorrupt("Invalid stage in CPIN");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
@@ -1117,6 +1245,8 @@ static const CPCOChunkHandler CPCO;
 static const CPLOChunkHandler CPLO;
 static const CPLIChunkHandler CPLI;
 static const CPAUChunkHandler CPAU;
+static const CPRLChunkHandler CPRL;
+static const CPINChunkHandler CPIN;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
@@ -1131,6 +1261,8 @@ static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPLO,
 	CPLI,
 	CPAU,
+	CPRL,
+	CPIN,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);
