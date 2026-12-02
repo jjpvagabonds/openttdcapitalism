@@ -592,6 +592,24 @@ gave up control; aggressive: sooner and with more cash). The director never spen
 or the cash its transport business needs. The script API is extended later so script AIs can take
 these decisions themselves.
 
+*As built (M2-C2, director v2):* the director lives in the credit economy through ten rule modules run in a
+fixed priority (distress, liquidity, obligations, answers, defence, capital structure, board meeting,
+takeovers, lending, investments) over one budget (own money, cash at hand beyond the reserve and the
+escrow, borrowing room below the personality's debt ceiling), so no two rules spend the same money. Each
+personality has a debt target per phase of the cycle (conservative 10–15 % of the asset value, opportunist
+10–40 %, raider 25–50 %) and a ceiling (25 / 45 / 60 %). It supplies capital in tranches when the script AI
+has spent its cash and its Crown loan and the business earns more on its vehicles than the debt costs (a
+bond while rates are low and the company may sell one, else the cheapest bank, Meridian only for the bold,
+else a rival's loan), takes it back when cash piles up, pays down to the target late in a boom, keeps its
+maturities apart and refinances them in good time, and keeps clear of Meridian's covenants. Cash-rich
+directors lend idle cash to rivals that would take it (unsecured to sound ones, against shares to weaker ones;
+a company that declined is not asked again for a year) and answer offers and requests on their merits; raiders borrow to build stakes, lend to weak rivals to win
+them, bid for auction lots of their targets, buy companies in liquidation and launch tender offers priced
+from the bankers' estimate below what control is worth to them, raising in a contest and withdrawing when
+outbid; boards fight cheap bids and let shareholders decide on generous ones. Passive directors still
+borrow, lend and invest but never prey. In arrears the director cures first (the Crown, holdings, the
+founder's fortune) or files when nothing can pay. See DEV_NOTES "Finance director".
+
 ### 5.11 Interface
 
 * One new main-toolbar menu, **Corporate**, opening: Stock Exchange, Banking, Industries,
@@ -818,6 +836,9 @@ there is something worth fighting over.
 | Credit | Liquidation (as built M2-B2) | sale of the whole company 2 months at the auction reserve of its going-concern value; auctions 1 month; claw-back of the founder's dividends of the last 4 quarters |
 | Credit | Material default (as built M2-C1) | trivial arrears ≤ max(£1,000, 1 % of a quarter's costs) collected; free holdings sold before a default; no accrual or collection during proceedings |
 | Stock | Tender offers (as built M2-C1) | from 25 %; premium ≥ 10 % over the market; ≥ 5 % of the shares; open 3 months; rival/raise step 3 %, 3 raises, answer window to the month after next, contest ≤ 6 months; fee 1 %, failure cost 1 %, a year's wait; public: 20 % at the reservation price + 2.5 % per 1 % premium, ≤ 95 %, noise ±10 %; loyalty = record bonus + ½ rating adjustment, ±10 %; price moves ≤ 90 % towards the offer by its chance |
+| AI | Director debt target by phase (recovery / expansion / boom / recession / depression) and ceiling, of the asset value (as built M2-C2) | conservative 15/15/10/10/10 % ≤ 25 %; opportunist 40/35/10/20/30 % ≤ 45 %; raider 50/45/25/30/45 % ≤ 60 %; +5 % when aggressive |
+| AI | Director credit (as built M2-C2) | a tranche of two cash reserves when the script AI spent its cash and Crown loan and earns its rate plus 5 / 3 / 0 %; bonds while the base rate ≤ 6 / 5 / 8 %; lends 40 / 25 / 0 % of spare cash (≥ 4 reserves) to BBB / BB (to B against 150 % in shares), 0.5 % below the borrower's bank; a raider lends ≤ 30 % of a B–CCC rival's value |
+| AI | Director tender offers (as built M2-C2) | for 55 % on condition of control, at the lowest price the bankers give 65 % (raider) / 80 % (opportunist), never above fair + 30 % / 15 %; interest cover ≥ 3× afterwards; 12 months between deals; boards fight bids below fair + 40 / 20 / 30 % |
 | Industry | Purchase premium / resale discount | +10 % / −15 % |
 | Industry | Valuation multiple | 8 × trailing-year operating profit |
 | Industry | Pricing-power threshold / max markup | 50 % of world production / +25 % |
@@ -852,3 +873,16 @@ priority when both want to act; multiplayer etiquette settings (e.g. disabling c
 or offensive units on public servers); whether an earnings surprise should be measured against an
 extrapolated trend rather than the trailing mean (in M1-F soaks a growing company's news is good
 news quarter after quarter, and listed prices sit 2–8 % above fair value on average).
+
+Findings to act on, from the M2 director simulations (eight 45-year games):
+
+* **Idle cash keeps the credit economy small.** Script AIs accumulate far more money than they
+  can spend, so they borrow little, stay rated AAA and almost never reach the insolvency ladder
+  in free play. This is stock OpenTTD's late-game weakness showing through. Industry purchases
+  (M3), crises (M4) and taxes (M5) are the intended answers; re-run the director simulations and
+  re-tune after M3 rather than forcing distress through director rules now.
+* **Merger cash timing** (decided, to implement in the M2 review): a company with control may
+  count the target's own cash towards the buy-out of the minority, because the merger is one
+  transaction and the acquirer already controls that cash.
+* **Contested tenders never arise**, because a first bidder who already holds 45–50 % cannot be
+  beaten. Revisit with diplomacy (M7: white knights by treaty).

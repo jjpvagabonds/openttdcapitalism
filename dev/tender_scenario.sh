@@ -12,8 +12,10 @@
 #   C  company 4 also bids for company 5 on condition of control (it may not withdraw while it is the best
 #      offer); company 6 (the player's company) answers as a white knight with a higher unconditional
 #      offer; the raider raises, the knight raises again (which extends the close); the finance directors
-#      are switched on and company 3's director tenders its holding of company 5 to both offers; the knight
-#      wins, the raider is outbid.
+#      are switched on the day before A and B close and company 3's director tenders its holding of company
+#      5 to both offers; the knight wins, the raider is outbid. Company 1 merges company 2 the month A
+#      closes: its director, a cash-rich one, would otherwise repay the bank and release the pledge first
+#      (as it should), and the merger would have no pledged shares to settle.
 # Save -> load -> save must give an identical dump of the corporate layer with offers open and after the
 # merger. Prints TENDER SCENARIO OK. Company ids of the console start at 1, those of the log at 0. The
 # money cheat stands in for rich founders, so the scenario does not depend on the AIs' fortunes. The last
@@ -98,11 +100,11 @@ run setup runs/start.sav $((30 * 31 * TICKS_PER_DAY)) 1
 # The offers (a scheduled script runs before the economy's day: the economy date is the last of the month
 # before), numbered in the order of their launch: #1 A, #2 B, #3 the raider's for company 5, #4 the knight's.
 # The raider may not withdraw while its offer is the best; a month later the white knight answers, the
-# raider raises, a second offer for the same target is refused, and the finance directors are switched on.
+# raider raises and a second offer for the same target is refused.
 month_l() {
 	case "$1" in
 		1) printf 'tender launch 1 2 min+2500 max control meridian max\r\ntender launch 4 3 min max control\r\ntender launch 4 5 min+500 max control\r\ntender withdraw 4 3\r\ntender info\r\n' ;;
-		2) printf 'tender launch 6 5 min+1000 max none\r\ntender raise 4 3 min same same\r\ntender launch 4 3 min max control\r\nsetting corporate.finance_director true\r\ntender info 3\r\n' ;;
+		2) printf 'tender launch 6 5 min+1000 max none\r\ntender raise 4 3 min same same\r\ntender launch 4 3 min max control\r\ntender info 3\r\n' ;;
 	esac
 }
 chain l 2
@@ -110,12 +112,14 @@ printf 'script tender_console.log\r\nschedule on-next-calendar-month scripts/l1.
 run offers runs/setup.sav $((45 * TICKS_PER_DAY)) 1
 roundtrip offers
 
-# The contest: the knight raises again the day before A and B close (which extends C's close by a month);
-# after B failed, company 4 waits before bidding for company 3 again; then C closes.
+# The contest: the knight raises again the day before A and B close (which extends C's close by a month), and
+# the finance directors are switched on; after A succeeded company 1 merges company 2, whose shares it
+# pledged to Meridian Capital, and after B failed company 4 waits before bidding for company 3 again; then C
+# closes.
 month_c() {
 	case "$1" in
-		1) printf 'tender raise 6 4 min same same\r\ntender info\r\n' ;;
-		2) printf 'tender launch 4 3 min max control\r\ntender info\r\n' ;;
+		1) printf 'tender raise 6 4 min same same\r\nsetting corporate.finance_director true\r\ntender info\r\n' ;;
+		2) printf 'tender info\r\nstock merge 1 2\r\nstock info\r\ntender launch 4 3 min max control\r\n' ;;
 		3) printf 'tender info\r\n' ;;
 	esac
 }
@@ -124,10 +128,10 @@ printf 'script tender_console.log\r\nschedule on-next-calendar-month scripts/c1.
 run contest runs/offers.sav $((80 * TICKS_PER_DAY)) 1
 roundtrip contest
 
-# C has closed; company 1 merges company 2, whose shares it pledged to Meridian Capital.
+# C has closed, company 2 is gone.
 month_m() {
 	case "$1" in
-		1) printf 'tender info\r\nstock merge 1 2\r\nstock info\r\n' ;;
+		1) printf 'tender info\r\nstock info\r\n' ;;
 		2) printf 'tender info\r\n' ;;
 	esac
 }

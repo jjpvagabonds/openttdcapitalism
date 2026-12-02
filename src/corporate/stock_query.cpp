@@ -342,7 +342,8 @@ StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasi
 	if (!Company::IsValidID(target)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 
 	StockQuote quote = _stock_market.QuoteMerger(MakeStockMergerRequest(acquirer, target, basis));
-	if (quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
+	/* The vehicle limits refuse a merger whatever the cash: they are said first, so nobody raises cash for a merger that cannot be. */
+	if ((quote.IsAllowed() || quote.refusal == StockRefusal::NotEnoughCash) && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
 	return quote;
 }
 
@@ -361,7 +362,7 @@ StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target, Stock
 	if (!Company::IsValidID(target)) return MakeRefusedPreview(StockRefusal::InvalidCompany);
 
 	StockOrderPreview preview = _stock_market.PreviewMerger(MakeStockMergerRequest(acquirer, target, basis));
-	if (preview.quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) {
+	if ((preview.quote.IsAllowed() || preview.quote.refusal == StockRefusal::NotEnoughCash) && !CheckTakeoverVehicleLimit(acquirer, target)) {
 		StockOrderPreview refused;
 		refused.quote = preview.quote;
 		refused.quote.refusal = StockRefusal::VehicleLimit;

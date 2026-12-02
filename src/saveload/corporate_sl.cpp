@@ -582,6 +582,11 @@ static const SaveLoad _finance_director_desc[] = {
 	SLE_VARNAME(DirectorState, memory.months_since_dividend_cut, "months_since_dividend_cut", SLE_UINT8),
 	SLE_VARNAME(DirectorState, memory.months_since_defence, "months_since_defence", SLE_UINT8),
 	SLEG_STRUCTLIST("months_held", SlDirectorHoldings),
+	SLE_VARNAME(DirectorState, memory.months_since_borrowing, "months_since_borrowing", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_since_bond, "months_since_bond", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_since_deal, "months_since_deal", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.months_since_loan_offer, "months_since_loan_offer", SLE_UINT8),
+	SLE_VARNAME(DirectorState, memory.loan_offer_to, "loan_offer_to", SLE_UINT8),
 };
 
 /**

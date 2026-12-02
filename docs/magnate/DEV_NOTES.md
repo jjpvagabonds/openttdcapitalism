@@ -234,7 +234,7 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    `CmdFoo(DoCommandFlags{DoCommandFlag::Execute}, …)` under an `AutoRestoreBackup` of
    `_current_company` (see `src/tests/corporate_stock_shell.cpp`).
 8. Game-loop code (the finance director) runs a command with `Command<CMD_FOO>::Do(DoCommandFlags{DoCommandFlag::Execute}, …)`
-   under a backup of `_current_company` (`ExecuteDirectorAction()` in `finance_director.cpp`), as
+   under a backup of `_current_company` (`ExecuteDirectorAction()` in `finance_director_act.cpp`), as
    upstream's autoreplace (`CallVehicleTicks()`) and towns do: every client runs it in the same tick,
    nothing goes over the network. Players' actions are `Post`ed. `Do()` runs the test run first.
 
@@ -449,6 +449,9 @@ no broken invariant.
   move to the acquirer, then upstream's `DoAcquireCompany()` absorbs it. Upstream's hostile
   takeover is blocked while the exchange is open; a bankruptcy sale writes the shares off and gives
   the target's holdings to the buyer. A deleted company's holdings return to the public float.
+  Upstream's vehicle limits refuse a merger whatever the cash: since M2-C2 `QuoteStockMerger()` and
+  `PreviewStockMerger()` say `VehicleLimit` before `NotEnoughCash`, so nobody (a director drawing on a bank)
+  raises cash for a merger that cannot be (the soaks showed a raider borrowing and repaying every month).
 * Merger of the local player's company (`ExecuteStockMerger()`): upstream's acquisition would switch
   a single player into another company (`ChangeOwnershipOfCompanyItems()`, "cheated to AI
   company"), so the shell makes the player a spectator first; in a network game upstream itself
@@ -752,18 +755,15 @@ liquidity …, track record …); debt crown … at …, union …, meridian …
 quarters …; arrears …`. Level 2: every quarterly review, the loaded state (`Bank loaded: …`).
 `grep -a "Credit 19\|Credit 20" newgame.log` gives the yearly lines.
 
-**Finance directors (minimum change).** They see the total debt (spare cash, short of capital,
-merger cost) and the arrears (`DirectorOwnCompany::arrears`: a company in arrears *needs cash*, sells
-investments for at least the arrears, and its dividend is cut — the exchange's dividend range is
-0–0). The variable interest is in the operating costs that size the reserve. They never borrow from
-Union or Meridian (script AIs keep using the Crown loan through upstream's commands), so an AI company
-gets into arrears only by inheriting a borrower in a merger. *For director v2*: everything a borrowing
-rule needs is a query — `GetBankFacilityTerms()` (available, rate, covenant headroom, review date),
-`PreviewBankAction()` (the grade after and whether a bank calls), `GetBankActionRange()`,
-`GetCreditRating()` (`cash_for_upgrade`, `repayment_for_upgrade`), `GetCompanyMonthlyInterest()`;
-borrow through `CMD_BANK_FACILITY` like any other director action. The debt instruments (bonds,
-loans between companies, pledges, auctions) are in "Debt instruments" below, with what director v2
-needs for them.
+**Finance directors** (v2, M2-C2; see "Finance director"). They see the total debt (spare cash, short
+of capital, merger cost) and the arrears (a company in arrears cures them before anything else). They
+draw on the Union and Meridian (`CMD_BANK_FACILITY`) for the business when the script AI has spent its
+cash and its Crown loan, for deals, and to meet a debt that falls due; they repay the dearest bank when
+cash piles up, pay down to their cycle's target, and pay Meridian down before its covenants break. What
+they read: `GetBankFacilityTerms()` (available, rate, dues, covenant headroom), `PreviewBankAction()`
+(the grade afterwards, a call it would provoke), `GetCompanyBalanceSheet()` (asset value, EBIT, vehicles,
+the year's interest), `GetCompanyCreditGrade()`. Script AIs keep using the Crown loan through upstream's
+commands; the directors draw on it only to cure arrears.
 
 *Soaks* (M2-A: 45 years, seeds 4242, 1234 and 777, an 8×8 map, four named AIs — WrightAI,
 CluelessPlus, NoNoCAB, CluelessPlus —, banking on and off; `Credit YYYY` lines). Every new company
@@ -983,16 +983,14 @@ from company A to company B outside the market`; yearly `Debt YYYY: company N: b
 …, lent … worth …, … liens, … open offers, arrears …`. Level 2: the loaded state (`Debt loaded: …`),
 which the round-trip checks and the multiplayer digest compare.
 
-**Finance directors (minimum change).** They see bonds and company loans in the total debt and the
-arrears, never sell pledged shares (the trade range excludes them), and decline every loan offer or
-request addressed to their company at their monthly review (`DeclineLoanOffers()`; logged `Director N
-(…): declines loan offer #id …`). *For director v2*: answering offers needs `GetLoanOffers()`
-(terms, `accept_refusal`), `PreviewCompanyLoanAction()` (borrower's grade after), the lender's view
-`GetCompanyLoans()` (`value_to_lender`); issuing bonds `GetBondTermsOnOffer()` and
-`PreviewBondAction()` with the maturity ladder (refinancing risk); bidding `GetAuctions()` (value now
-against reserve, stake, `bid_refusal`) — a raider should value a lot by the stake it adds (a takeover
-route); pledging `PreviewCollateralAction()`. Execute through the three commands with
-`Command<>::Do()` as for the exchange.
+**Finance directors** (v2, M2-C2; see "Finance director"). They sell bonds (`GetBondTermsOnOffer()`,
+`PreviewBondAction()`) for the business or to term out bank debt while rates suit, keep the maturities apart
+and refinance one within two years of maturity (`GetCompanyBonds()`, `GetDebtMaturityLadder()`); offer
+loans to rivals, ask for them, and answer every offer and request addressed to them on its merits
+(`GetLoanOffers()` with `accept_refusal`, `GetCompanyLoans()`, `QuoteCompanyLoanAction()`); pledge free
+investments for a bank limit the business needs and release pledges nothing needs (`GetCompanyLiens()`,
+`PreviewCollateralAction()`); bid for auction lots below value, or for a raid's stake above it
+(`GetAuctions()`). They never sell pledged shares (the trade range excludes them).
 
 **How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_bond.cpp` (coupon build-up,
 accrual over leap years and month ends, premium, fee, cap, refusals, issue → coupons → maturity,
@@ -1147,10 +1145,14 @@ new loan and its schedule; the claw-back and collateral expected; the settlement
 assets auctioned, sold, wound up. The company's own advice says each month what happens next and when
 (the default, the settlement, the probation's end), the terms after a settlement, and the claw-back.
 
-**Finance directors (minimum).** `DecideDirectorCourtAction()` files when the default is a month away
-and the cash cannot pay the arrears; otherwise they carry on (a company in court stands aside).
-*For director v2*: `PreviewRestructuring()` to choose between paying and filing, `GetCompaniesForSale()`
-to buy distressed rivals, `GetInsolvencyStatus()` of borrowers before lending.
+**Finance directors** (v2, M2-C2; see "Finance director"). In arrears they draw what the Crown still lends,
+sell holdings and inject the founder's fortune, and repay the overdue amounts; when all of that cannot pay
+they file a month before the default (`DecideDirectorCourtAction()`), two months before when
+`PreviewRestructuring()` leaves the founder in control. On probation they repay the restructured loan early
+(`GetRestructuredLoans()`, `CMD_INSOLVENCY`); a company in proceedings is not reviewed. They buy a company
+in liquidation they have been offered (`GetCompaniesForSale()`) when its business earns its price back in
+six years and they can pay (upstream's `CMD_BUY_COMPANY`, whose price the game loop books itself), and lend
+only to rivals that are solvent (`GetInsolvencyStatus()`).
 *For the GUI task*: a company window panel from `GetInsolvencyStatus()`, a "File for restructuring"
 button with `PreviewRestructuring()` as its confirmation, a list of companies for sale.
 
@@ -1292,17 +1294,16 @@ tendered against what the condition needed), a withdrawal. Advice: to the target
 rival offer (stakes, the deadline, the defences and their cost); to a holder (it can tender, what it holds
 free, until when, that trading is suspended); a month before the close to a holder that has not tendered.
 
-**Finance directors (minimum).** They tender every free share to an offer that pays 5 % over what the
-shares are worth (the higher of market and fair value) unless they could contend themselves (25 %+, or a
-raid on the target) (`DecideDirectorTender()`, at the monthly review: `Director N (...): tenders ...`); they
-never launch, raise or withdraw. Their trades, issues and mergers of a company in play are refused by the
-exchange and so never proposed (the ranges are empty). *For director v2:* launching — `GetTenderAcceptanceEstimate()`
-for the premium that buys the condition with the bankers' range, `PreviewTenderAction()` for the financing
-(the banks' limits) and the chance, `GetTenderCooldownEnd()`, the stake cost of the alternative
-(`GetStockStakeCost()`); raising — `GetTenderOffers()` (best or not, chance, months left, raises left);
-tendering — `GetTenderHolderView()` (proceeds against market value, fill ratio, chance); defending —
-`GetTenderDefenceCosts()` (injection price and score cost and its effect on the bidder's stake, buyback
-and its premium, dividend room) against the offer's chance; a white knight for an ally.
+**Finance directors** (v2, M2-C2; see "Finance director"). They tender every free share to an offer that
+pays 5 % over what the shares are worth (the higher of market and fair value) unless they contend themselves
+(25 %+, a raid on the target, an offer of their own) (`DecideDirectorTender()`). A raider (an opportunist
+for bargains when aggressive) launches an offer for control of a company in which it holds a quarter, or
+one in play (a contest), at the lowest price `PreviewTenderAction()` gives its chance, below what control
+is worth to it, financed from its own money or by the cheapest bank against the shares; outbid it raises
+(`GetTenderOffers()`: best, raises left, chance) while that is worth it, else withdraws; after a failed
+offer it waits (`GetTenderCooldownEnd()`). A board fights an offer for its company that could give the
+bidder control with injection and buyback (priced as the exchange prices them during an offer), unless the
+offer pays the board's welcome premium over fair value. No white knight yet.
 *For the GUI task:* a "Tender offers" list (from `GetTenderOffers()`), a launch/raise dialog in the order
 dialog pattern (price slider from the minimum, shares, condition, bank and amount; `PreviewTenderAction()`
 as terms and verdict, `GetTenderRefusalReason()`), tender/take back buttons with `GetTenderHolderView()`, a
@@ -1342,70 +1343,122 @@ identity with offers open and after the merger. By hand: `tender` in the console
 ## Finance director (`finance_director_func.h`)
 
 Script AIs know nothing of the corporate layer; every AI company gets a built-in finance director
-that acts on the exchange through the same commands a player posts.
+that acts on the exchange, the banks, the debt instruments, the court and the market for control
+through the same commands a player posts. Director v2 (M2-C2) makes the AI companies live in the
+credit economy: they borrow for the business and for deals, ride the cycle, lend to and prey on each
+other, get into trouble and out of it, and win or lose control of companies.
 
 | File | Role |
 |------|------|
-| `finance_director_type.h` | Personalities, aggression levels, `DirectorSnapshot` (what a director sees), `DirectorAction` (kind, amount, reason, the figure behind it), `DirectorMemory`, `DirectorState` |
-| `finance_director_balance.h` | Every tunable: one row per personality (`_director_profiles`), one per aggression level (`_director_aggression_profiles`), the reserve, dividend, raid and defence constants |
-| `finance_director_calc.h/.cpp` | **The rules.** `DecideDirectorActions(snapshot, exchange)` is a pure function of the snapshot and of the exchange's quotes; `DirectorReview` applies the rules in order, one method each, each with a comment saying why. Also the spare-cash and threat assessments |
+| `finance_director_type.h` | Personalities, aggression levels, `DirectorSnapshot` (what a director sees: `DirectorOwnCompany`, `DirectorCredit` — banks, bonds, loans, offers, liens, auctions, tender offers, companies for sale, the court —, `DirectorRival`), `DirectorAction` (kind, reason, amount, the figure behind it, bank, subject, loan terms, tender condition and financing), `DirectorMemory`, `DirectorMarkets` (every price and preview a rule asks for) |
+| `finance_director_balance.h` | Every tunable: per personality `_director_profiles` (the exchange) and `_director_credit_profiles` (credit, lending, control), per aggression level `_director_aggression_profiles`, the constants of each module |
+| `finance_director_calc.h/.cpp` | The assessments (spare cash, threat, debt ceiling), the review's budget and helpers (`DirectorReview`), and **`DecideDirectorActions()`: the modules in their priority order** |
+| `finance_director_review.h` | `DirectorReview` and `DirectorBudget`, shared by the modules (internal to the decision code) |
+| `finance_director_distress.cpp` | Module 1: arrears, filing, probation |
+| `finance_director_equity.cpp` | Modules 2, 5, 7: liquidity (dividend cuts, sales for cash), defence, the board meeting |
+| `finance_director_capital.cpp` | Modules 3, 6: obligations and covenants; capital for the business, idle cash, the cycle's target, bonds, pledges |
+| `finance_director_lending.cpp` | Modules 4, 9: answers to loan offers and requests; offers to rivals, predatory loans, requests |
+| `finance_director_takeover.cpp` | Modules 4, 8: answers to tender offers; mergers, tender offers, raids, auction lots for a raid, companies in liquidation |
+| `finance_director_invest.cpp` | Module 10: the portfolio, auction lots as investments |
 | `finance_director_log.h/.cpp` | **The wording**: `DescribeDirectorAction()`, the log line of an action and its reason |
-| `finance_director.cpp` + `_base.h` | **The shell.** Personalities at founding, the monthly review of every AI company, `GameDirectorExchange` (the queries behind `DirectorExchange`), execution of the actions as commands, diagnostics, lifecycle |
+| `finance_director_shell.h`, `finance_director_gather.cpp`, `finance_director_act.cpp` | The shell's parts: the snapshot from the systems' queries; `GameDirectorMarkets` (the queries behind `DirectorMarkets`), the check of an action against its system's quote, its execution as a command |
+| `finance_director.cpp` + `_base.h` | **The shell.** Personalities at founding, the monthly review of every AI company, diagnostics, lifecycle |
 
 **Decide → act.** Once a month (`economy_month`, after the stock exchange renewed the monthly
-volumes and valued the companies) the shell builds a `DirectorSnapshot` for each AI company in
-company order: its accounts (cash, loan, maximum loan, operating costs), its quote, shareholders,
-fortune and the amounts the exchange accepts now (`GetStockCapitalActionRange()`), every other
-company's quote, shareholders, the director's holding, what it may buy or sell
-(`GetStockTradeRange()`) and, when it controls one, the merger quote; the climate, the setting, the
-memory and one `Random()`. `DecideDirectorActions()` returns the actions and the new memory. The
-shell quotes each action again, executes it with `Command<>::Do()` as the company (see the command
-recipe, item 8) and logs it. Each director sees what the directors before it did this month. The
-rules keep every action within the snapshot's ranges, so a refusal (logged as `refused (reason)`)
-is a bug in the rules.
+volumes and valued the companies, after the banks', the debt market's and the court's monthly work)
+the shell builds a `DirectorSnapshot` for each AI company in company order (a company before the
+court is not reviewed: the court decides). `DecideDirectorActions()` returns the actions and the new
+memory. The shell checks each action against its system's quote (`GetDirectorActionRefusal()`),
+executes it with `Command<>::Do()` as the company (see the command recipe, item 8) and logs it; a
+merger, a purchase of a company and a filing end the execution. Each director sees what the directors
+before it did this month. The rules keep every action within what the systems accept, so a refusal
+(logged as `refused (reason)`) is a bug in the rules (or a stale estimate within the same review).
 
-**One source of prices.** The rules compute no price, cost or proceeds themselves: every amount
-of money comes from `DirectorExchange` (`QuoteTrade()`, `PreviewCapital()`), which the shell
-answers from the exchange's own quotes and previews (`StockCapitalQuotes`, fundamentals gathered
-once per review) and the tests answer from a fake built on the same `stock_calc` formulas
-(`TestExchange`; a test with a price factor checks that every figure follows the exchange). The
-snapshot carries what the queries say about the market: each company's sentiment, its change over
-the month, the outlook, the cost of a toehold (`GetStockStakeCost()`), the own company's retained
-earnings and dividend range.
+**One source of prices.** The rules compute no price, cost, proceeds or consequence themselves: every
+amount comes from `DirectorMarkets` (`QuoteTrade()`, `PreviewCapital()`, `PreviewBank()`,
+`PreviewBondIssue()`, `QuoteLoan()`, `PreviewPledge()`, `PreviewTender()`), which the shell answers
+from the systems' own quotes and previews and the tests from a fake built on the same formulas
+(`TestMarkets`, `src/tests/corporate_finance_director_fixture.h`). The snapshot carries what the queries
+say: the banks' terms (`GetBankFacilityTerms()`: available, rate, dues, covenants' headroom), the bonds
+on offer (`GetBondTermsOnOffer()`), the bonds outstanding with their maturities (`GetCompanyBonds()`), the loans, offers and liens, the auctions
+(`GetAuctions()`), the tender offers (`GetTenderOffers()`: chance, best, raises left), the companies for
+sale (`GetCompaniesForSale()`), the court (`GetInsolvencyStatus()`, `PreviewRestructuring()` when the
+company may file), and per rival its grade, debt against asset value, the cheapest bank rate it could
+draw at, arrears, rung, whether it is in play, whether the director must wait after a failed offer
+for it, what it owes the director, and its largest holding it could pledge.
 
-Before the review: offers for its loans are declined (`DeclineLoanOffers()`) and its free shares are
-tendered to tender offers that pay 5 % over their worth unless it could contend itself (`TenderToOffers()`,
-`DecideDirectorTender()`; see "Tender offers").
+**The modules, in priority order** (`DIRECTOR_MODULES`; an earlier module spends first). In distress
+(arrears, the court, probation) only the first five run — nothing discretionary happens before the
+arrears are paid.
 
-**Rules, in order** (`DirectorReview::Run()`): 1 liquidity (a dividend whose payout exceeds the spare
-cash plus half the reserve, or that the retained earnings no longer cover, is cut; investments are
-sold when the business needs cash, whatever the holding period), 2 defence (by threat level:
-injection, buyback, dividend rise), 3 board meeting (quarterly, staggered by company index: listing,
-follow-on issue, dividend policy), 4 raid (toehold, stake towards control, merger), 5 investments.
-The old rule 4 (buy back shares below fair value) is gone: below fair value is no bargain any more
-(see "Prices"), so it only paid fees.
+| # | Module | Rules |
+|---|--------|-------|
+| 1 | Distress | Arrears: file a month before the default when cash, shareholdings, the founder's fortune and the Crown's headroom cannot pay them (`DecideDirectorCourtAction()`); else draw what the Crown still lends to pay the banks, sell holdings (a raid's stake only when the default is a month away, or on probation), inject the founder's fortune, and repay the overdue amounts at once. On probation: repay the restructured loan early from cash beyond two reserves |
+| 2 | Liquidity | A dividend the cash or the profits do not cover is cut; investments are sold when the business needs cash |
+| 3 | Obligations | A called loan, the excess over a cut line, a bond or a loan from a company maturing within `DIRECTOR_DUE_HORIZON_MONTHS` (6): the cash is raised in time (another bank, investments) and the bank repaid; Meridian's covenants a grade or a quarter of the loan from breaking: refinanced at the Union or repaid before Meridian calls |
+| 4 | Answers | Loan offers and requests addressed to the company (below); tender offers for its holdings (`DecideDirectorTender()`) |
+| 5 | Defence | A threatening stake or tender offer, by personality: injection, buyback, dividend rise; an offer at the board's welcome premium over fair value is not fought |
+| 6 | Capital structure | Capital for the business; idle cash repays the dearest debt; down to the cycle's target; bank debt termed out into a bond, a maturing bond refinanced; pledges released or made |
+| 7 | Board meeting | Listing, issue, dividend policy (quarterly, staggered by company) |
+| 8 | Takeovers | Merge what is controlled; raise or withdraw own offers; buy a company in liquidation; launch a tender offer, else raid through the market; auction lots for a raid |
+| 9 | Lending | One offer or request a quarter: ask for what the business or a raid needs and no bank lends; offer idle cash to a rival; a raider's loan to a weak rival |
+| 10 | Investments | Auction lots below value; the portfolio |
 
-**Investing** reasons about the market, not about the gap to fair value. The expected return of a
-rival over a year = its dividend yield + the outlook of its sentiment (`GetDirectorExpectedReturn()`,
-where the news part is expected to fade; the mood is expected to stay). A director buys only when
-that is at least its `buy_return` (3 % / 2.5 % / 3.5 %, all above a round trip's 2 % fees), not
-while the sentiment fell by ≥ 1 % last month (the market is still turning), and not what it
-traded this month. It sells after holding at least 12 months (`months_held` in the memory, saved)
-when the expected return is at most −2 % (`DIRECTOR_SELL_RETURN`: far below every buying threshold,
-so no flip-flop around one line), when the price is `sell_premium` (15 % / 8 % / 10 %) above fair
-value, or (conservatives) when the issuer stops paying or makes losses; earlier only when the
-business needs the cash. Dividends: started or raised
-only when the retained earnings cover four quarters of it (`DIRECTOR_DIVIDEND_COVER_QUARTERS`) and
-the yield is at least 1 % (a token dividend earns no record). Issues: not while the sentiment is more
-than 5 % below neutral (the issue would be priced off the cool settled price).
+**The budget** (`DirectorBudget`): *own* money — the spare cash beyond every debt, the reserve and the
+escrow, less the next dividend, standing bids and loans offered — pays for everything discretionary
+(purchases, buybacks, mergers, bids, loans made, the own part of a tender offer, a company bought);
+*liquid* cash — beyond the reserve and the escrow — pays everything (repayments too) and grows with
+draws, bonds, loans taken, sales and issues; *credit* — the personality's debt ceiling of the asset value
+(plus the aggressive setting's bonus) less the total debt and this review's borrowing — limits every
+borrowing. A draw for a deal (`DrawForDeal()`) adds to the own money of that deal only; borrowing for the
+business never does (its cash is the script AI's). Repayments never repay what the same review drew
+(`GetRepayableBankDebt()`), and a bond that terms out bank debt counts only its fee against the ceiling.
 
-**Spare cash** = cash − total debt (every bank's, `GetCompanyTotalDebt()`) − reserve, the reserve
-being half the (Crown) maximum loan or two quarters of operating costs (the variable interest
-included), whichever is more. Borrowed money is never spare: script AIs sit on large loans
-while they build. The review's budget starts at the spare cash less the next quarter's dividend;
-every purchase, buyback and merger (net of the target's cash and loan) comes out of it. A company
-is *short of capital* with negative spare cash and at least 75 % of its maximum loan used (it lists
-or issues), and *needs cash* when short of capital or below its reserve (it sells investments).
+**Capital for the business** (`GetBusinessNeed()`): when the script AI has spent its cash (below the
+reserve) and its Crown loan (at least 90 % drawn), the business earns (earnings and EBIT above zero) and
+earns on its vehicles (EBIT / their sale value) at least the Union's rate plus the personality's hurdle,
+three months after the last tranche, a tranche of two reserves up to the cycle's debt target: a bond while
+the base rate is at most the personality's (`bond_max_base_rate`) and the company may sell one (20 years
+at ≤ 4 %, 10 at ≤ 6 %, else 5; never a maturity in the year of another bond), else the cheapest bank
+that lends (Meridian only for a personality that takes dear money, and only if the business earns its rate
+plus the hurdle), else a loan asked of the richest rival. When cash piles up (beyond two reserves, the
+dues set aside and what a raid on borrowed money spends this month, `GetRaidSpend()`) the dearest debt is
+repaid (Meridian, the Union, loans from companies); above the cycle's target the excess is repaid, with
+investments sold for it if needed. A raid on borrowed money pays with the cash at hand before it draws (the
+cash beyond the raid's own money is debt kept for the deal, carried on the purchase as `borrow`): otherwise
+the director would repay the bank one month and draw the same money for the raid the next. Bank debt is termed out into a bond
+while rates suit; a bond within two years of maturity is refinanced by a new one and redeemed (at rates up
+to 2 % above the personality's: better now than at maturity in a squeeze), as is one whose coupon is 2 %
+above today's with four years left.
+
+**Lending.** A cash-rich director (spare cash ≥ four reserves) offers a rival that would take money
+(`GetRivalCreditNeed()`, the borrower's rule seen from outside) — its Crown loan used and its cash below the
+least reserve a director keeps (half the Crown maximum), or bank debt the loan undercuts by 0.5 % — a loan of
+what it would take, 0.5 % below the rival's cheapest bank (never below the base rate plus the lender's
+margin, so a lender with a wide margin finds no taker at a cheap bank), for three years,
+within the lender's share of its spare cash and a tenth of its asset value per borrower: unsecured to a
+rival rated at least its grade, against 150 % of the loan in shares of a third company the rival holds
+(below 20 %; auctioned on a default) to one rated down to B. A raider offers a weak rival (B to CCC,
+listed) with bank debt to refinance an unsecured loan of up to 30 % of its market value, a little below its
+dear bank: a default converts the claim into its shares. A director proposes at most once a quarter and not
+again within a year to the company that answered its last proposal (`DIRECTOR_LOAN_REPEAT_MONTHS`). A borrower accepts money it needs (the business, or arrears) that is
+cheaper than its banks, or money that refinances dearer bank debt (repaid at once); it declines a loan
+from a holder of 5 % or more that is 10 % of its market value (control risk) and one secured on a strategic
+holding. A lender accepts a request of a sound borrower at its margin within its budget and exposure.
+
+**Tender offers.** A personality that raids (raiders; opportunists for bargains when aggressive), while
+the setting lets directors prey and no deal is being digested (12 months, and the debt besides the
+Crown's back within the cycle's target), bids for a company in which it holds a quarter (or one in play,
+then as a contest): for the shares that lift it to 55 %, on condition of more than half, at the lowest
+price (bisection on `PreviewTender()`) at which the bankers give the offer the personality's chance
+(65 % / 80 %), never above what control is worth to it (fair value plus its control premium: 30 % / 15 %),
+paid from its own money first, else financed by the cheapest bank that lends against the shares, and only
+if the interest afterwards is at most a third of its EBIT. Outbid, it raises to the lowest price that wins
+while that is below its worth, else it withdraws; a best offer short of its chance in the last month is
+raised the same way. Controlled companies are merged when the buy-out and the debts fit (borrowing the gap
+within the ceiling, for a personality that runs on debt). A shareholder tenders its free shares to an offer
+5 % over what they are worth unless it contends itself. A board fights an offer that may give its bidder
+control (chance ≥ 30 %) by personality unless it pays the welcome premium over fair value (40 % / 20 % / 30 %).
 
 **Personalities** (drawn at founding among those the fewest other AIs have, so three AIs are one of
 each; older saves derive one from the founder's saved name, `president_name_2`, without the RNG):
@@ -1415,64 +1468,107 @@ each; older saves derive one from the founder's saved name, `president_name_2`, 
 | Listing | when calm, after 6 months; 15 % | when shares are dear (≥ 13×); 30 % | at once; 40 % |
 | Issues | for capital only; founder ≥ 60 % | also the yearly allowance in a dear market (≥ 15×); founder ≥ 45 % | for capital only; founder ≥ 55 % |
 | Dividends (out of retained earnings) | 50 % of earnings, kept through dips | 25 %, trimmed with earnings | 10 % |
-| Buybacks | in defence | in defence | in defence |
 | Investing (expected return = yield + outlook) | dividend payers (≥ 2 % yield) returning ≥ 3 %, < 5 %, sold at +15 % over fair | returning ≥ 2.5 %, ≤ 15 %, sold at +8 % | returning ≥ 3.5 %, ≤ 10 %, sold at +10 % |
-| Raids | never | bargains (≥ 10 % below fair value) when aggressive | founder and other companies < 50 %: towards 51 %; < 60 %: a toehold of 25 % |
+| Debt target (recovery / expansion / boom / recession / depression), ceiling | 15/15/10/10/10 %, 25 % | 40/35/10/20/30 %, 45 % | 50/45/25/30/45 %, 60 % |
+| Business hurdle, dear money, bonds while base ≤ | 5 %, never Meridian, 6 % | 3 %, Meridian, 5 % | 0 %, Meridian, 8 % |
+| Lending | 40 % of spare cash, BBB+ (B+ secured) | 25 %, BB+ (B+ secured) | predatory only: B to CCC |
+| Raids | never | bargains (≥ 10 % below fair value) when aggressive | founder and other companies < 50 %: towards 51 %; < 60 %: a toehold of 25 %; borrows for it |
+| Control premium, tender chance, welcome premium | —, —, 40 % | 15 %, 80 %, 20 % | 30 %, 65 %, 30 % |
 | Defence from | contest (≥ 10 % that could win): injection, buyback, dividend | serious (≥ 25 %): injection, buyback | disclosure: buyback; contest: injection |
+| Auction lots as investment | 85 % of value, below 5 % | 90 %, below 15 % | 92 %, below 10 %; a lot for a raid at value + 15 % |
 
-**Listing pays or is needed.** A director short of capital lists, and a raider lists at once (both
-for the capital). Otherwise it lists only when the listing pays the founder: the founder's stake at
-the fair value after the IPO (with its net proceeds, over the larger number of shares) must be worth
-at least `DIRECTOR_MIN_LISTING_GAIN` (1 %) more than at the private value now
-(`DirectorReview::GetListingGain()`; the log shows the figure). The listing removes the private
-discount on the earnings value and costs the IPO discount and fee on the new shares (a 15 % IPO
-gains 0.5 % per 10 % of the value that is earnings value, less 1.9 %), so a conservative lists without
-need only when at least ~60 % of its company's value is earnings value, an opportunist's 30 % IPO
-pays only for a company that is almost all earnings value (a leveraged one; otherwise it lists for
-capital), and a company that is mostly book value stays private whatever its patience.
-
-**Aggression** (`corporate.ai_finance_aggression`): passive — nobody raids; normal — raiders raid AI
-and human companies, trading at most 5 % above fair value, with up to 80 % of the spare cash;
-aggressive — 15 % and 100 %, and opportunists raid bargains. `corporate.finance_director` switches
-the directors off (they keep what they hold). The board meeting staggering: company `c` meets in
+**Aggression** (`corporate.ai_finance_aggression`): *passive* — no raids, tender offers, purchases of
+companies, loans to win a rival or auction bids for a raid (`IsDirectorActionPredatory()`); borrowing,
+lending, bonds and investing still happen; *normal* — raiders raid AI and human companies (trading at most
+5 % above fair value, up to 80 % of the spare cash and their cycle's debt target); *aggressive* — 15 %
+and 100 %, opportunists raid bargains, and every debt ceiling is 5 % higher. `corporate.finance_director`
+switches the directors off (they keep what they hold). The board meeting staggering: company `c` meets in
 months where `(month + c) % 3 == 0`.
 
-**Add a behaviour.** A new `DirectorReason` (and, for a new command, a `DirectorActionKind` with its
-mapping in `QuoteDirectorAction()` / `ExecuteDirectorAction()`), a method of `DirectorReview` with a
-comment saying why it acts, called from `Run()` at its place in the order; its tunables in
-`finance_director_balance.h` (a profile column if personalities differ); spend only through
-`Buy()`, `BuyBack()`, `SetDividend()` or the budget; keep amounts within the snapshot's ranges;
-describe it in `DescribeWhy()`; test it in `corporate_finance_director.cpp` (the property test checks
-every decision against the spare cash and the ranges). Data the rule needs goes into the snapshot,
-gathered in `finance_director.cpp` from `*_func.h` queries only.
+**Add a rule.** Pick the module by concern (or add one to `DIRECTOR_MODULES` at its place in the
+priority; say whether it runs in distress). A new `DirectorReason` (for a new command a
+`DirectorActionKind`, its mapping in `GetDirectorActionRefusal()` / `ExecuteDirectorAction()` and in
+`IsDirectorActionDiscretionary()` / `Borrowing()` / `Predatory()`); a function with a comment saying why
+it acts; its tunables in `finance_director_balance.h` (a profile column if personalities differ, checked by
+`IsDirectorBalanceValid()`); spend only through the review's helpers (`Buy()`, `Sell()`, `BuyBack()`,
+`SetDividend()`, `Draw()`, `DrawForDeal()`, `Repay()`, `RepayCompanyLoan()`) or by charging
+`DirectorBudget` yourself; ask `DirectorMarkets` for every figure (data it needs goes into the snapshot,
+gathered in `finance_director_gather.cpp` from `*_func.h` queries only; a missing query goes into the
+owning system); describe it in `finance_director_log.cpp`; test it in
+`corporate_finance_director_credit.cpp` (decision tests) — the property tests check every decision against
+the budget, the ceiling, the distress rule and the setting.
 
-**Read the log** (debug level 1; `dev/smoke.cmd` writes `build/smoke/newgame.log`):
+**Read the log** (debug level 1; `dev/soak.sh` writes `build/soak/<run>/newgame.log`):
 
 ```
 Director 3: personality Raider                          (at founding)
-Director 3 (Raider): buys 480 of company 1 at 212.50 - raid: stake 31% after the purchase, spare cash 1.2M
-Director 2 (Opportunist): sets the dividend to 0.60 (was 0.00) - pays out 25% of earnings 161k, retained earnings 784k, spare cash 301k
-Director 4 (Opportunist): buys 120 of company 2 at 98.10 - outlook and dividend 3.1% a year, spare cash 4.6M
-Director 1951: company 3 (Raider, NoNoCAB): cash 2.1M, loan 0, reserve 150k, spare 1.9M, listed founder 60.00%, fortune 0, net worth 2.3M, holdings 1.7M, raid target none
+Director 1 (Opportunist): draws 168k from Union Commercial Bank - the business spent its cash (142k) and its Crown loan, earns 253k on its vehicles against a rate of 5.5%; debt 418k of asset value 1.5M
+Director 4 (Opportunist): offers company 7 a loan of 152k at 9.8% for 36 months - idle cash lent to a sound rival that used its credit, cheaper than its bank; spare cash 626k
+Director 0 (Raider): declines loan offer #20 of company 3: 235k at 14% for 36 months - the lender holds 25%: a default could hand it control
+Director 4 (Raider): launches a tender offer for company 6: 4314 shares at 828.62, condition more than 50%, 1.8M borrowed from Meridian Capital - control in reach: the bankers give it 66%
+Director 1985: company 0 (Raider, WrightAI): cash 1.6M, debt 1.4M, ..., raid target 7; rated AAA, debt 6.1% of asset value 22.7M (union 0, meridian 0, bonds 5 of 1.4M, owes companies 0, lent 0)
+Director 1985: founders' net worth 548.2M (living 548.2M, retired 0)
 ```
 
-One line per executed action: what (with the exchange's price) and why (the rule and its figure:
-expected return, gap to fair value, stake, payout ratio, retained earnings, spare cash; the wording
-is `finance_director_log.cpp`). Once a year one line per company with the director's view of it.
-A client of a network game names the AI `unknown script` (only the server knows the scripts). The exchange's own lines (`Stock: …`) show the
-executions, threshold crossings and mergers. `grep -a "Director [0-9]* (" newgame.log` lists the
-actions; `grep -a "Director 19"` the yearly lines. Debug level 2 dumps the loaded director states.
+One line per executed action: what (with the system's price) and why (the rule and its figure). Once a
+year one line per company with the director's view of it and its credit (grade, debt against asset value,
+each lender), and the founders' net worth in all. The systems' own lines (`Stock:`, `Bank:`, `Debt:`,
+`Insolvency:`, `Tender:`) show the executions and what follows. `grep -a "Director [0-9]* (" newgame.log`
+lists the actions. `python dev/soak_summary.py build/soak/<run> ...` counts what matters per run (bonds,
+loans and defaults, auctions, arrears, restructurings, liquidations, tender offers, mergers, the grades,
+debt by phase of the cycle, net worth by personality); `--pair new base new base ...` compares with a
+baseline.
 
 **Saves**: `CPFD` (per company: personality, raid target, months eligible, months since the last
-dividend cut and defence, months each holding has been held), `CSV_FINANCE_DIRECTOR`. A save from
-before `CSV_MARKET_SENTIMENT` has no holding periods: its holdings count as held long ago
-(`UINT8_MAX`), so the directors may sell them at once if a rule says so, as they could before.
+dividend cut, defence, tranche for the business, bond, deal and loan offer, the company of the last loan
+proposal, months each holding has been held), `CSV_FINANCE_DIRECTOR`. Fields missing from an older save load their defaults (`UINT8_MAX`: long
+ago). A save from before `CSV_MARKET_SENTIMENT` has no holding periods: its holdings count as held long
+ago, so the directors may sell them at once if a rule says so.
 
 **Multiplayer.** The review runs in the game loop on every client from game state only (company
 order, `is_ai`, the game RNG, the game settings) and executes with `Command<>::Do()`, so every
 client executes the same commands in the same tick; nothing goes over the network and nothing
-depends on the local company. Only the news of a takeover of the local company is worded for the
-local player.
+depends on the local company. A company bought in liquidation is paid with `SubtractMoneyFromCompany()`
+after upstream's command, as the game loop books what autoreplace's commands return.
+
+**Soaks (M2-C2).** Eight 45-year games (1951–1994) per build, `sh dev/soak.sh <run> <seed> 45 <ais> <map>
+<aggression>`, against the same seeds with the M2-C1 director (`b_*`, the baseline; net worth = the
+founders' net worth in the last year, living and retired):
+
+| run | seed | AIs | map | aggression | bonds | loans | defaults | auctions | arrears | restructurings | liquidations | tenders (launched/won/contested) | mergers | last grades | net worth vs baseline |
+|-----|------|-----|-----|------------|-------|-------|----------|----------|---------|----------------|--------------|----------------------------------|---------|-------------|-----------------------|
+| A | 4242 | 8 | 512² | normal | 14 | 1 | 0 | 0 | 4 | 0 | 0 | 0/0/0 | 0 | AAA:7 BBB:1 | 640.8M / 530.3M (1.21×) |
+| B | 1234 | 8 | 512² | normal | 2 | 6 | 0 | 0 | 2 | 0 | 0 | 3/1/0 | 1 | AAA:7 CC:1 | 592.6M / 625.1M (0.95×) |
+| C | 777 | 8 | 512² | aggressive | 5 | 3 | 0 | 0 | 2 | 0 | 0 | 2/2/0 | 2 | AAA:8 | 460.4M / 568.7M (0.81×) |
+| D | 31337 | 8 | 512² | aggressive | 5 | 8 | 0 | 0 | 0 | 0 | 0 | 0/0/0 | 1 | AAA:7 CC:1 | 491.8M / 617.9M (0.80×) |
+| E | 2024 | 8 | 512² | passive | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0/0/0 | 0 | AAA:7 CC:1 | 588.6M / 513.7M (1.15×) |
+| F | 1234 | 8 | 512² | passive | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0/0/0 | 0 | AAA:8 | 506.6M / 560.0M (0.90×) |
+| G | 4242 | 4 | 256² | normal | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1/1/0 | 1 | AAA:4 | 115.6M / 130.1M (0.89×) |
+| H | 777 | 4 | 256² | aggressive | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0/0/0 | 2 | AAA:3 CC:1 | 235.7M / 233.9M (1.01×) |
+
+What the soaks show. The script AIs earn far more cash than they can spend (most end with tens of
+millions idle), so the credit economy stays calm: debt beyond the Crown is a few hundred thousand across
+all companies and peaks in recessions and depressions (the business's tranches and the raids' borrowing
+when prices are low), not in booms; grades are AAA most years, with a tail of B–CC companies (loss-making
+script AIs, a raider after a deal). Raiders are the only heavy borrowers: they borrow to build stakes,
+launch tender offers (six, four won, two failed on their condition) and merge (seven mergers), and a raider
+that levered a raid into a recession was downgraded to C, had Meridian call its loan, fell into arrears
+two dozen times and lost part of its stake to the pre-default sales before it recovered (a v4 batch; the
+final batch, whose raids pay with cash first, has no such episode). Two restructurings settled in an
+earlier batch; none in the final one. No auction, liquidation, loan default or contested offer occurred in
+any batch: nothing was seized, and a contest is out of reach once the first bidder holds 45–50 % and the
+founder holds the rest of a majority. Passive games borrow (bank draws) and offer loans but take no
+company. Net worth against the baseline: 0.96× over all eight (normal 1.02×, passive 1.03×, aggressive
+0.87×); the same seed moves ±10–20 % with any change in the directors, so the aggressive games' loss is the
+one figure above the noise (a merged network runs under the acquirer's script AI).
+
+Defects the soaks found and fixed (each with a test): repaying a bank and drawing the same money for a raid
+in one review (the raid now pays with cash first, `GetRaidSpend()`); loan offers that the rival was bound
+to decline, repeated every quarter (the lender now applies the borrower's rule, `GetRivalCreditNeed()`,
+with the rate of the bank the rival owes, and does not ask the same company again within a year); a
+merger the vehicle limits forbid, for which the director drew cash every month (the exchange now reports
+the vehicle limit before the cash, `QuoteStockMerger()`); refinancing a bond the same review redeemed;
+draws repaid in the same review; a bond's fee pushing the cash below the reserve.
 
 ## GUI recipes (`corporate_gui.h`, `*_gui.cpp`)
 
@@ -1799,6 +1895,12 @@ cd $W && /path/to/build/openttd.exe -vnull:ticks=810300 -snull -mnull -g -G 4242
 # build/ai (python dev/fetch_ais.py --dest build/ai CluelessPlus NoNoCAB WrightAI).
 cmd.exe //c "dev\\smoke.cmd 25 4242"
 grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame.log
+# Judge the credit economy: long games with more companies on a larger map (45 years of eight AIs on
+# 512 x 512 take 30-50 minutes; several may run at once, each in build/soak/<name>), then one row per run.
+# A copy of the game (openttd.exe, lang/, baseset/, ai/) in another directory keeps a run going while
+# build/ is rebuilt, and gives a baseline to compare with (the same seeds, before a change).
+sh dev/soak.sh <name> [seed] [years] [ais] [map] [aggression] [game dir]
+python dev/soak_summary.py --pair build/soak/<new> build/soak/<baseline> ...
 sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
 sh dev/bank_scenario.sh                                # BANK SCENARIO OK; needs WrightAI in build/bank_scenario/ai
 sh dev/debt_scenario.sh                                # DEBT SCENARIO OK; needs WrightAI in build/debt_scenario/ai

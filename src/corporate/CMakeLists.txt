@@ -73,13 +73,23 @@ add_files(
     debt_query.cpp
     debt_type.h
     finance_director.cpp
+    finance_director_act.cpp
     finance_director_balance.h
     finance_director_base.h
     finance_director_calc.cpp
     finance_director_calc.h
+    finance_director_capital.cpp
+    finance_director_distress.cpp
+    finance_director_equity.cpp
     finance_director_func.h
+    finance_director_gather.cpp
+    finance_director_invest.cpp
+    finance_director_lending.cpp
     finance_director_log.cpp
     finance_director_log.h
+    finance_director_review.h
+    finance_director_shell.h
+    finance_director_takeover.cpp
     finance_director_type.h
     founders_league_gui.cpp
     insolvency.cpp
