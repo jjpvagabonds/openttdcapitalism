@@ -1051,3 +1051,21 @@ DirectorCourtDecision DecideDirectorCourtAction(const DirectorInsolvencyView &vi
 	if (std::max<Money>(view.cash, 0) + std::max<Money>(view.sellable, 0) >= view.arrears) return DirectorCourtDecision::CarryOn;
 	return DirectorCourtDecision::File;
 }
+
+/**
+ * Decide whether a director tenders its company's shares to a tender offer: the obviously sensible sale.
+ * It tenders every free share when the offer pays at least #DIRECTOR_TENDER_MIN_PREMIUM over what they are
+ * worth (the higher of the market price without the offer and the fair value), unless the company could
+ * contend for the target itself (a quarter of its shares, the level from which it may bid) or the director
+ * raids it. It never takes a tender back: an offer's price only rises.
+ * @param view What the director sees of the offer.
+ * @return The shares to tender in all; zero to leave the tender as it is.
+ */
+ShareCount DecideDirectorTender(const DirectorTenderView &view)
+{
+	if (view.raid_target || view.free <= 0 || view.tendered >= view.free) return ShareCount{0};
+	if (view.stake >= GetStakeThreshold(StakeLevel::Tender)) return ShareCount{0};
+	const SharePrice worth = std::max(view.market_price, view.fair_value);
+	if (view.offer_price < ScaleSharePrice(worth, BASIS_POINTS_FULL + DIRECTOR_TENDER_MIN_PREMIUM, Rounding::Up)) return ShareCount{0};
+	return view.free;
+}

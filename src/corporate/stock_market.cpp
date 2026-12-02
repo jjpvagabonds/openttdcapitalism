@@ -211,15 +211,17 @@ void StockMarket::Revalue(CompanyID company, const CompanyFundamentals &fundamen
 }
 
 /**
- * Get the settled price of a company valued afresh for a capital action: the fresh fair value
- * times the market sentiment.
+ * Get the settled price of a company valued afresh for a capital action: the fresh fair value times the
+ * market sentiment, moved towards an open tender offer's price as the market prices it
+ * (GetBidSupportedPrice()): a buyback or a founder's injection during an offer pays what the offer lifted.
  * @param issuer The company.
  * @param valuation Its fresh valuation.
  * @return The settled price; for an unlisted company the fair value.
  */
 SharePrice StockMarket::GetFreshSettledPrice(const StockIssuer &issuer, const Valuation &valuation) const
 {
-	return GetSettledPrice(valuation.fair_value, issuer.GetSentiment());
+	const SharePrice undisturbed = GetSettledPrice(valuation.fair_value, issuer.GetSentiment());
+	return issuer.listed ? GetBidSupportedPrice(undisturbed, issuer.bid_price, issuer.bid_weight) : undisturbed;
 }
 
 /**
@@ -255,26 +257,27 @@ Money StockMarket::GetHoldingsMarketValue(CompanyID holder) const
 }
 
 /**
- * Get the net worth of a company's founder, the score: fortune plus founder shares at the settled
- * price (StockIssuer::GetSettledPrice()).
+ * Get the net worth of a company's founder, the score: fortune plus founder shares at the price without
+ * any tender offer (StockIssuer::GetUndisturbedPrice()): the founder's shares never tender, so an offer's
+ * premium is no part of the founder's worth, and a friend's bid cannot lift a score.
  * @param company The company; must be registered.
  * @return The net worth.
  */
 Money StockMarket::GetFounderNetWorth(CompanyID company) const
 {
 	const StockIssuer &issuer = this->Get(company);
-	return ::GetFounderNetWorth(issuer.fortune, issuer.founder_shares, issuer.GetSettledPrice());
+	return ::GetFounderNetWorth(issuer.fortune, issuer.founder_shares, issuer.GetUndisturbedPrice());
 }
 
 /**
  * Get the value of a company's founder shares: the part of the founder's net worth that is not banked.
  * @param company The company; must be registered.
- * @return Founder shares at the settled price.
+ * @return Founder shares at the price without any tender offer.
  */
 Money StockMarket::GetFounderStakeValue(CompanyID company) const
 {
 	const StockIssuer &issuer = this->Get(company);
-	return ::GetFounderStakeValue(issuer.founder_shares, issuer.GetSettledPrice());
+	return ::GetFounderStakeValue(issuer.founder_shares, issuer.GetUndisturbedPrice());
 }
 
 /**
@@ -339,6 +342,8 @@ StockQuote StockMarket::QuoteIssue(const StockCapitalRequest &request) const
 	const StockIssuer &issuer = this->Get(request.company);
 	if (request.court == CourtRestriction::Proceedings) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (!issuer.listed) return StockQuote::Refused(StockRefusal::NotListed);
+	/* New shares sold while a tender offer is open would frustrate it: the offer's shareholders decide first. */
+	if (request.in_tender) return StockQuote::Refused(StockRefusal::TenderOpen);
 	if (issuer.months_since_buyback < STOCK_CAPITAL_COOLING_OFF_MONTHS) return StockQuote::Refused(StockRefusal::CapitalCoolingOff);
 
 	const ShareCount shares{request.amount};
@@ -613,9 +618,11 @@ StockQuote StockMarket::QuoteTrade(const StockTradeRequest &request) const
 	if (request.trader == request.issuer) return StockQuote::Refused(StockRefusal::OwnShares);
 	if (request.trader_court == CourtRestriction::Proceedings) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (request.issuer_suspended) return StockQuote::Refused(StockRefusal::TradingSuspended);
+	if (request.issuer_in_tender) return StockQuote::Refused(StockRefusal::TenderOpen);
 	const StockIssuer &issuer = this->Get(request.issuer);
 	if (!issuer.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (request.action != StockTradeAction::Buy && request.action != StockTradeAction::Sell) return StockQuote::Refused(StockRefusal::InvalidAction);
+	const bool forced = request.forced && request.action == StockTradeAction::Sell;
 
 	const bool buy = request.action == StockTradeAction::Buy;
 	const ShareCount shares = request.shares;
@@ -623,7 +630,7 @@ StockQuote StockMarket::QuoteTrade(const StockTradeRequest &request) const
 	if (buy && shares > issuer.public_shares) return StockQuote::Refused(StockRefusal::NotEnoughFloat);
 	if (!buy && shares > issuer.holdings[request.trader]) return StockQuote::Refused(StockRefusal::NotEnoughShares);
 	if (!buy && shares > issuer.holdings[request.trader] - request.pledged) return StockQuote::Refused(StockRefusal::Pledged);
-	if (shares > GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader]) return StockQuote::Refused(StockRefusal::MonthlyVolumeExceeded);
+	if (!forced && shares > GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader]) return StockQuote::Refused(StockRefusal::MonthlyVolumeExceeded);
 
 	const TradeExecution execution = ExecuteAgainstFloat(issuer.GetSettledPrice(), issuer.pressure[request.trader], shares, issuer.public_shares, request.action);
 	StockQuote quote;
@@ -683,6 +690,7 @@ StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 	if (request.trader == request.issuer) return StockRange::Refused(StockRefusal::OwnShares);
 	if (request.trader_court == CourtRestriction::Proceedings) return StockRange::Refused(StockRefusal::CourtOrder);
 	if (request.issuer_suspended) return StockRange::Refused(StockRefusal::TradingSuspended);
+	if (request.issuer_in_tender) return StockRange::Refused(StockRefusal::TenderOpen);
 	const StockIssuer &issuer = this->Get(request.issuer);
 	if (request.action == StockTradeAction::Sell && issuer.holdings[request.trader] > 0 && issuer.holdings[request.trader] <= request.pledged) return StockRange::Refused(StockRefusal::Pledged);
 	const ShareCount free_holding = std::max(issuer.holdings[request.trader] - request.pledged, ShareCount{0});
@@ -770,6 +778,7 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 	if (request.acquirer == request.target) return StockQuote::Refused(StockRefusal::OwnShares);
 	if (request.acquirer_court != CourtRestriction::None) return StockQuote::Refused(StockRefusal::CourtOrder);
 	if (request.target_suspended) return StockQuote::Refused(StockRefusal::TradingSuspended);
+	if (request.target_in_tender) return StockQuote::Refused(StockRefusal::TenderOpen);
 	const StockIssuer &target = this->Get(request.target);
 	if (!target.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (!HasMergerControl(target.holdings[request.acquirer], target.total_shares)) return StockQuote::Refused(StockRefusal::NoControl);
@@ -782,9 +791,10 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 		quote.shares += payout.shares;
 		quote.value += payout.amount;
 	}
-	quote.cash = -quote.value;
+	/* The target's shares the acquirer pledged to banks cease to exist: what the merged company's limits do not cover is repaid with the merger. */
+	quote.cash = -(quote.value + request.pledge_repayment);
 	quote.price_after = quote.price;
-	if (request.available_cash < quote.value) quote.refusal = StockRefusal::NotEnoughCash;
+	if (request.available_cash < quote.value + request.pledge_repayment) quote.refusal = StockRefusal::NotEnoughCash;
 	return quote;
 }
 
@@ -1129,6 +1139,67 @@ StockSettlement StockMarket::TransferShares(CompanyID issuer, CompanyID from, Co
 }
 
 /**
+ * Buy shares of an issuer for a tender offer at its close: from the public float and from the holders
+ * that tendered, at the offer's price, outside the market. The traders' monthly volumes and price
+ * impacts are not touched and no broker fee is charged: the offer was announced and open for months,
+ * which gives the warning the volume cap gives. Threshold crossings are reported as for any trade.
+ * @param issuer The company whose shares are bought; must be registered and listed.
+ * @param bidder The buyer; must be registered and not the issuer.
+ * @param price The offer's price per share.
+ * @param from_public Shares bought from the public float.
+ * @param from_holders Shares bought from each other company; never from the bidder or the issuer.
+ * @return The payments (the bidder pays every seller, rounded down per seller) and the threshold crossings.
+ */
+StockSettlement StockMarket::ExecuteTenderPurchase(CompanyID issuer, CompanyID bidder, SharePrice price, ShareCount from_public, const CompanyShares &from_holders)
+{
+	StockSettlement settlement;
+	StockIssuer &target = this->GetMutable(issuer);
+	assert(bidder != issuer && from_public >= 0 && from_public <= target.public_shares);
+	if (bidder == issuer || from_public < 0 || from_public > target.public_shares) return settlement;
+	const StakeLevels before = GetStakeLevels(target);
+
+	Money paid = 0;
+	const Money to_public = GetSharesValue(from_public, price, Rounding::Down);
+	target.public_shares -= from_public;
+	target.holdings[bidder] += from_public;
+	AddFlow(settlement, StockParty::Public, CompanyID::Invalid(), to_public);
+	paid += to_public;
+	for (CompanyID holder = CompanyID::Begin(); holder < MAX_COMPANIES; ++holder) {
+		const ShareCount shares = from_holders[holder];
+		if (shares <= 0 || holder == bidder || holder == issuer) continue;
+		assert(target.holdings[holder] >= shares);
+		const ShareCount moved = std::min(shares, target.holdings[holder]);
+		const Money value = GetSharesValue(moved, price, Rounding::Down);
+		target.holdings[holder] -= moved;
+		target.holdings[bidder] += moved;
+		this->BookCompanyFlow(settlement, holder, LedgerCategory::TenderOffers, value);
+		paid += value;
+	}
+	this->BookCompanyFlow(settlement, bidder, LedgerCategory::TenderOffers, -paid);
+	this->ReportStakeChanges(issuer, before, settlement);
+	return settlement;
+}
+
+/**
+ * Set how the market prices a company while a tender offer for it is open (StockIssuer::bid_price):
+ * part of the way towards the best offer's price. Clear it with a zero price when the last offer ends.
+ * @param company The company; must be registered.
+ * @param price The best open offer's price; zero for none.
+ * @param weight How far towards it the market goes (GetBidSupportWeight()).
+ */
+void StockMarket::SetBidSupport(CompanyID company, SharePrice price, BasisPoints weight)
+{
+	StockIssuer &issuer = this->GetMutable(company);
+	if (!issuer.listed || price <= 0 || weight <= 0) {
+		issuer.bid_price = SharePrice{0};
+		issuer.bid_weight = BASIS_POINTS_NONE;
+		return;
+	}
+	issuer.bid_price = ClampSharePrice(price);
+	issuer.bid_weight = std::min(weight, BASIS_POINTS_FULL);
+}
+
+/**
  * Issue new shares to the creditors of a company, as an insolvency court converts their claims in a
  * restructuring (insolvency_court.h): a bank's or the bondholders' shares join the public float, a
  * lending company's become its holding. No money moves (the claims are cancelled instead). A private
@@ -1404,6 +1475,7 @@ std::optional<std::string> StockMarket::FindInconsistency() const
 		}
 		if (issuer.sentiment.recent.size() > STOCK_SENTIMENT_NEWS_KEPT) return fmt::format("company {}: {} pieces of sentiment news", id, issuer.sentiment.recent.size());
 		if (issuer.fortune < 0) return fmt::format("company {}: negative fortune", id);
+		if (issuer.bid_price < 0 || issuer.bid_weight < 0 || issuer.bid_weight > BASIS_POINTS_FULL || (!issuer.listed && issuer.bid_price != 0)) return fmt::format("company {}: bid support {}/{}", id, issuer.bid_price.base(), issuer.bid_weight.base());
 	}
 	return std::nullopt;
 }

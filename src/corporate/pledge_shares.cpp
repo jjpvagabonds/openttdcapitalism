@@ -35,18 +35,20 @@ int64_t ShareAssets::GetHolding(CompanyID owner, const AssetRef &asset) const
 }
 
 /**
- * Get what shares are worth at the issuer's settled price.
+ * Get what shares are worth at the issuer's price without any tender offer: a lender values its
+ * security at what the shares fetch when the offer is gone, so an offer (a friend's, say) never raises
+ * what may be borrowed against them.
  * @param asset The shares.
  * @return The value, rounded down.
  */
 Money ShareAssets::GetValue(const AssetRef &asset) const
 {
 	if (!this->Exists(asset) || asset.quantity <= 0) return 0;
-	return GetSharesValue(ShareCount{asset.quantity}, this->market.Get(asset.issuer).GetSettledPrice(), Rounding::Down);
+	return GetSharesValue(ShareCount{asset.quantity}, this->market.Get(asset.issuer).GetUndisturbedPrice(), Rounding::Down);
 }
 
 /**
- * Get the fewest shares worth at least an amount at the settled price.
+ * Get the fewest shares worth at least an amount at the price without any tender offer (GetValue()).
  * @param asset The shares.
  * @param amount The amount.
  * @return The shares; the most a holding can have when the price is zero.
@@ -54,7 +56,7 @@ Money ShareAssets::GetValue(const AssetRef &asset) const
 int64_t ShareAssets::GetQuantityWorth(const AssetRef &asset, Money amount) const
 {
 	if (amount <= 0 || !this->Exists(asset)) return 0;
-	const SharePrice price = this->market.Get(asset.issuer).GetSettledPrice();
+	const SharePrice price = this->market.Get(asset.issuer).GetUndisturbedPrice();
 	if (price <= 0) return STOCK_MAX_TOTAL_SHARES.base();
 	return MulDivSaturating(static_cast<int64_t>(amount), SHARE_PRICE_SCALE, price.base(), Rounding::Up);
 }

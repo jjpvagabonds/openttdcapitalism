@@ -383,6 +383,7 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 	this->market_multiple = request.market_multiple;
 	this->in_arrears = request.in_arrears;
 	this->court = request.court;
+	this->in_tender = request.in_tender;
 }
 
 /**
@@ -394,7 +395,7 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t amount) const
 {
 	if (this->refusal != StockRefusal::None) return MakeRefusedPreview(this->refusal);
-	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court});
+	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court, this->in_tender});
 }
 
 /**
@@ -405,7 +406,7 @@ StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t
 StockRange StockCapitalQuotes::Range(StockCapitalAction action) const
 {
 	if (this->refusal != StockRefusal::None) return StockRange::Refused(this->refusal);
-	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court});
+	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court, this->in_tender});
 }
 
 /**
@@ -443,6 +444,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::Pledged: return STR_ERROR_STOCK_PLEDGED;
 		case StockRefusal::CourtOrder: return STR_ERROR_INSOLVENCY_COURT_ORDER;
 		case StockRefusal::TradingSuspended: return STR_ERROR_INSOLVENCY_TRADING_SUSPENDED;
+		case StockRefusal::TenderOpen: return STR_ERROR_STOCK_TENDER_OPEN;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -481,6 +483,7 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::Pledged: return GetString(STR_STOCK_REFUSAL_PLEDGED);
 		case StockRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_STOCK);
 		case StockRefusal::TradingSuspended: return GetString(STR_INSOLVENCY_REFUSAL_TRADING_SUSPENDED);
+		case StockRefusal::TenderOpen: return GetString(STR_STOCK_REFUSAL_TENDER_OPEN);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }

@@ -144,7 +144,7 @@ public:
 	DebtSettlement RepayRestructured(CompanyID company, uint32_t loan, Money amount, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
 
 	/* Periodic work. */
-	void AccrueDay();
+	void AccrueDay(const CreditMarket &banks);
 	DebtSettlement RunMonth(CompanyID company, CompanyAccounts accounts, CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context, uint days_in_month, bool new_quarter);
 	DebtSettlement SeizeDefaulted(CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
 	DebtSettlement CloseAuction(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
@@ -155,6 +155,11 @@ public:
 	DebtSettlement TransferCompany(CompanyID from, CompanyID to);
 	DebtSettlement RemoveCompany(CompanyID company, CompanyID successor, const CreditMarket &banks, const PledgeAssets &assets);
 	DebtSettlement ApplySeizedDividends(CompanyID issuer, SharePrice dividend, CreditMarket &banks);
+
+	/* Tender offers (tender_book.h) and the mergers they lead to. */
+	uint32_t PledgeAcquired(CompanyID company, Lender lender, const AssetRef &asset, const CreditContext &context, DebtSettlement &settlement);
+	MergerPledgeTerms GetMergerPledgeTerms(CompanyID acquirer, CompanyID target, const CompanyAccounts &merged, const CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context) const;
+	DebtSettlement ReleaseMergerPledges(CompanyID acquirer, CompanyID target, const MergerPledgeTerms &terms, CreditMarket &banks);
 
 	/* What an insolvency court does with the instruments (insolvency_court.h). */
 	Money Recover(const AuctionClaim &claim, Money amount, CreditMarket &banks, DebtSettlement &settlement);
@@ -174,6 +179,7 @@ private:
 	void ReleaseLiensOnLoan(uint32_t loan, DebtSettlement &settlement);
 	void CloseRepaidLoans(DebtSettlement &settlement);
 	void SeizeLien(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, DebtSettlement &settlement);
+	void CollectTrivialArrears(CompanyID company, CompanyAccounts &accounts, CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context, DebtSettlement &settlement);
 };
 
 #endif /* DEBT_MARKET_H */

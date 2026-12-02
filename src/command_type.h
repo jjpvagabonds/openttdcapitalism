@@ -383,6 +383,7 @@ enum Commands : uint8_t {
 	CMD_COMPANY_LOAN,                 ///< MAGNATE: offer, ask for, answer or repay a loan between companies (corporate/debt_cmd.h)
 	CMD_COLLATERAL,                   ///< MAGNATE: pledge or release collateral, bid in an auction (corporate/debt_cmd.h)
 	CMD_INSOLVENCY,                   ///< MAGNATE: file for restructuring, repay a restructured loan (corporate/insolvency_cmd.h)
+	CMD_TENDER_OFFER,                 ///< MAGNATE: launch, raise or withdraw a tender offer, tender shares to one (corporate/tender_cmd.h)
 
 	CMD_END,                          ///< Must ALWAYS be on the end of this list!! (period)
 };

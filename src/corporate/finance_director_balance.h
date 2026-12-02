@@ -149,6 +149,14 @@ static constexpr uint8_t DIRECTOR_DEFENCE_DIVIDEND_INTERVAL_MONTHS = 12;
  */
 static constexpr uint8_t DIRECTOR_FILE_MONTHS_BEFORE_DEFAULT = 1;
 
+/**
+ * Premium over what a holding is worth (the higher of the market price without the offer and the fair
+ * value) from which a director tenders its shares to a tender offer (5 %): an offer that pays well over
+ * what the shares are worth is the obviously sensible sale. Directors that could contend for the target
+ * themselves (a stake from a quarter, or a raid on it) keep their shares.
+ */
+static constexpr BasisPoints DIRECTOR_TENDER_MIN_PREMIUM{500};
+
 /** How one personality behaves. */
 struct DirectorProfile {
 	DirectorPersonality personality; ///< The personality described; must equal the row's position in #_director_profiles.

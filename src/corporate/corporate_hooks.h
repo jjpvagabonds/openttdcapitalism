@@ -94,6 +94,15 @@ StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer);
  */
 StringID CorporateGetGiveMoneyRefusal(CompanyID company);
 
+/**
+ * Get the cash a company holds but may not spend: the escrow of its open tender offers (tender_func.h).
+ * Called from upstream's GetAvailableMoney() and CheckCompanyHasMoney(), so nothing (building, vehicles,
+ * the corporate layer's own actions, scripts) spends money that pays for an announced offer.
+ * @param company The company.
+ * @return The reserved cash; zero while the corporate layer is off.
+ */
+Money CorporateGetReservedMoney(CompanyID company);
+
 /** All chunks of a savegame have been loaded. Called from AfterLoadGame() before scripts start and before a first company may be created. */
 void CorporateOnAfterLoad();
 

@@ -133,5 +133,6 @@ void RecordFounderDividend(CompanyID company, Money amount);
 StringID GetCompanyPurchaseRefusal(CompanyID buyer);
 StringID GetGiveMoneyRefusal(CompanyID company);
 void AdviseInsolvencyArrears(CompanyID company);
+void SellHoldingsBeforeDefault(CompanyID company);
 
 #endif /* INSOLVENCY_FUNC_H */

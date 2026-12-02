@@ -30,6 +30,7 @@
 #include "../corporate/insolvency_base.h"
 #include "../corporate/ledger_base.h"
 #include "../corporate/stock_base.h"
+#include "../corporate/tender_base.h"
 
 #include "../table/strings.h"
 
@@ -447,6 +448,8 @@ static const SaveLoad _stock_issuer_desc[] = {
 	SLE_VAR(StockIssuer, fortune, SLE_INT64),
 	SLEG_STRUCTLIST("daily_closes", SlStockPriceSeries<&StockIssuer::daily_closes>),
 	SLEG_STRUCTLIST("monthly_closes", SlStockPriceSeries<&StockIssuer::monthly_closes>),
+	SLE_VAR(StockIssuer, bid_price, SLE_INT64),
+	SLE_VAR(StockIssuer, bid_weight, SLE_INT32),
 };
 
 /**
@@ -482,6 +485,7 @@ struct CPSMChunkHandler : ChunkHandler {
 			if (issuer.founder_shares <= 0 || issuer.total_shares > STOCK_MAX_TOTAL_SHARES) SlErrorCorrupt("Invalid share counts in CPSM");
 			issuer.sentiment.mood = std::clamp(issuer.sentiment.mood, BasisPoints{-STOCK_SENTIMENT_MOOD_MAX.base()}, STOCK_SENTIMENT_MOOD_MAX);
 			issuer.sentiment.news = std::clamp(issuer.sentiment.news, BasisPoints{-STOCK_SENTIMENT_NEWS_MAX.base()}, STOCK_SENTIMENT_NEWS_MAX);
+			if (issuer.bid_price < 0 || issuer.bid_weight < 0 || issuer.bid_weight > BASIS_POINTS_FULL) SlErrorCorrupt("Invalid bid support in CPSM");
 		}
 	}
 };
@@ -1232,6 +1236,131 @@ struct CPINChunkHandler : ChunkHandler {
 	}
 };
 
+/** Description of the tender book's counter: the number of the next offer (numbers are never reused). */
+static const SaveLoad _tender_book_desc[] = {
+	SLEG_VAR("next_offer", _tender_book.next_id, SLE_UINT32),
+};
+
+/** The tender book's counter, one entry. Savegames before #CSV_TENDER_OFFERS lack it, and every offer with it. */
+struct CPTBChunkHandler : ChunkHandler {
+	CPTBChunkHandler() : ChunkHandler('CPTB', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_tender_book_desc);
+		SlSetArrayIndex(0);
+		SlGlobList(_tender_book_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_tender_book_desc);
+		if (SlIterateArray() == -1) SlErrorCorrupt("Missing CPTB entry");
+		SlGlobList(slt);
+		if (SlIterateArray() != -1) SlErrorCorrupt("Too many CPTB entries");
+		if (_tender_book.next_id < 1) SlErrorCorrupt("Invalid counter in CPTB");
+	}
+};
+
+/** The shares each company tendered to an offer, saved as a list of the non-zero entries. */
+class SlTenderShares : public DefaultSaveLoadHandler<SlTenderShares, TenderOffer> {
+public:
+	/** Fields of one entry. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("company", _sl_stock_shares.company, SLE_UINT8),
+		SLEG_VAR("shares", _sl_stock_shares.shares, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(TenderOffer *offer) const override
+	{
+		SlSetStructListLength(static_cast<size_t>(std::ranges::count_if(offer->tendered, [](ShareCount count) { return count != 0; })));
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (offer->tendered[company] == 0) continue;
+			_sl_stock_shares = {company, offer->tendered[company]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(TenderOffer *offer) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_stock_shares = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_stock_shares.company >= MAX_COMPANIES || _sl_stock_shares.shares < 0) SlErrorCorrupt("Invalid tender in CPTO");
+			offer->tendered[_sl_stock_shares.company] = _sl_stock_shares.shares;
+		}
+	}
+};
+
+/** Description of a tender offer. */
+static const SaveLoad _tender_offer_desc[] = {
+	SLE_VAR(TenderOffer, id, SLE_UINT32),
+	SLE_VAR(TenderOffer, bidder, SLE_UINT8),
+	SLE_VAR(TenderOffer, target, SLE_UINT8),
+	SLE_VAR(TenderOffer, price, SLE_INT64),
+	SLE_VAR(TenderOffer, sought, SLE_INT64),
+	SLE_VAR(TenderOffer, condition, SLE_INT32),
+	SLE_VAR(TenderOffer, launched, SLE_INT32),
+	SLE_VAR(TenderOffer, closes, SLE_INT32),
+	SLE_VAR(TenderOffer, escrow, SLE_INT64),
+	SLE_VAR(TenderOffer, lender, SLE_UINT8),
+	SLE_VAR(TenderOffer, borrowed, SLE_INT64),
+	SLE_VAR(TenderOffer, collateral, SLE_INT64),
+	SLE_VAR(TenderOffer, raises, SLE_UINT8),
+	SLEG_STRUCTLIST("tendered", SlTenderShares),
+};
+
+/** Every open tender offer, in the order of their numbers. Absent from savegames before #CSV_TENDER_OFFERS: there are none. */
+struct CPTOChunkHandler : ChunkHandler {
+	CPTOChunkHandler() : ChunkHandler('CPTO', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_tender_book.offers, _tender_offer_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_tender_offer_desc);
+		while (SlIterateArray() != -1) {
+			TenderOffer &offer = _tender_book.offers.emplace_back();
+			SlObject(&offer, slt);
+			if (offer.id < 1 || offer.bidder >= MAX_COMPANIES || offer.target >= MAX_COMPANIES || (offer.lender != Lender::End && to_underlying(offer.lender) >= LENDER_COUNT)) {
+				SlErrorCorrupt("Invalid offer in CPTO");
+			}
+		}
+	}
+};
+
+/** Description of a failed bidder waiting. */
+static const SaveLoad _tender_cooldown_desc[] = {
+	SLE_VAR(TenderCooldown, bidder, SLE_UINT8),
+	SLE_VAR(TenderCooldown, target, SLE_UINT8),
+	SLE_VAR(TenderCooldown, until, SLE_INT32),
+};
+
+/** The failed bidders waiting before they may bid for the same company again. Absent from savegames before #CSV_TENDER_OFFERS: nobody waits. */
+struct CPTCChunkHandler : ChunkHandler {
+	CPTCChunkHandler() : ChunkHandler('CPTC', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_tender_book.cooldowns, _tender_cooldown_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_tender_cooldown_desc);
+		while (SlIterateArray() != -1) {
+			TenderCooldown &cooldown = _tender_book.cooldowns.emplace_back();
+			SlObject(&cooldown, slt);
+			if (cooldown.bidder >= MAX_COMPANIES || cooldown.target >= MAX_COMPANIES) SlErrorCorrupt("Invalid cooldown in CPTC");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
@@ -1247,6 +1376,9 @@ static const CPLIChunkHandler CPLI;
 static const CPAUChunkHandler CPAU;
 static const CPRLChunkHandler CPRL;
 static const CPINChunkHandler CPIN;
+static const CPTBChunkHandler CPTB;
+static const CPTOChunkHandler CPTO;
+static const CPTCChunkHandler CPTC;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
@@ -1263,6 +1395,9 @@ static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPAU,
 	CPRL,
 	CPIN,
+	CPTB,
+	CPTO,
+	CPTC,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

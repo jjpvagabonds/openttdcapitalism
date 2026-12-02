@@ -72,6 +72,8 @@ Money GetMonthlyCosts(const CompanyBalanceSheet &sheet);
 int64_t GetLeverage(const CompanyBalanceSheet &sheet);
 int64_t GetLeverageOf(Money net_debt, Money asset_value);
 Money GetCrownOverdraftArrears(const CompanyAccounts &accounts);
+Money GetMaterialArrearsThreshold(const CompanyAccounts &accounts);
+CompanyAccounts CombineMergerAccounts(const CompanyAccounts &acquirer, const CompanyAccounts &target, Money payout, Money cancelled_holdings);
 
 /* The rating. */
 

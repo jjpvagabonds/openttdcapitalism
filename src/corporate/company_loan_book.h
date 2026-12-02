@@ -38,7 +38,7 @@ public:
 	Money Recover(uint32_t id, Money amount, DebtSettlement &settlement);
 	Money ReduceByCollateral(uint32_t id, Money value);
 
-	void AccrueDay();
+	void AccrueDay(CompanyMask stayed = {});
 	Money ServiceMonth(CompanyID borrower, CompanyAccounts &accounts, const CreditContext &context, uint days_in_month, DebtSettlement &settlement);
 	std::vector<uint32_t> TakeRepaid();
 	std::vector<uint32_t> ReplaceCompany(CompanyID from, CompanyID to, bool lender_only, DebtSettlement &settlement);

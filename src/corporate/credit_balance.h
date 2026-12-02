@@ -84,6 +84,17 @@ static constexpr CreditGrade CREDIT_ARREARS_GRADE = CreditGrade::C;
 /** Months in arrears after which a company is in default (grade D): the grace period of the insolvency ladder. */
 static constexpr uint8_t CREDIT_DEFAULT_GRACE_MONTHS = 3;
 
+/**
+ * Overdue amounts at or below which arrears are trivial (M2-C1): money, before the share of the costs
+ * below. A default must be material and genuine (a company was liquidated over 174 pounds while it held
+ * 259,000 pounds of shares): in the month the grace period would end, trivial arrears to banks,
+ * bondholders and companies are collected even into an overdraft (the Crown Savings Bank advances them),
+ * and arrears that are still trivial never turn into a default.
+ */
+static constexpr int64_t CREDIT_MATERIAL_ARREARS_FLOOR = 1'000;
+/** Share of a quarter's recurring costs that is still a trivial overdue amount, if more than #CREDIT_MATERIAL_ARREARS_FLOOR (1 %, about a day of costs). */
+static constexpr BasisPoints CREDIT_MATERIAL_ARREARS_COSTS{100};
+
 /** Interest the lenders that price by rating add for each grade (plan: AAA +0 % ... CCC +8 %), per year. */
 inline constexpr std::array<BasisPoints, CREDIT_GRADE_COUNT> CREDIT_SPREADS{
 	BasisPoints{0}, BasisPoints{25}, BasisPoints{50}, BasisPoints{100}, BasisPoints{200},
@@ -119,6 +130,7 @@ constexpr bool IsCreditBalanceValid()
 		if (CREDIT_SPREADS[i] < CREDIT_SPREADS[i - 1]) return false;
 		if (CREDIT_VALUATION_ADJUSTMENTS[i] > CREDIT_VALUATION_ADJUSTMENTS[i - 1]) return false;
 	}
+	if (CREDIT_MATERIAL_ARREARS_FLOOR <= 0 || CREDIT_MATERIAL_ARREARS_COSTS < BASIS_POINTS_NONE || CREDIT_MATERIAL_ARREARS_COSTS > BASIS_POINTS_FULL) return false;
 	return CREDIT_GRADE_THRESHOLDS[to_underlying(CreditGrade::C)] == 0 && CREDIT_GRADE_HYSTERESIS > 0 && CREDIT_SEASONED_QUARTERS > 0 && CREDIT_TRACK_RECORD_RECOVERY_MONTHS > 0;
 }
 static_assert(IsCreditBalanceValid(), "inconsistent credit rating balance");

@@ -10,11 +10,18 @@
 #     restructures it; it spends its cash on probation, its running costs overdraw the Crown's working
 #     line (arrears to the Crown), it defaults again and is liquidated; company 1,
 #     asked by the liquidator (upstream's sale of a bankrupt company), buys it as a going concern;
-#   - company 3 also holds shares of company 5 (listed for it): the same way into liquidation, nobody
-#     buys it whole, its shareholding is auctioned (companies 1 and 6 bid, 6 more and wins), its estate
-#     pays its creditors in order of seniority and it is removed through upstream's deletion.
-# The game runs in segments of a month for the first year (the stages of a liquidation last one or two
-# months), then of three months; after every segment a save -> load -> save round trip must give an
+#   - company 3 also holds shares of company 5 (listed for it): before its default it sells some of them
+#     to pay what falls due (a default must be genuine, M2-C1), then defaults all the same and is
+#     restructured; on probation it pledges the rest of its holding to Meridian Capital (pledged shares are
+#     its creditors' security, not sold before a default) and spends everything every month, so the
+#     interest on the Crown's working line goes unpaid; once these arrears are material (about two years:
+#     trivial arrears never make a default) it relapses into liquidation, nobody buys it whole, its
+#     shareholding is auctioned
+#     (companies 1 and 6 bid, 6 more and wins), its estate pays its creditors in order of seniority and it
+#     is removed through upstream's deletion. (Before M2-C1 it was liquidated over a few hundred pounds
+#     while it held shares worth far more.)
+# The game runs in segments of four weeks, so no month falls between two saves (the stages of a liquidation
+# last one or two months); after every segment a save -> load -> save round trip must give an
 # identical dump of the corporate layer, so every stage of the ladder (proceedings, probation, a
 # liquidation's sale and auctions) is checked. Prints INSOLVENCY SCENARIO OK. Company ids
 # of the console start at 1, those of the log at 0. The money cheat stands in for rich founders and for
@@ -25,7 +32,7 @@
 #             in <work dir>/ai:  python dev/fetch_ais.py --dest <work dir>/ai WrightAI
 #
 # Everything happens in the work dir: openttd.cfg, scripts/, runs/<run>.log|.sav|.console.log.
-# About a minute.
+# About two minutes.
 set -e
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,10 +40,8 @@ EXE="$REPO/build/openttd.exe"
 WORK=${1:-"$REPO/build/insolvency_scenario"}
 TICKS_PER_YEAR=27010
 TICKS_PER_DAY=74
-SHORT_SEGMENT_TICKS=$((30 * TICKS_PER_DAY))
-SHORT_SEGMENTS=12
-LONG_SEGMENT_TICKS=$((91 * TICKS_PER_DAY))
-SEGMENTS=20
+SEGMENT_TICKS=$((28 * TICKS_PER_DAY))
+SEGMENTS=45
 
 fail() { echo "INSOLVENCY SCENARIO FAILED: $*"; exit 1; }
 [ -x "$EXE" ] || fail "$EXE not found; run dev/build.cmd first"
@@ -86,15 +91,18 @@ printf 'corporate money 2 1000000\r\ncorporate drain 3\r\ncorporate drain 4\r\ni
 # Every later month: companies 3 and 4 spend everything; company 1 tries to buy company 4 once it is
 # offered; companies 1 and 6 bid for what company 3 auctions.
 printf 'corporate drain 3\r\ncorporate drain 4\r\ninsolvency sales 1\r\ninsolvency buy 1 4\r\ndebt bid 1 first reserve\r\ndebt bid 6 first reserve+5000\r\ninsolvency info\r\nschedule on-next-calendar-month scripts/month.scr\r\n' > scripts/month.scr
+# From the seventh segment (company 3 is on probation by then): company 3 pledges what is left of its
+# holding to Meridian Capital (the first time; later months are refused).
+printf 'corporate drain 3\r\ndebt pledge 3 meridian 5 max\r\ncorporate drain 4\r\ninsolvency sales 1\r\ninsolvency buy 1 4\r\ndebt bid 1 first reserve\r\ndebt bid 6 first reserve+5000\r\ninsolvency info\r\nschedule on-next-calendar-month scripts/month_late.scr\r\n' > scripts/month_late.scr
 run s0 runs/start.sav $((4 * 31 * TICKS_PER_DAY + 10 * TICKS_PER_DAY)) 1
 roundtrip s0
 
 PREVIOUS=s0
 i=1
 while [ $i -le $SEGMENTS ]; do
-	printf 'script insolvency_console.log\r\nschedule on-next-calendar-month scripts/month.scr\r\n' > scripts/game_start.scr
-	if [ $i -le $SHORT_SEGMENTS ]; then TICKS=$SHORT_SEGMENT_TICKS; else TICKS=$LONG_SEGMENT_TICKS; fi
-	run "s$i" "runs/$PREVIOUS.sav" $TICKS 1
+	if [ $i -lt 7 ]; then MONTH_SCRIPT=month; else MONTH_SCRIPT=month_late; fi
+	printf 'script insolvency_console.log\r\nschedule on-next-calendar-month scripts/%s.scr\r\n' "$MONTH_SCRIPT" > scripts/game_start.scr
+	run "s$i" "runs/$PREVIOUS.sav" $SEGMENT_TICKS 1
 	roundtrip "s$i"
 	PREVIOUS="s$i"
 	i=$((i + 1))

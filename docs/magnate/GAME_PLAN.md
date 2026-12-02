@@ -244,12 +244,33 @@ the record (multiple); raising it is good news, cutting or missing it bad news (
 | ≥ 25 % | May launch a **tender offer** for the public float at a premium, announced in advance so the target can respond *(arrives with M2, when credit makes large bids affordable)* |
 | > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %, and never below fair value; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts* |
 
+*Tender offers, as built (M2-C1):* from 25 % a holder announces an offer for shares the public and the
+other holders own, at least 10 % above the market price without any offer, for 5 % or more of the shares,
+optionally on condition of ending above a stake (50 % = control). The whole price is held in escrow from
+the launch (the cash stays on the bidder's balance sheet but nothing may spend it); Union and Meridian
+may finance part of it against the shares it will buy, which are pledged to them at the close. It is
+open for about three months; nobody trades the target meanwhile, the target issues no shares and cannot
+be merged; its price moves towards the offer by the offer's chance (90 % at most) but the founder's score
+does not. Once a company is in play anyone may compete: a rival or a raise beats the best offer by 3 %,
+three raises per offer, every offer for the target closes on the same day, extended to at least the
+month after next by a rival or a raise but never beyond six months after the first launch. At the close
+the public tenders by how good the price is against the higher of market and fair value (with a loyalty
+for a reliable dividend payer and an eagerness for a poor rating, ±10 % random), holders tender what they
+chose; the best offer whose condition is met buys (pro rata if over-subscribed), outside the monthly cap
+and the broker fee; failed, outbid and withdrawn offers (withdrawal only once outbid) pay 1 % and wait a
+year before bidding for the same company. A merger after a leveraged bid ends the pledge of the cancelled
+shares and repays the bank whatever the merged company's limit does not cover.
+
 A founder who never lets their stake fall below 50 % cannot be taken over — but can raise only
 limited equity. Going below 50 % is the price of fast growth; debt-for-equity swaps in a
 restructuring (§5.3) can force it.
 
 **Defences.** Buyback, founder capital injection, a dividend rise, a white-knight placement to an
 ally (§5.7), litigation to delay a bid (§5.5), antitrust review of the merger (§5.5).
+*As built (M2-C1):* during an offer an injection and a buyback are priced at the price the bid lifted
+(so they cost the founder's score), a dividend rise reaches the public only through the record, quarter
+by quarter, an issue is refused (it would frustrate the offer), and a white knight is a rival offer with
+real money behind it.
 
 **Interlocks.** Climate → multiples. Credit rating and reputation → sentiment. Industry profits →
 earnings. Takeover → antitrust. Cross-holdings pay dividends → portfolio income as a strategy.
@@ -347,6 +368,12 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   its holdings and seized collateral, then the estate pays claims by seniority, the residual goes
   to the shareholders, and the company is removed through upstream's deletion; a human player
   becomes a spectator.
+
+  *As built (M2-C1):* a default must be material and genuine. In the month the arrears would become a
+  default, the company's shareholdings free of pledges are sold first (just enough), trivial overdue sums
+  (at most £1,000 or 1 % of a quarter's costs) are collected even into an overdraft, and arrears still
+  trivial never become a default. Once proceedings open the court stays every creditor: nothing is charged,
+  collected or accrued until the settlement, which is the one shown at the opening.
 
 **Decisions.** Loans are flexible but variable-rate and callable; bonds are cheap but rigid; equity
 is permanent but dilutive. Each crisis type punishes a different financing mix.
@@ -789,6 +816,8 @@ there is something worth fighting over.
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
 | Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after a 12-month holiday at base + 1 %; old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
 | Credit | Liquidation (as built M2-B2) | sale of the whole company 2 months at the auction reserve of its going-concern value; auctions 1 month; claw-back of the founder's dividends of the last 4 quarters |
+| Credit | Material default (as built M2-C1) | trivial arrears ≤ max(£1,000, 1 % of a quarter's costs) collected; free holdings sold before a default; no accrual or collection during proceedings |
+| Stock | Tender offers (as built M2-C1) | from 25 %; premium ≥ 10 % over the market; ≥ 5 % of the shares; open 3 months; rival/raise step 3 %, 3 raises, answer window to the month after next, contest ≤ 6 months; fee 1 %, failure cost 1 %, a year's wait; public: 20 % at the reservation price + 2.5 % per 1 % premium, ≤ 95 %, noise ±10 %; loyalty = record bonus + ½ rating adjustment, ±10 %; price moves ≤ 90 % towards the offer by its chance |
 | Industry | Purchase premium / resale discount | +10 % / −15 % |
 | Industry | Valuation multiple | 8 × trailing-year operating profit |
 | Industry | Pricing-power threshold / max markup | 50 % of world production / +25 % |

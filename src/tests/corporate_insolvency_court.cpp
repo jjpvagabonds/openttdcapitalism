@@ -20,6 +20,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../company_base.h"
+#include "../corporate/credit_calc.h"
 #include "../corporate/insolvency_court.h"
 #include "../corporate/pledge_shares.h"
 
@@ -373,7 +374,7 @@ public:
 				this->injected += this->companies[i].quarterly_profit / 91;
 				this->banks.AccrueDay(id, this->companies[i].crown_loan, std::max<Money>(-this->companies[i].cash, 0));
 			}
-			this->debt.AccrueDay();
+			this->debt.AccrueDay(this->banks);
 		}
 		this->context.today = next;
 		const bool new_quarter = TimerGameEconomy::ConvertDateToYMD(next).month % 3 == 0;
@@ -948,4 +949,67 @@ TEST_CASE("Insolvency court - a restructured loan is served after its holiday an
 	repayment.debt = economy.debt.RepayRestructured(debtor, loan.id, rest, economy.banks, economy, economy.context);
 	economy.Apply(repayment);
 	CHECK(economy.debt.restructured.loans.empty());
+}
+
+TEST_CASE("Insolvency court - trivial arrears are collected instead of becoming a default; material ones default", "[corporate]")
+{
+	TestCourtEconomy economy;
+	const CompanyID small = economy.Add(0, 400'000, 0);
+	const CompanyID large = economy.Add(0, 400'000, 0);
+	/* Both have no cash: every month's interest is missed. A few pounds for one, thousands for the other. */
+	economy.Draw(small, Lender::UnionCommercial, 10'000);
+	economy.Draw(large, Lender::UnionCommercial, 300'000);
+	economy.SetCash(small, 0);
+	economy.SetCash(large, 0);
+	REQUIRE(GetMaterialArrearsThreshold(economy.GetAccounts(small)) == Money{CREDIT_MATERIAL_ARREARS_FLOOR});
+	for (int month = 0; month < 8; month++) economy.Month();
+	/* The small one was in arrears, but each time its grace was up the trivial sum was collected into the
+	 * overdraft (the Crown's headroom covers it): it never defaulted and was never before the court. */
+	CHECK(economy.Stage(small) == InsolvencyStage::None);
+	CHECK(economy.banks.Get(small).record.arrears_months < CREDIT_DEFAULT_GRACE_MONTHS);
+	CHECK(economy.companies[small.base()].cash < 0);
+	/* The large one defaulted after its grace and went before the court. */
+	CHECK(economy.Stage(large) != InsolvencyStage::None);
+	CHECK(economy.Count(InsolvencyEventKind::ProceedingsOpened) == 1);
+}
+
+TEST_CASE("Insolvency court - the stay: before the court nothing accrues or is collected, and the settlement is the one shown at the opening", "[corporate]")
+{
+	TestCourtEconomy economy;
+	const CompanyID debtor = economy.Add(0, 600'000, 0);
+	const CompanyID lender = economy.Add(2'000'000, 2'000'000, 0);
+	economy.Draw(debtor, Lender::UnionCommercial, 200'000);
+	economy.Draw(debtor, Lender::MeridianCapital, 150'000);
+	economy.IssueBond(debtor, 100'000);
+	economy.Lend(lender, debtor, 80'000);
+	economy.SetCash(debtor, 0);
+
+	/* The court opens proceedings at the default; the settlement comes on the first of a month at least four weeks on. */
+	economy.Apply(economy.court.OpenRestructuring(debtor, false, economy.Models(), economy, economy.context));
+	REQUIRE(economy.banks.Get(debtor).record.court == CourtRestriction::Proceedings);
+	const RestructuringForecast opening = economy.court.Forecast(debtor, economy.Models(), economy, economy.context);
+	const Money union_drawn = economy.banks.Get(debtor).facilities[to_underlying(Lender::UnionCommercial)].drawn;
+	const Money meridian_drawn = economy.banks.Get(debtor).facilities[to_underlying(Lender::MeridianCapital)].drawn;
+	const Money loan_owed = economy.debt.loans.GetOwed(debtor);
+	const Money bond_debt = economy.debt.bonds.GetDebt(debtor);
+	const ShareCount shares_before = economy.stocks.Get(debtor).total_shares;
+	const Money lender_cash = economy.companies[lender.base()].cash;
+
+	/* A month passes before the settlement: no creditor charges, collects or accrues anything meanwhile. */
+	REQUIRE(economy.court.Get(debtor).deadline > economy.context.today);
+	while (economy.Stage(debtor) == InsolvencyStage::Restructuring) {
+		const TimerGameEconomy::Date next = CourtTestMonthStart(economy.context.today, 1);
+		if (next >= economy.court.Get(debtor).deadline) {
+			/* Look at the claims on the settlement day, after its (stayed) debt service and before the court settles. */
+			const RestructuringForecast eve = economy.court.Forecast(debtor, economy.Models(), economy, economy.context);
+			CHECK(eve.plan.owed == opening.plan.owed);
+		}
+		economy.Month();
+	}
+	CHECK(economy.companies[lender.base()].cash == lender_cash);
+	REQUIRE(economy.Stage(debtor) == InsolvencyStage::Probation);
+	CHECK(union_drawn + meridian_drawn + loan_owed + bond_debt == opening.plan.owed);
+	/* The settlement made is the settlement shown at the opening. */
+	CHECK(economy.debt.restructured.GetOwed(debtor) == opening.plan.termed);
+	CHECK(economy.stocks.Get(debtor).total_shares - shares_before == opening.plan.new_shares);
 }

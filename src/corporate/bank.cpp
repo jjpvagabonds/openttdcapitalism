@@ -23,6 +23,7 @@
 #include "debt_func.h"
 #include "ledger_func.h"
 #include "stock_func.h"
+#include "tender_func.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -87,6 +88,8 @@ CompanyAccounts GatherBaseCompanyAccounts(CompanyID company, const CompanyFundam
 	accounts.quarterly_costs = GetQuarterlyCosts(c);
 	accounts.crown_loan = c->current_loan;
 	accounts.crown_limit = c->GetMaxLoan();
+	/* The shares its open tender offers will buy count for the banks financing them (tender_func.h). */
+	accounts.committed_collateral = GetTenderCommittedCollateral(company);
 	return accounts;
 }
 

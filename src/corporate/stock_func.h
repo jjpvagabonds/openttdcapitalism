@@ -141,6 +141,7 @@ private:
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
 	bool in_arrears = false; ///< Whether it is in arrears (no dividend).
 	CourtRestriction court = CourtRestriction::None; ///< Its insolvency court order.
+	bool in_tender = false; ///< Whether a tender offer for it is open (no issues).
 };
 
 StringID GetStockRefusalMessage(StockRefusal refusal);

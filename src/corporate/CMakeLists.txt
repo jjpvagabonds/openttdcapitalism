@@ -131,4 +131,18 @@ add_files(
     stock_order_gui.cpp
     stock_query.cpp
     stock_type.h
+    tender.cpp
+    tender_balance.h
+    tender_base.h
+    tender_book.cpp
+    tender_book.h
+    tender_calc.cpp
+    tender_calc.h
+    tender_cmd.cpp
+    tender_cmd.h
+    tender_console.cpp
+    tender_func.h
+    tender_news.cpp
+    tender_query.cpp
+    tender_type.h
 )

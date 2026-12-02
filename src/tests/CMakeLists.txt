@@ -20,6 +20,9 @@ add_test_files(
     corporate_stock_calc.cpp # MAGNATE: stock exchange formula tests
     corporate_stock_market.cpp # MAGNATE: stock exchange model scenario tests
     corporate_stock_shell.cpp # MAGNATE: stock exchange commands and shell tests
+    corporate_tender_book.cpp # MAGNATE: tender offer model scenario, conservation and exploit tests
+    corporate_tender_calc.cpp # MAGNATE: tender offer formula tests
+    corporate_tender_shell.cpp # MAGNATE: tender offer command, escrow and shell tests
     corporate_type.cpp # MAGNATE: corporate fixed-point helper tests
     enum_over_optimisation.cpp
     flatset_type.cpp

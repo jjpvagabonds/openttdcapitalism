@@ -136,7 +136,8 @@ void DebtMarket::FillAccounts(CompanyID company, CompanyAccounts &accounts, cons
 	this->loans.AddPositions(company, accounts.other_debts);
 	this->restructured.AddPositions(company, accounts.other_debts);
 	accounts.receivables = this->GetReceivablesValue(company, banks, assets);
-	accounts.collateral = {};
+	/* Shares an open tender offer will buy count for the bank that finances it as if pledged (tender_book.h). */
+	accounts.collateral = accounts.committed_collateral;
 	for (const Lien &lien : this->liens.liens) {
 		if (lien.owner != company || lien.creditor.kind != CreditorKind::Bank || !IsValidLender(lien.creditor.lender)) continue;
 		accounts.collateral[to_underlying(lien.creditor.lender)] += GetCollateralLendingValue(GetLenderProfile(lien.creditor.lender), assets.GetValue(lien.asset));
@@ -1027,9 +1028,14 @@ DebtSettlement DebtMarket::WithdrawBid(CompanyID company, uint32_t auction, cons
 /* Periodic work. */
 
 /** A day passes: loans between companies accrue interest on the day's balance. */
-void DebtMarket::AccrueDay()
+void DebtMarket::AccrueDay(const CreditMarket &banks)
 {
-	this->loans.AccrueDay();
+	/* The court's stay: a borrower before the court owes what it owed when the proceedings opened. */
+	CompanyMask stayed{};
+	for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+		if (GetCourt(company, banks) == CourtRestriction::Proceedings) stayed.Set(company);
+	}
+	this->loans.AccrueDay(stayed);
 }
 
 /**
@@ -1051,6 +1057,12 @@ DebtSettlement DebtMarket::RunMonth(CompanyID company, CompanyAccounts accounts,
 {
 	DebtSettlement settlement;
 	if (!banks.HasCompany(company)) return settlement;
+	/*
+	 * The court's stay: while a company is before the court (restructuring proceedings, liquidation) no
+	 * creditor collects or charges anything on its own; nothing accrues and nothing falls due. Its claims
+	 * stand as they were at the opening, so the settlement the court showed is the settlement it makes.
+	 */
+	if (GetCourt(company, banks) == CourtRestriction::Proceedings) return settlement;
 	banks.ServiceMonth(company, accounts, days_in_month, new_quarter, settlement.bank);
 	banks.RecordInterestPaid(company, this->bonds.ServiceMonth(company, accounts, context, settlement));
 	banks.RecordInterestPaid(company, this->restructured.ServiceMonth(company, accounts, context, settlement));
@@ -1058,8 +1070,44 @@ DebtSettlement DebtMarket::RunMonth(CompanyID company, CompanyAccounts accounts,
 	this->CloseRepaidLoans(settlement);
 	this->restructured.TakeRepaid();
 	this->FillAccounts(company, accounts, banks, assets);
+	this->CollectTrivialArrears(company, accounts, banks, assets, context, settlement);
 	banks.CloseMonth(company, accounts, context, settlement.bank);
 	return settlement;
+}
+
+/**
+ * Collect a company's trivial overdue amounts in the month its arrears would turn into a default: when
+ * everything overdue to banks, bondholders and companies together is at most the materiality threshold
+ * (GetMaterialArrearsThreshold()), it is paid in full and the Crown Savings Bank advances what the cash
+ * does not cover, as it advances upstream's interest. A few pounds overdue are no default. An overdraft
+ * beyond the Crown's headroom stays arrears to the Crown; while trivial it never reaches the default
+ * either (CreditMarket::UpdateArrears()). In earlier months arrears are arrears, whatever their size.
+ * @param company The company.
+ * @param accounts Its figures after the month's service; the payments are taken off them.
+ * @param banks The credit market.
+ * @param assets The classes of pledgeable assets.
+ * @param context The date and the calendar.
+ * @param settlement The settlement to add the payments to.
+ */
+void DebtMarket::CollectTrivialArrears(CompanyID company, CompanyAccounts &accounts, CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context, DebtSettlement &settlement)
+{
+	const CreditRecord &record = banks.Get(company).record;
+	if (!record.in_arrears || record.arrears_months + 1 < CREDIT_DEFAULT_GRACE_MONTHS) return;
+	const Money overdue = banks.GetArrears(company) + this->GetArrears(company);
+	if (overdue <= 0 || overdue > GetMaterialArrearsThreshold(accounts)) return;
+	Money collected = 0;
+	for (const DebtClaim &claim : this->GetClaims(company, accounts.crown_loan, banks, assets, context)) {
+		if (claim.overdue <= 0) continue;
+		if (claim.debt.kind == DebtKind::BankLoan && !IsValidLender(claim.debt.lender)) continue;
+		if (claim.debt.kind == DebtKind::BankLoan && GetLenderProfile(claim.debt.lender).charges_into_overdraft) continue;
+		const Money paid = this->Recover({claim.debt, claim.creditor}, claim.overdue, banks, settlement);
+		ApplyCashToCompanyAccounts(accounts, -paid);
+		collected += paid;
+	}
+	this->CloseRepaidLoans(settlement);
+	this->restructured.TakeRepaid();
+	this->FillAccounts(company, accounts, banks, assets);
+	if (collected > 0) AddDebtEvent(settlement, {DebtEventKind::OverdueCollected, company, CompanyID::Invalid(), Lender::End, 0, collected, {}});
 }
 
 /**
@@ -1443,6 +1491,102 @@ DebtSettlement DebtMarket::SettleBoughtOutShares(CompanyID issuer, SharePrice pr
 	std::ranges::sort(holders);
 	for (CompanyID holder : holders) {
 		if (env.IsCompany(holder)) banks.ReviewArrears(holder, this->GetAccountsAfter(holder, env, settlement), context, settlement.bank);
+	}
+	return settlement;
+}
+
+/**
+ * Pledge shares a tender offer bought to the bank that financed the offer, at its close: the bank lent
+ * against them while the offer was open (CompanyAccounts::committed_collateral), so the pledge is part of
+ * the financing and not limited by the number of liens a company may give.
+ * @param company The bidder.
+ * @param lender The bank that financed the offer.
+ * @param asset The shares bought.
+ * @param context The date.
+ * @param settlement The settlement to add the event to.
+ * @return The lien; zero when nothing was pledged.
+ */
+uint32_t DebtMarket::PledgeAcquired(CompanyID company, Lender lender, const AssetRef &asset, const CreditContext &context, DebtSettlement &settlement)
+{
+	if (!IsValidLender(lender) || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE || asset.quantity <= 0) return 0;
+	const uint32_t id = this->liens.Add(company, {CreditorKind::Bank, lender, CompanyID::Invalid()}, {DebtKind::BankLoan, company, lender, 0}, asset, context.today);
+	AddDebtEvent(settlement, {DebtEventKind::Pledged, company, CompanyID::Invalid(), lender, id, 0, asset});
+	return id;
+}
+
+/**
+ * Get what a merger does with the target's shares the acquirer pledged: they cease to exist, so their
+ * liens end. A bank's lien ends against a repayment of whatever its loan exceeds the bank's limit for the
+ * merged company (its own and the target's assets, earnings and debts together, without the cancelled
+ * shares): the target's assets now stand behind the loan, and the bank is never left unsecured beyond
+ * what it would lend the merged company anyway. A lending company agreed to those shares as security, and
+ * a seized pledge is being sold: the merger then waits until the loan is repaid or the auction is over.
+ * @param acquirer The acquirer.
+ * @param target The target.
+ * @param merged The merged company's figures without the debt market's part (CombineMergerAccounts()).
+ * @param banks The credit market.
+ * @param assets The classes of pledgeable assets.
+ * @param context The climate and the date.
+ * @return The terms; no liens and no repayments when the acquirer pledged none of the target's shares.
+ */
+MergerPledgeTerms DebtMarket::GetMergerPledgeTerms(CompanyID acquirer, CompanyID target, const CompanyAccounts &merged, const CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context) const
+{
+	MergerPledgeTerms terms;
+	std::array<bool, LENDER_COUNT> secured{};
+	for (const Lien &lien : this->liens.liens) {
+		if (lien.owner != acquirer || lien.asset.kind != AssetKind::Shares || lien.asset.issuer != target) continue;
+		if (lien.state != LienState::Pledged) {
+			terms.refusal = DebtRefusal::LienSeized;
+		} else if (lien.creditor.kind != CreditorKind::Bank || !IsValidLender(lien.creditor.lender)) {
+			terms.refusal = DebtRefusal::NotReleasable;
+		} else {
+			secured[to_underlying(lien.creditor.lender)] = true;
+		}
+		terms.liens.push_back(lien.id);
+		terms.shares += ShareCount{lien.asset.quantity};
+	}
+	if (terms.liens.empty() || terms.refusal != DebtRefusal::None) return terms;
+
+	/* The merged company: both companies' debts and liens with the acquirer, without the cancelled shares. */
+	CreditMarket banks_after = banks;
+	DebtMarket after = *this;
+	if (banks_after.HasCompany(target)) banks_after.TransferDebts(target, acquirer);
+	after.TransferCompany(target, acquirer);
+	for (uint32_t id : terms.liens) after.liens.Remove(id);
+	CompanyAccounts accounts = merged;
+	after.FillAccounts(acquirer, accounts, banks_after, assets);
+	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
+		if (!secured[to_underlying(lender)]) continue;
+		const BankFacilityTerms facility = banks_after.GetFacilityTerms(acquirer, lender, accounts, context);
+		const Money excess = std::clamp<Money>(facility.drawn - facility.limit.limit, 0, facility.drawn);
+		terms.repayments[to_underlying(lender)] = excess;
+		terms.total += excess;
+	}
+	return terms;
+}
+
+/**
+ * End the liens on a merged target's shares, before the merger cancels the shares, and repay each bank
+ * what the terms say (GetMergerPledgeTerms()) out of the acquirer's cash.
+ * @param acquirer The acquirer.
+ * @param target The target.
+ * @param terms The terms, which the merger's quote checked.
+ * @param banks The credit market.
+ * @return The settlement: the repayments and the liens' ends.
+ */
+DebtSettlement DebtMarket::ReleaseMergerPledges(CompanyID acquirer, CompanyID target, const MergerPledgeTerms &terms, CreditMarket &banks)
+{
+	DebtSettlement settlement;
+	if (terms.refusal != DebtRefusal::None) return settlement;
+	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
+		const Money amount = terms.repayments[to_underlying(lender)];
+		if (amount <= 0 || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE) continue;
+		this->Recover({{DebtKind::BankLoan, acquirer, lender, 0}, {CreditorKind::Bank, lender, CompanyID::Invalid()}}, amount, banks, settlement);
+	}
+	for (uint32_t id : terms.liens) {
+		const Lien *lien = this->liens.Find(id);
+		if (lien == nullptr || lien->owner != acquirer || lien->asset.issuer != target) continue;
+		this->RemoveLien(id, DebtEventKind::LienLapsed, settlement);
 	}
 	return settlement;
 }

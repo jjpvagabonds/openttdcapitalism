@@ -25,6 +25,7 @@
 #include "ledger_func.h"
 #include "stock_base.h"
 #include "stock_func.h"
+#include "tender_func.h"
 
 #include "../aircraft.h"
 #include "../company_base.h"
@@ -216,6 +217,7 @@ StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalActio
 		request.available_cash = GetAvailableMoney(company);
 		request.in_arrears = IsCompanyInArrears(company);
 		request.court = GetCompanyCourtRestriction(company);
+		request.in_tender = IsCompanyInTender(company);
 	}
 	return request;
 }
@@ -238,6 +240,7 @@ StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction actio
 	request.pledged = ShareCount{GetPledgedShares(trader, issuer)};
 	request.trader_court = GetCompanyCourtRestriction(trader);
 	request.issuer_suspended = GetCompanyCourtRestriction(issuer) == CourtRestriction::Proceedings;
+	request.issuer_in_tender = IsCompanyInTender(issuer);
 	if (Company::IsValidID(trader)) request.available_cash = GetAvailableMoney(trader);
 	return request;
 }
@@ -255,9 +258,13 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 	request.acquirer = acquirer;
 	request.target = target;
 	request.market_multiple = GetMarketPriceEarningsMultiple();
-	request.acquirer_pledged = ShareCount{GetPledgedShares(acquirer, target)};
+	/* The target's shares the acquirer pledged cease to exist: banks are repaid what the merged company's limits do not cover; other pledges stop the merger. */
+	const MergerPledgeTerms pledges = GetMergerPledgeTerms(acquirer, target, basis);
+	request.acquirer_pledged = pledges.refusal != DebtRefusal::None ? pledges.shares : ShareCount{0};
+	request.pledge_repayment = pledges.refusal == DebtRefusal::None ? pledges.total : Money{0};
 	request.acquirer_court = GetCompanyCourtRestriction(acquirer);
 	request.target_suspended = GetCompanyCourtRestriction(target) == CourtRestriction::Proceedings;
+	request.target_in_tender = IsCompanyInTender(target);
 	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
 	if (Company::IsValidID(target)) request.target_fundamentals = GatherCompanyFundamentals(target, basis);
 	return request;
@@ -277,7 +284,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
 		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
-		"dividend not covered by profits", "in arrears", "pledged", "court order", "trading suspended",
+		"dividend not covered by profits", "in arrears", "pledged", "court order", "trading suspended", "tender offer open",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }
@@ -346,13 +353,13 @@ static std::string DumpStock(CompanyID company)
 	const Valuation &v = issuer.valuation;
 	const DividendRecord &d = issuer.dividend_record;
 	const MarketSentiment &m = issuer.sentiment;
-	return fmt::format("company {} listed {} shares {}/{}/{} holdings[{} ] sentiment {}/{}/{}[{} ] close {} valuation {}/{}/{}/{}/{} dividend {} record {}/{}/{} retained {} issued {}/{} months {}/{} exchange {} fortune {} history {}:{} {}:{}",
+	return fmt::format("company {} listed {} shares {}/{}/{} holdings[{} ] sentiment {}/{}/{}[{} ] close {} valuation {}/{}/{}/{}/{} dividend {} record {}/{}/{} retained {} issued {}/{} months {}/{} exchange {} fortune {} history {}:{} {}:{} bid {}/{}",
 			company, issuer.listed, issuer.total_shares.base(), issuer.founder_shares.base(), issuer.public_shares.base(), holdings,
 			m.mood.base(), m.news.base(), m.month_ago.base(), news, issuer.previous_close.base(),
 			v.book_value, v.annual_earnings, v.multiple.base(), v.fair_equity, v.fair_value.base(),
 			issuer.dividend_per_share.base(), d.streak, d.payout.base(), d.last_paid.base(), issuer.retained_earnings,
 			issuer.issued_this_year.base(), issuer.issue_allowance_base.base(), issuer.months_since_issue, issuer.months_since_buyback, exchange, issuer.fortune,
-			issuer.daily_closes.size(), daily_sum, issuer.monthly_closes.size(), monthly_sum);
+			issuer.daily_closes.size(), daily_sum, issuer.monthly_closes.size(), monthly_sum, issuer.bid_price.base(), issuer.bid_weight.base());
 }
 
 /**
@@ -534,6 +541,40 @@ void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issu
 }
 
 /**
+ * Quote the sale of shares the insolvency rules order to pay overdue debts (SellHoldingsBeforeDefault()):
+ * an ordinary sale to the public float at the settled price with the seller's price impact and the
+ * broker fee, but not limited by the monthly volume.
+ * @param seller The company selling.
+ * @param issuer The company whose shares are sold.
+ * @param shares The number of shares.
+ * @return The quote; StockQuote::cash is what the sale brings.
+ */
+StockQuote QuoteForcedStockSale(CompanyID seller, CompanyID issuer, ShareCount shares)
+{
+	if (CheckStockActor(seller) != StockRefusal::None) return StockQuote::Refused(StockRefusal::ExchangeDisabled);
+	StockTradeRequest request = MakeStockTradeRequest(seller, StockTradeAction::Sell, issuer, shares);
+	request.forced = true;
+	return _stock_market.QuoteTrade(request);
+}
+
+/**
+ * Execute a sale the insolvency rules order; the caller checked it with QuoteForcedStockSale().
+ * @param seller The company selling.
+ * @param issuer The company whose shares are sold.
+ * @param shares The number of shares.
+ */
+void ExecuteForcedStockSale(CompanyID seller, CompanyID issuer, ShareCount shares)
+{
+	StockTradeRequest request = MakeStockTradeRequest(seller, StockTradeAction::Sell, issuer, shares);
+	request.forced = true;
+	const StockQuote quote = _stock_market.QuoteTrade(request);
+	if (!quote.IsAllowed()) return;
+	ApplyStockSettlement(_stock_market.ExecuteTrade(request));
+	Debug(corporate, 1, "Stock: company {} sells {} shares of company {} at {} to pay its creditors, value {}, fee {}", seller, shares.base(), issuer, FormatLogPrice(quote.price), quote.value, quote.fee);
+	CheckStockConsistency("after a forced sale");
+}
+
+/**
  * Absorb a target into the acquirer once the shareholders are bought out: the acquirer takes over
  * the target's cash (which may be negative) and all its debts (upstream's loan and the other banks'
  * facilities), then upstream's acquisition moves everything else and deletes the target.
@@ -654,6 +695,8 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 	const StockMergerRequest request = MakeStockMergerRequest(acquirer, target, StockQueryBasis::Now);
 	const StockQuote quote = _stock_market.QuoteMerger(request);
 	const Money fortune_before = _stock_market.Get(target).fortune;
+	/* The target's shares the acquirer pledged to banks end first: the merger cancels them. */
+	SettleMergerPledges(acquirer, target);
 	const StockSettlement settlement = _stock_market.ExecuteMerger(request, DescribeFounder(target, FounderExit::Merger));
 	BookStockCashFlows(settlement);
 	Debug(corporate, 1, "Stock: company {} merges company {}: {} shares bought out at {}, paid {}", acquirer, target, quote.shares.base(), FormatLogPrice(quote.price), quote.value);

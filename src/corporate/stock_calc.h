@@ -122,6 +122,7 @@ SharePrice GetBookValuePerShare(Money book_value, ShareCount shares);
 
 BasisPoints GetTotalSentiment(const MarketSentiment &sentiment);
 SharePrice GetSettledPrice(SharePrice fair_value, BasisPoints sentiment);
+SharePrice GetBidSupportedPrice(SharePrice undisturbed, SharePrice bid_price, BasisPoints weight);
 SentimentLevel GetSentimentLevel(BasisPoints sentiment);
 BasisPoints GetDailyNoiseAmplitude(ClimatePhase phase);
 BasisPoints DrawDailyNoise(uint32_t random, BasisPoints amplitude);

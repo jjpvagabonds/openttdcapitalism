@@ -19,7 +19,9 @@
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "debt_base.h"
+#include "insolvency_func.h"
 #include "ledger_func.h"
+#include "stock_calc.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -349,6 +351,40 @@ void ExecuteCollateralAction(CompanyID company, CollateralAction action, uint32_
 	}
 }
 
+/**
+ * Get what a merger does with the target's shares the acquirer pledged (DebtMarket::GetMergerPledgeTerms()):
+ * the liens that end and what each bank is repaid so that the merged company's limit covers the rest.
+ * @param acquirer The acquirer.
+ * @param target The target.
+ * @param basis Whether to walk the vehicles now (the merger's command) or take their value at the last valuation (windows).
+ * @return The terms; empty when the acquirer pledged none of the target's shares or banking is off.
+ */
+MergerPledgeTerms GetMergerPledgeTerms(CompanyID acquirer, CompanyID target, StockQueryBasis basis)
+{
+	if (CheckDebtActor(acquirer) != DebtRefusal::None || !Company::IsValidID(target) || !_credit_market.HasCompany(target)) return {};
+	if (GetPledgedShares(acquirer, target) <= 0) return {};
+	const CompanyAccounts acquirer_accounts = GatherBaseCompanyAccounts(acquirer, basis);
+	const CompanyAccounts target_accounts = GatherBaseCompanyAccounts(target, basis);
+	/* Each company's shares held by the other cease to exist with the merger. */
+	const Money cancelled = GetSharesValue(GetStockShareholders(target).companies[acquirer.base()], GetStockQuote(target).fair_value, Rounding::Down) +
+			GetSharesValue(GetStockShareholders(acquirer).companies[target.base()], GetStockQuote(acquirer).fair_value, Rounding::Down);
+	return _debt_market.GetMergerPledgeTerms(acquirer, target, CombineMergerAccounts(acquirer_accounts, target_accounts, 0, cancelled), _credit_market, GetPledgeAssets(), GetCreditContext());
+}
+
+/**
+ * End the liens on a target's shares the acquirer pledged, before the merger cancels the shares, and
+ * repay the banks what the merged company's limits do not cover; the merger's quote included it.
+ * @param acquirer The acquirer.
+ * @param target The target.
+ */
+void SettleMergerPledges(CompanyID acquirer, CompanyID target)
+{
+	const MergerPledgeTerms terms = GetMergerPledgeTerms(acquirer, target, StockQueryBasis::Now);
+	if (terms.liens.empty()) return;
+	Debug(corporate, 1, "Debt: company {} merges company {}: {} pledged shares of it cease to exist, banks repaid {}", acquirer, target, terms.shares.base(), FormatLogMoney(terms.total));
+	ApplyDebtSettlement(_debt_market.ReleaseMergerPledges(acquirer, target, terms, _credit_market));
+}
+
 /* Lifecycle. */
 
 /** Drop every instrument before a new game or a savegame load. */
@@ -407,7 +443,7 @@ static void AfterLoadDebtMarket()
 static void DebtEconomyDay()
 {
 	if (!IsBankingEnabled()) return;
-	_debt_market.AccrueDay();
+	_debt_market.AccrueDay(_credit_market);
 	ApplyDebtSettlement(_debt_market.LapseOffers(GetCreditContext()));
 }
 
@@ -423,6 +459,8 @@ static void DebtEconomyMonth()
 	const uint days = TimerGameEconomy::days_since_last_month;
 	const CreditContext context = GetCreditContext();
 	const CompanyFundamentalsTable fundamentals = GatherAllCompanyFundamentals();
+	/* Before a default, the assets that can pay are used: free shareholdings are sold (insolvency_func.h). */
+	for (const Company *c : Company::Iterate()) SellHoldingsBeforeDefault(c->index);
 	for (const Company *c : Company::Iterate()) {
 		if (!_credit_market.HasCompany(c->index)) continue;
 		ApplyDebtSettlement(_debt_market.RunMonth(c->index, GatherCompanyAccounts(c->index, fundamentals[c->index]), _credit_market, GetPledgeAssets(), context, days, new_quarter));

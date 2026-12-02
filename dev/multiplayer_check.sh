@@ -17,6 +17,15 @@
 #   Both phases also drive the debt instruments: pledges of shares to Meridian Capital and their
 #   release, loans offered to AI companies (whose directors decline them), and in the second phase a
 #   bond issued and redeemed.
+#   restructure  the tender scenario's last save, after a single-player preparation in which the player's
+#              company (rated BB, rich, about 27 % of company 5) pledges its holding and borrows all Union
+#              Commercial and Meridian Capital lend; the client plays it: it launches a tender offer for
+#              company 5 that closes, then gives its cash away: arrears, the default, restructuring
+#              proceedings (the court's stay) and their settlement.
+#   liquidate  the same company after a longer preparation (it filed, was restructured, waited out its
+#              probation and borrowed again): it gives its cash away, and since it was restructured less
+#              than a decade ago its default is liquidation: the sale, the auctions, its end; the client
+#              watches the rest.
 #
 # The verdict uses upstream's desync debugging (docs/debugging_desyncs.md): both processes run at
 # desync debug level 1 and write their commands-out.log. Upstream's client compares the random
@@ -39,17 +48,19 @@
 # stops the script itself should it hang past the deadline. At the end no game of the check may run.
 #
 # Usage (Git Bash, from the repository root):  sh dev/multiplayer_check.sh [seed]
-#   Needs build/openttd.exe, CluelessPlus, NoNoCAB and WrightAI in build/ai, and
-#   build/gui_scenario/gui.sav (sh dev/stock_scenario.sh && sh dev/gui_scenario.sh).
-#   MP_YEARS (default 4; the second phase plays at most 2), MP_SPEED (game speed of the server in
-#   percent, default 2000; the client follows its frames), MP_PORT (default 3999), MP_TIMEOUT
-#   (seconds for the whole check, default 300 + 90 per year). About 4 minutes.
+#   Needs build/openttd.exe, CluelessPlus, NoNoCAB and WrightAI in build/ai,
+#   build/gui_scenario/gui.sav (sh dev/stock_scenario.sh && sh dev/gui_scenario.sh) and
+#   build/tender_scenario/runs/merger.sav (sh dev/tender_scenario.sh).
+#   MP_YEARS (default 4; the second phase plays at most 2, the court's phases 2 each), MP_SPEED (game
+#   speed of the server in percent, default 2000; the client follows its frames), MP_PORT (default
+#   3999), MP_TIMEOUT (seconds for the whole check, default 420 + 90 per year). About 6 minutes.
 set -e
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 EXE="$REPO/build/openttd.exe"
 WORK="$REPO/build/multiplayer"
 SAVE="$REPO/build/gui_scenario/gui.sav"
+COURT_SAVE="$REPO/build/tender_scenario/runs/merger.sav"
 SEED=${1:-4242}
 YEARS=${MP_YEARS:-4}
 SPEED=${MP_SPEED:-2000}
@@ -60,7 +71,7 @@ LEVEL=${MP_DESYNC_LEVEL:-1}
 CLIENT_DEBUG=${MP_CLIENT_DEBUG:-corporate=1}
 # Seconds the whole check may take, measured on the clock: a system sleep counts, and a check
 # suspended for longer fails when the machine wakes up.
-TIMEOUT=${MP_TIMEOUT:-$((300 + 90 * YEARS))}
+TIMEOUT=${MP_TIMEOUT:-$((420 + 90 * YEARS))}
 DEADLINE=$(($(date +%s) + TIMEOUT))
 
 SERVER_PID=""
@@ -100,6 +111,7 @@ for ai in CluelessPlus NoNoCAB WrightAI; do
 	ls "$REPO"/build/ai/$ai*.tar > /dev/null 2>&1 || fail "no $ai in build/ai (python dev/fetch_ais.py --dest build/ai CluelessPlus NoNoCAB WrightAI)"
 done
 [ -f "$SAVE" ] || fail "no $SAVE (sh dev/stock_scenario.sh && sh dev/gui_scenario.sh)"
+[ -f "$COURT_SAVE" ] || fail "no $COURT_SAVE (sh dev/tender_scenario.sh)"
 # Another process listening on the port would take the client: refuse instead of joining a stranger.
 if netstat -an 2> /dev/null | grep -q "127.0.0.1:$PORT .*LISTENING"; then fail "port $PORT is in use; set MP_PORT"; fi
 
@@ -297,6 +309,124 @@ echo "human: $SENT commands of the listed human company sent, $EXECUTED executed
 DEBT_HUMAN=$(grep -a -c "Debt: company 0 " "$WORK/human/client/client.log" || true)
 [ "$DEBT_HUMAN" -gt 0 ] || fail "human: no debt command of the human company was executed"
 echo "human: $DEBT_HUMAN events of the human company's bonds, pledges and loans"
+
+# Phases 3 and 4: the insolvency court and tender offers through the network. The player's company of the
+# tender scenario's last save (company 6: rated BB, rich, about 27 % of company 5) can borrow; the client
+# plays it. A single-player run prepares each phase: the company pledges its holding of company 5 to
+# Meridian Capital (so the court, not a forced sale, disposes of it) and repays the Crown loan, and a month
+# later borrows all Union Commercial and Meridian lend. (Not through the network: a client's console
+# computes "max" from the state before the month's work, which the server does before the command
+# arrives, so the whole limit would be refused by a few pounds.) Over the network it gives its cash to
+# company 4 in halving amounts from 2^24 pounds down to 1,024, each of which the server pays or refuses,
+# so whatever the cash, less than 1,024 pounds is left (upstream gives at most 20 million at a time, and
+# none of an open tender offer's escrow). It misses its interest, is three months in arrears and
+# defaults: material arrears and nothing free to sell. Its months come from a chain of console scripts
+# (cm1, cm2, ...).
+# write_client_chain <scripts dir> <months> <function>: the commands of month n come from <function> n.
+write_client_chain() {
+	for n in $(seq 1 "$2"); do
+		{
+			"$3" "$n"
+			printf 'script\r\nscript client_console.log\r\n'
+			if [ "$n" -lt "$2" ]; then printf 'schedule on-next-calendar-month scripts/cm%d.scr\r\n' $((n + 1)); fi
+		} > "$1/cm$n.scr"
+	done
+	printf 'script client_console.log\r\nschedule on-next-calendar-month scripts/cm1.scr\r\n' > "$1/on_client.scr"
+}
+
+# prepare_borrowing <dir> <save>: the single-player run of a court phase's preparation from the save;
+# the result is <dir>/borrowed.sav.
+prepare_borrowing() {
+	rm -rf "$1"
+	mkdir -p "$1/scripts"
+	printf '[gui]\r\nautosave_on_exit = true\r\n' > "$1/openttd.cfg"
+	printf 'debug_level corporate=1\r\n' > "$1/scripts/autoexec.scr"
+	printf 'script borrow_console.log\r\nschedule on-next-calendar-month scripts/b1.scr\r\n' > "$1/scripts/game_start.scr"
+	printf 'debt pledge 6 meridian 5 max\r\nbank repay 6 crown all\r\nschedule on-next-calendar-month scripts/b2.scr\r\n' > "$1/scripts/b1.scr"
+	printf 'bank draw 6 union max\r\nbank draw 6 meridian max\r\nbank info 6\r\n' > "$1/scripts/b2.scr"
+	cp "$2" "$1/start.sav"
+	(cd "$1" && "$EXE" -vnull:ticks=$((70 * 74)) -snull -mnull -g start.sav -x -c "$1/openttd.cfg" 2> borrow.log) || fail "the preparation in $1 exited with an error"
+	grep -a -q "Bank: company 5 .*draws" "$1/borrow.log" || fail "company 6 borrowed nothing in the preparation (see $1/borrow.log)"
+	[ -f "$1/save/autosave/exit.sav" ] || fail "the preparation in $1 wrote no save"
+	cp "$1/save/autosave/exit.sav" "$1/borrowed.sav"
+}
+
+# give_away: the client company's cash to company 4, in halving amounts.
+give_away() {
+	amount=16777216
+	while [ $amount -ge 1024 ]; do
+		printf 'corporate give me 4 %d\r\n' $amount
+		amount=$((amount / 2))
+	done
+	printf 'insolvency info me\r\n'
+}
+
+# Phase 3: a tender offer over the network (it closes in the third month), then the cash given away in the
+# fifth and sixth: restructuring proceedings and their settlement.
+month_court_restructure() {
+	case "$1" in
+		1) printf 'tender launch me 5 min+1000 max none\r\ntender info me\r\ninsolvency info me\r\n' ;;
+		5|6) give_away ;;
+		*) printf 'tender info me\r\ninsolvency info me\r\n' ;;
+	esac
+}
+prepare_borrowing "$WORK/restructure_prep" "$COURT_SAVE"
+YEARS_SAVED=$YEARS
+YEARS=2
+prepare_phase restructure "" "move 2 6\r\n"
+YEARS=$YEARS_SAVED
+write_client_chain "$WORK/restructure/client/scripts" 24 month_court_restructure
+write_config "$WORK/restructure/server/openttd.cfg" "" "server_name = Magnate multiplayer check\r\n" ""
+printf 'pause\r\nschedule on-next-calendar-month scripts/m1.scr\r\n' > "$WORK/restructure/server/scripts/game_start.scr"
+run_phase restructure "$WORK/restructure_prep/borrowed.sav" 255
+verdict "$WORK/restructure" restructure
+C="$WORK/restructure/client/client.log"
+grep -a -q "Tender: company 5 launches offer" "$C" || fail "restructure: the client's tender offer was not launched through the network"
+grep -a -q "Tender: company 5 offer succeeded\|Tender: company 5 offer failed" "$C" || fail "restructure: the client's tender offer did not close"
+grep -a -q "Insolvency: company 5 restructuring proceedings opened" "$C" || fail "restructure: the client's company did not go before the court"
+grep -a -q "Insolvency: company 5 restructuring settled" "$C" || fail "restructure: the court did not settle the client's company"
+echo "restructure: a tender offer, restructuring proceedings and their settlement of the client's company, in step"
+
+# Phase 4: liquidation. A single-player run prepares it from the same save: the player's company borrows
+# from the Crown, spends everything, files and is restructured at once, repays its restructured loan and
+# waits out its probation; restructured less than a decade ago, its next default is liquidation. Then it
+# borrows as in phase 3.
+PREP="$WORK/court_prep"
+rm -rf "$PREP"
+mkdir -p "$PREP/scripts"
+printf '[gui]\r\nautosave_on_exit = true\r\n' > "$PREP/openttd.cfg"
+printf 'debug_level corporate=1\r\n' > "$PREP/scripts/autoexec.scr"
+printf 'script prep_console.log\r\nschedule on-next-calendar-month scripts/p1.scr\r\n' > "$PREP/scripts/game_start.scr"
+printf 'bank draw 6 crown max\r\ncorporate drain 6\r\nschedule on-next-calendar-month scripts/p2.scr\r\n' > "$PREP/scripts/p1.scr"
+printf 'insolvency file 6\r\nschedule on-next-calendar-month scripts/p3.scr\r\n' > "$PREP/scripts/p2.scr"
+printf 'insolvency file 6\r\nschedule on-next-calendar-month scripts/p4.scr\r\n' > "$PREP/scripts/p3.scr"
+printf 'corporate money 6 5000000\r\ninsolvency repay 6 first all\r\ninsolvency info 6\r\n' > "$PREP/scripts/p4.scr"
+cp "$COURT_SAVE" "$PREP/start.sav"
+(cd "$PREP" && "$EXE" -vnull:ticks=$((41 * 31 * 74)) -snull -mnull -g start.sav -x -c "$PREP/openttd.cfg" 2> prep.log) || fail "the court's preparation exited with an error"
+grep -a -q "Insolvency: company 5 restructuring settled" "$PREP/prep.log" || fail "the court's preparation did not restructure company 6 (see $PREP/prep.log)"
+grep -a -q "Insolvency: company 5 probation ended" "$PREP/prep.log" || fail "the court's preparation did not end company 6's probation (see $PREP/prep.log)"
+[ -f "$PREP/save/autosave/exit.sav" ] || fail "the court's preparation wrote no save"
+prepare_borrowing "$WORK/liquidate_prep" "$PREP/save/autosave/exit.sav"
+
+month_court_liquidate() {
+	case "$1" in
+		1|2) give_away ;;
+		*) printf 'insolvency info me\r\n' ;;
+	esac
+}
+YEARS_SAVED=$YEARS
+YEARS=2
+prepare_phase liquidate "" "move 2 6\r\n"
+YEARS=$YEARS_SAVED
+write_client_chain "$WORK/liquidate/client/scripts" 24 month_court_liquidate
+write_config "$WORK/liquidate/server/openttd.cfg" "" "server_name = Magnate multiplayer check\r\n" ""
+printf 'pause\r\nschedule on-next-calendar-month scripts/m1.scr\r\n' > "$WORK/liquidate/server/scripts/game_start.scr"
+run_phase liquidate "$WORK/liquidate_prep/borrowed.sav" 255
+verdict "$WORK/liquidate" liquidate
+C="$WORK/liquidate/client/client.log"
+grep -a -q "Insolvency: company 5 liquidation opened" "$C" || fail "liquidate: the client's company was not put into liquidation"
+grep -a -q "Insolvency: company 5 wound up\|Insolvency: company 5 sold as a whole" "$C" || fail "liquidate: the client's company was neither sold nor wound up"
+echo "liquidate: the liquidation of the client's company, its sale or auctions and its end, in step"
 
 cleanup
 for i in $(seq 1 10); do

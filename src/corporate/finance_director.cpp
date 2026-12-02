@@ -35,6 +35,8 @@
 #include "stock_calc.h"
 #include "stock_cmd.h"
 #include "stock_func.h"
+#include "tender_cmd.h"
+#include "tender_func.h"
 
 #include "../ai/ai_info.hpp"
 #include "../command_func.h"
@@ -346,6 +348,37 @@ static void DeclineLoanOffers(CompanyID id, std::string_view personality)
 }
 
 /**
+ * Let a director answer the tender offers for shares its company holds (DecideDirectorTender()): it tenders
+ * them to an offer that pays well over what they are worth, unless its company could contend for the
+ * target itself. Executed as the company's own command. Directors do not launch offers yet.
+ * @param id The company.
+ * @param memory The director's memory (its raid target).
+ * @param personality The director's personality, for the log.
+ */
+static void TenderToOffers(CompanyID id, const DirectorMemory &memory, std::string_view personality)
+{
+	for (const TenderOfferInfo &info : GetTenderOffers(id)) {
+		if (info.offer.bidder == id || info.viewer_free <= 0) continue;
+		DirectorTenderView view;
+		view.offer_price = info.offer.price;
+		view.market_price = info.market_price;
+		view.fair_value = info.fair_value;
+		view.stake = GetStockStakeShare(info.viewer_held, GetStockShareholders(info.offer.target).total);
+		view.raid_target = memory.raid_target == info.offer.target;
+		view.free = info.viewer_free;
+		view.tendered = info.viewer_tendered;
+		const ShareCount shares = DecideDirectorTender(view);
+		if (shares <= 0) continue;
+		Debug(corporate, 1, "Director {} ({}): tenders {} shares of company {} to offer #{} of company {} at {} - {} above the market price {}, fair value {}", id, personality, shares.base(),
+				info.offer.target, info.offer.id, info.offer.bidder, FormatLogPrice(info.offer.price), FormatLogPercent(info.premium_market), FormatLogPrice(info.market_price), FormatLogPrice(info.fair_value));
+		AutoRestoreBackup cur_company(_current_company, id);
+		const CommandCost result = Command<CMD_TENDER_OFFER>::Do(DoCommandFlags{DoCommandFlag::Execute}, TenderAction::Tender, info.offer.id, CompanyID::Invalid(), SharePrice{0}, shares,
+				BasisPoints{0}, Lender::End, Money{0});
+		if (result.Failed()) Debug(corporate, 0, "Director {} ({}): tendering to offer #{} failed", id, personality, info.offer.id);
+	}
+}
+
+/**
  * Let a director act before the insolvency court (DecideDirectorCourtAction()): stand aside while its
  * company is in proceedings, file for restructuring when its arrears are out of reach a month before
  * the default. Executed as the company's own command.
@@ -393,6 +426,7 @@ static void ReviewCompany(const Company *c)
 	DirectorState &state = _director_states.Get(id);
 	if (!ActBeforeCourt(c, GetDirectorPersonalityName(state.personality))) return;
 	DeclineLoanOffers(id, GetDirectorPersonalityName(state.personality));
+	TenderToOffers(id, state.memory, GetDirectorPersonalityName(state.personality));
 	const GameDirectorExchange exchange(id);
 	const DirectorSnapshot snapshot = BuildSnapshot(c, state, exchange);
 	const DirectorDecision decision = DecideDirectorActions(snapshot, exchange);

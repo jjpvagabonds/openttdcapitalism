@@ -293,4 +293,17 @@ struct DebtClaim {
 	bool in_default = false; ///< Whether it is overdue beyond the grace period.
 };
 
+/**
+ * What a merger does with the target's shares the acquirer pledged (DebtMarket::GetMergerPledgeTerms()):
+ * the shares cease to exist, so the liens end, and each bank that held them is repaid whatever its loan
+ * exceeds the bank's limit for the merged company, whose assets and earnings now stand behind the loan.
+ */
+struct MergerPledgeTerms {
+	DebtRefusal refusal = DebtRefusal::None; ///< Why the merger cannot settle the pledges: a lending company holds them (DebtRefusal::NotReleasable: it is repaid first) or a bank seized them (DebtRefusal::LienSeized).
+	std::vector<uint32_t> liens{}; ///< The liens that end with the merger.
+	std::array<Money, LENDER_COUNT> repayments{}; ///< What each bank is repaid with the merger.
+	Money total = 0; ///< The sum of the repayments.
+	ShareCount shares{0}; ///< The pledged shares that cease to exist.
+};
+
 #endif /* DEBT_TYPE_H */

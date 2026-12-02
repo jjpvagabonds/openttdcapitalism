@@ -52,7 +52,7 @@ enum class StockTradeAction : uint8_t {
 	End, ///< End marker.
 };
 
-/** Actions of a shareholder that aim at control of another company (#CMD_STOCK_CONTROL). Append only; tender offers will follow. */
+/** Actions of a shareholder that aim at control of another company (#CMD_STOCK_CONTROL). Append only; tender offers have a command of their own (#CMD_TENDER_OFFER). */
 enum class StockControlAction : uint8_t {
 	Merge, ///< Absorb a company in which the acting company holds more than half of the shares.
 
@@ -92,6 +92,7 @@ enum class StockRefusal : uint8_t {
 	Pledged, ///< The shares are pledged as security for a debt: they cannot be sold (or cancelled by a merger) until the pledge ends.
 	CourtOrder, ///< An insolvency court order forbids it: on probation no dividends, buybacks or mergers; in proceedings nothing at all.
 	TradingSuspended, ///< The company is in insolvency proceedings: its shares are not traded and it cannot be merged until the court has settled.
+	TenderOpen, ///< A tender offer for the company is open: companies tender or wait instead of trading its shares, it issues no shares and it cannot be merged until the offer closes.
 
 	End, ///< End marker.
 };
@@ -101,7 +102,7 @@ enum class StakeLevel : uint8_t {
 	None, ///< Below the disclosure threshold.
 	Disclosure, ///< At least 5 %: publicly disclosed.
 	Insider, ///< At least 10 %: full view of the target's accounts.
-	Tender, ///< At least 25 %: may launch a tender offer (a later milestone).
+	Tender, ///< At least 25 %: may launch a tender offer (tender_book.h).
 	Control, ///< More than 50 %: may merge the target.
 
 	End, ///< End marker.

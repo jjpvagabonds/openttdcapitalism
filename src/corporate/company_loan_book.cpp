@@ -254,9 +254,12 @@ Money CompanyLoanBook::ReduceByCollateral(uint32_t id, Money value)
 }
 
 /** Add a day's principal of every loan to its interest accrual: interest is charged on the average daily balance. */
-void CompanyLoanBook::AccrueDay()
+void CompanyLoanBook::AccrueDay(CompanyMask stayed)
 {
-	for (CompanyLoan &loan : this->loans) loan.balance_days += loan.principal;
+	for (CompanyLoan &loan : this->loans) {
+		if (loan.borrower < MAX_COMPANIES && stayed.Test(loan.borrower)) continue;
+		loan.balance_days += loan.principal;
+	}
 }
 
 /**

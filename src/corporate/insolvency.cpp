@@ -27,6 +27,7 @@
 #include "insolvency_base.h"
 #include "ledger_func.h"
 #include "stock_base.h"
+#include "tender_func.h"
 
 #include "../ai/ai.hpp"
 #include "../company_base.h"
@@ -228,6 +229,8 @@ void ExecuteInsolvencyAction(CompanyID company, InsolvencyAction action, uint32_
 	const CreditContext context = GetCreditContext();
 	switch (action) {
 		case InsolvencyAction::File: {
+			/* Its tender offers end first: the escrow belongs to the estate (tender_func.h). */
+			VoidTenderBidsOf(company);
 			/* A filing is settled at once, exactly as the company's preview showed it (PreviewRestructuring()). */
 			const RestructuringForecast forecast = _insolvency_court.Forecast(company, GetInsolvencyModels(), env, context);
 			ApplyInsolvencySettlement(_insolvency_court.OpenRestructuring(company, true, GetInsolvencyModels(), env, context));
@@ -238,6 +241,51 @@ void ExecuteInsolvencyAction(CompanyID company, InsolvencyAction action, uint32_
 			ApplyDebtSettlement(_debt_market.RepayRestructured(company, subject, amount, _credit_market, GameDebtEnvironment(StockQueryBasis::Now), context));
 			break;
 		default: break;
+	}
+}
+
+/**
+ * Before a company in arrears steps up the ladder (its default this month: restructuring, or liquidation
+ * on probation), use the assets that can pay: its shareholdings free of pledges are sold to the public
+ * (an orderly sale at the market with the broker fee and the seller's price impact, not limited by the
+ * monthly volume), issuer by issuer in company order, just enough to cover what falls due within the
+ * distress horizon beyond its cash. Pledged shares are its creditors' security and are seized by them;
+ * shares of a company in play or before the court are not traded. A default must be genuine: a company
+ * that holds what it owes pays it. Runs before the month's debt service, which then collects.
+ * @param company The company.
+ */
+void SellHoldingsBeforeDefault(CompanyID company)
+{
+	if (!IsInsolvencyLadderActive() || !IsStockExchangeEnabled() || !_credit_market.HasCompany(company) || !_insolvency_court.HasCompany(company)) return;
+	const CreditRecord &record = _credit_market.Get(company).record;
+	if (record.court == CourtRestriction::Proceedings || !record.in_arrears || record.arrears_months + 1 < CREDIT_DEFAULT_GRACE_MONTHS) return;
+	const GameInsolvencyEnvironment env(StockQueryBasis::Now);
+	Money needed = _insolvency_court.GetDueSoon(company, GetInsolvencyModels(), env, GetCreditContext()) - std::max<Money>(GetAvailableMoney(company), 0);
+	if (needed <= 0) return;
+	for (const StockPosition &position : GetStockPortfolio(company)) {
+		if (needed <= 0) break;
+		const ShareCount free = position.shares - position.pledged;
+		if (free <= 0 || !QuoteForcedStockSale(company, position.issuer, ShareCount{1}).IsAllowed()) continue;
+		/* The fewest shares whose proceeds cover what is needed; all of them when they do not. */
+		ShareCount low{1};
+		ShareCount high = free;
+		if (QuoteForcedStockSale(company, position.issuer, high).cash < needed) {
+			low = high;
+		} else {
+			while (low < high) {
+				const ShareCount mid = low + ShareCount{(high - low).base() / 2};
+				if (QuoteForcedStockSale(company, position.issuer, mid).cash >= needed) {
+					high = mid;
+				} else {
+					low = mid + ShareCount{1};
+				}
+			}
+		}
+		const StockQuote quote = QuoteForcedStockSale(company, position.issuer, low);
+		if (!quote.IsAllowed()) continue;
+		Debug(corporate, 1, "Insolvency: company {} sells {} shares of company {} for {} before its default: {} falls due beyond its cash", company, low.base(), position.issuer, FormatLogMoney(quote.cash), FormatLogMoney(needed));
+		ExecuteForcedStockSale(company, position.issuer, low);
+		needed -= quote.cash;
 	}
 }
 

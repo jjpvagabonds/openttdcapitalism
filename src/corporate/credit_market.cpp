@@ -617,7 +617,7 @@ BankSettlement CreditMarket::Apply(const BankRequest &request, const BankQuote &
 	}
 	AddFlow(settlement, request.company, request.lender, BankFlowKind::Principal, -quote.amount);
 	AddEvent(settlement, CreditEventKind::Repay, request.company, request.lender, quote.amount);
-	this->UpdateArrears(request.company, IsInArrearsWithAnyone(credit, after), false, request.context, settlement);
+	this->UpdateArrears(request.company, IsInArrearsWithAnyone(credit, after), false, true, request.context, settlement);
 	this->Review(request.company, after, request.context, CreditReviewKind::Event, settlement);
 	return settlement;
 }
@@ -667,7 +667,7 @@ BankSettlement CreditMarket::Recover(CompanyID company, Lender lender, Money amo
 void CreditMarket::ReviewArrears(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
 {
 	if (!this->HasCompany(company)) return;
-	if (this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, context, settlement)) {
+	if (this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, true, context, settlement)) {
 		this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
 	}
 }
@@ -713,6 +713,8 @@ void CreditMarket::AccrueDay(CompanyID company, Money crown_loan, Money overdraf
 {
 	if (!this->HasCompany(company)) return;
 	CompanyCredit &credit = this->GetMutable(company);
+	/* The court's stay: nothing accrues while the company is before the court; its claims stand as they were when the proceedings opened. */
+	if (credit.record.court == CourtRestriction::Proceedings) return;
 	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
 		BankFacility &facility = credit.facilities[to_underlying(lender)];
 		facility.balance_days += IsUpstreamLoan(lender) ? std::max<Money>(crown_loan, 0) : facility.drawn;
@@ -815,11 +817,12 @@ void CreditMarket::CollectDue(CompanyID company, CompanyAccounts &accounts, Bank
  * @param company The company.
  * @param in_arrears Whether it is in arrears with any creditor now.
  * @param new_month Whether a month has passed.
+ * @param material Whether the overdue amounts are material (GetMaterialArrearsThreshold()): trivial arrears never reach the default.
  * @param context The date.
  * @param settlement The settlement to add events to.
  * @return Whether the arrears began, were cured or turned into a default: the rating is reviewed then.
  */
-bool CreditMarket::UpdateArrears(CompanyID company, bool in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement)
+bool CreditMarket::UpdateArrears(CompanyID company, bool in_arrears, bool new_month, bool material, const CreditContext &context, BankSettlement &settlement)
 {
 	CompanyCredit &credit = this->GetMutable(company);
 	CreditRecord &record = credit.record;
@@ -840,6 +843,8 @@ bool CreditMarket::UpdateArrears(CompanyID company, bool in_arrears, bool new_mo
 	}
 	if (!new_month) return false;
 	if (in_arrears) {
+		/* Trivial arrears never turn into a default: a default must be material. */
+		if (!material && record.arrears_months + 1 >= CREDIT_DEFAULT_GRACE_MONTHS) return false;
 		if (record.arrears_months < UINT8_MAX) record.arrears_months++;
 		if (record.arrears_months == CREDIT_DEFAULT_GRACE_MONTHS) {
 			AddEvent(settlement, CreditEventKind::Default, company, Lender::End, SumArrears(credit));
@@ -1013,7 +1018,9 @@ void CreditMarket::ServiceMonth(CompanyID company, CompanyAccounts &accounts, ui
 void CreditMarket::CloseMonth(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
 {
 	if (!this->HasCompany(company)) return;
-	if (this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), true, context, settlement)) this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
+	const CompanyCredit &credit = this->Get(company);
+	const bool material = SumArrears(credit) + SumOtherArrears(accounts) + GetCrownOverdraftArrears(accounts) > GetMaterialArrearsThreshold(accounts);
+	if (this->UpdateArrears(company, IsInArrearsWithAnyone(credit, accounts), true, material, context, settlement)) this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
 	this->Reprice(company, context);
 	this->ReviewLines(company, accounts, context, settlement);
 }
@@ -1171,7 +1178,7 @@ void CreditMarket::SetCourtOrder(CompanyID company, CourtRestriction court, Cred
 void CreditMarket::RestartRecord(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
 {
 	if (!this->HasCompany(company)) return;
-	this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, context, settlement);
+	this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, true, context, settlement);
 	CreditRecord &record = this->GetMutable(company).record;
 	record.months_since_arrears = 0;
 	if (!record.in_arrears) record.arrears_months = 0;

@@ -87,7 +87,7 @@ private:
 	void CheckCovenants(CompanyID company, const CompanyBalanceSheet &sheet, BankSettlement &settlement);
 	void ChargeInterest(CompanyID company, CompanyAccounts &accounts, uint days_in_month, BankSettlement &settlement);
 	void CollectDue(CompanyID company, CompanyAccounts &accounts, BankSettlement &settlement);
-	bool UpdateArrears(CompanyID company, bool in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement);
+	bool UpdateArrears(CompanyID company, bool in_arrears, bool new_month, bool material, const CreditContext &context, BankSettlement &settlement);
 	void ReviewLines(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
 };
 

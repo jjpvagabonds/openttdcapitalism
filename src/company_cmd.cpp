@@ -241,7 +241,7 @@ Money GetAvailableMoney(CompanyID company)
 {
 	if (_settings_game.difficulty.infinite_money) return INT64_MAX;
 	if (!Company::IsValidID(company)) return INT64_MAX;
-	return Company::Get(company)->money;
+	return Company::Get(company)->money - CorporateGetReservedMoney(company); // MAGNATE: cash held in escrow for a tender offer may not be spent
 }
 
 /**
@@ -268,7 +268,7 @@ bool CheckCompanyHasMoney(CommandCost &cost)
 	if (_settings_game.difficulty.infinite_money) return true;
 
 	const Company *c = Company::GetIfValid(_current_company);
-	if (c != nullptr && cost.GetCost() > c->money) {
+	if (c != nullptr && cost.GetCost() > c->money - CorporateGetReservedMoney(c->index)) { // MAGNATE: cash held in escrow for a tender offer may not be spent
 		cost.MakeError(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 		if (IsLocalCompany()) {
 			cost.SetEncodedMessage(GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, cost.GetCost()));

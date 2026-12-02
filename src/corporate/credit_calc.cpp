@@ -440,6 +440,46 @@ Money GetCrownOverdraftArrears(const CompanyAccounts &accounts)
 }
 
 /**
+ * Get the overdue amount at or below which a company's arrears are trivial: the floor, or a share of a
+ * quarter's recurring costs if more. Trivial arrears are collected even into an overdraft and never run
+ * the grace period towards a default (CREDIT_MATERIAL_ARREARS_FLOOR).
+ * @param accounts The company's figures (its recurring costs).
+ * @return The threshold; positive.
+ */
+Money GetMaterialArrearsThreshold(const CompanyAccounts &accounts)
+{
+	return std::max<Money>(CREDIT_MATERIAL_ARREARS_FLOOR, ApplyBasisPoints(std::max<Money>(accounts.quarterly_costs, 0), CREDIT_MATERIAL_ARREARS_COSTS, Rounding::Down));
+}
+
+/**
+ * Combine an acquirer's and its target's figures as the merged company's will be after a merger: the
+ * vehicles, the shareholdings (less those the merger cancels: each company's shares held by the other),
+ * the profits and costs of both, the target's cash and Crown loan; the payout leaves the acquirer's cash.
+ * The target's retained earnings do not pass (the acquirer bought them). The debt market's part (other
+ * debts, receivables, collateral) is the debt market's to fill in for the merged company.
+ * @param acquirer The acquirer's figures.
+ * @param target The target's figures.
+ * @param payout What the merger pays out to the target's other shareholders.
+ * @param cancelled_holdings The fair value of the holdings the merger cancels.
+ * @return The merged figures.
+ */
+CompanyAccounts CombineMergerAccounts(const CompanyAccounts &acquirer, const CompanyAccounts &target, Money payout, Money cancelled_holdings)
+{
+	CompanyAccounts merged = acquirer;
+	merged.cash = acquirer.cash + target.cash - payout;
+	merged.available_cash = acquirer.available_cash + target.cash - payout;
+	merged.vehicles = acquirer.vehicles + target.vehicles;
+	merged.shareholdings = std::max<Money>(acquirer.shareholdings + target.shareholdings - cancelled_holdings, 0);
+	for (size_t quarter = 0; quarter < merged.quarterly_profit.size(); quarter++) merged.quarterly_profit[quarter] = acquirer.quarterly_profit[quarter] + target.quarterly_profit[quarter];
+	merged.quarterly_costs = acquirer.quarterly_costs + target.quarterly_costs;
+	merged.crown_loan = acquirer.crown_loan + target.crown_loan;
+	merged.other_debts.clear();
+	merged.receivables = 0;
+	merged.collateral = {};
+	return merged;
+}
+
+/**
  * Get the rating spread of a grade: what the lenders that price by rating add to their rate.
  * @param grade The grade.
  * @return The spread per year; the D spread for an invalid grade.

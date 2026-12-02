@@ -21,10 +21,11 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/bank_*`, `credit_*`, `bank.cpp`, `credit_market.*` | Banks, credit ratings and the balance sheet (see "Banking and credit") |
 | `src/corporate/bond_*`, `company_loan_*`, `offer_*`, `lien_*`, `pledge_*`, `auction_*`, `debt_*` | Bonds, loans between companies, the offer protocol, liens, auctions and the debt market that ties them to the banks (see "Debt instruments") |
 | `src/corporate/insolvency_*`, `insolvency.cpp`, `restructured_loan_*` | The insolvency ladder: arrears, restructuring, probation, liquidation; restructured loans (see "Insolvency") |
+| `src/corporate/tender_*`, `tender.cpp` | Tender offers: the announced, financed, contestable bid for a listed company's shares (see "Tender offers") |
 | `src/corporate/corporate_text.h/.cpp` | Plain-text numbers for logs and the console (`FormatLogPrice/Money/Percent/Multiple`) and `ParseDecimal()` (console and order dialog) |
 | `src/corporate/corporate_gui*.h/.cpp`, `*_gui.cpp` | Windows of the corporate layer and the Corporate menu (see "GUI recipes") |
 | `src/widgets/stock_widget.h`, `climate_widget.h` | Widget enums of the fork's windows |
-| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors), `CPBK` (banks and ratings), `CPDM` (debt market counters), `CPBO` (bonds), `CPCO` (loans between companies), `CPLO` (loan offers), `CPLI` (liens), `CPAU` (auctions), `CPRL` (restructured loans), `CPIN` (the insolvency court) |
+| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors), `CPBK` (banks and ratings), `CPDM` (debt market counters), `CPBO` (bonds), `CPCO` (loans between companies), `CPLO` (loan offers), `CPLI` (liens), `CPAU` (auctions), `CPRL` (restructured loans), `CPIN` (the insolvency court), `CPTB` (tender book counter), `CPTO` (tender offers), `CPTC` (failed bidders waiting) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
 ## Upstream touchpoints (`git grep -n "MAGNATE:"`)
@@ -48,8 +49,9 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `company_gui.cpp` `GetWidgetString()` (+ include) | `if (CorporateOwnsLoanInterest()) return CorporateGetLoanInterestRateText(...)` | The finance window's "Loan Interest" line shows this month's Crown rate ("2.25% (variable)") instead of the fixed setting. |
 | `economy.cpp` `DoAcquireCompany()` | `static` removed | The stock exchange's merger reuses upstream's acquisition (news, script events, transfer of vehicles, stations, tiles, town ratings, `delete c`). Declared in `stock.cpp`. |
 | `economy.cpp` `CmdBuyCompany()` | `if (hostile_takeover && CorporateBlocksHostileTakeover()) return …;` | With the exchange open, upstream's hostile takeover (buy an AI outright) is refused: control is bought through shares. Bankruptcy sales still work. |
-| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY`, `CMD_BOND`, `CMD_COMPANY_LOAN`, `CMD_COLLATERAL`, `CMD_INSOLVENCY` | The three commands of the exchange; the banks' one; the debt instruments' three; the court's one. |
-| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"`, `#include "corporate/bank_cmd.h"`, `#include "corporate/debt_cmd.h"`, `#include "corporate/insolvency_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
+| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY`, `CMD_BOND`, `CMD_COMPANY_LOAN`, `CMD_COLLATERAL`, `CMD_INSOLVENCY`, `CMD_TENDER_OFFER` | The three commands of the exchange; the banks' one; the debt instruments' three; the court's one; tender offers' one. |
+| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"`, `#include "corporate/bank_cmd.h"`, `#include "corporate/debt_cmd.h"`, `#include "corporate/insolvency_cmd.h"`, `#include "corporate/tender_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
+| `company_cmd.cpp` `GetAvailableMoney()` and `CheckCompanyHasMoney()` | `... - CorporateGetReservedMoney(company)` | Cash held in escrow for a tender offer stays in the bidder's accounts (its balance sheet and valuation count it) but nothing may spend it: upstream's building and vehicles, scripts, and every corporate action (which all read `GetAvailableMoney()`). Zero while the corporate layer is off. |
 | `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console commands `stock`, `bank`, `debt`, `insolvency` and `corporate`. |
 | `economy.cpp` `CompanyCheckBankrupt()` first line | `if (CorporateOwnsBankruptcy()) return;` | While banking is on the insolvency ladder decides what happens to a company that cannot pay (see "Insolvency"); upstream's countdown, sale offer and deletion never run. With banking off upstream's bankruptcy is untouched. |
 | `economy.cpp` `ChangeOwnershipOfCompanyItems()` first line | `if (new_owner == INVALID_OWNER) CorporateOnCompanyDissolving(old_owner);` | Every deletion passes here with the company still whole (cash, shares, debts) before upstream clears its money: the court pays out the estate of a company it liquidates (`company_dissolving`), and the safety net settles any other removed company's claims. |
@@ -115,7 +117,7 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    Designated initialisers must follow member order; unused callbacks stay nullptr.
 3. Declare it in `<sys>_base.h`; add `&_foo_subsystem,` to `_corporate_subsystems[]` in
    `corporate_hooks.cpp` after every subsystem it depends on. Removal runs in reverse order.
-   Table today: ledger, climate, stock, bank, debt, finance director.
+   Table today: ledger, climate, stock, bank, debt, insolvency, tender, finance director.
 4. `after_load` must cope with its chunk being absent (stock or older fork save): call
    `table.Reconcile([](CompanyID c) { return Company::IsValidID(c); })` and fill globals with defaults.
    It must change nothing for a complete savegame of the current version: a client joining a
@@ -434,6 +436,13 @@ no broken invariant.
   Old saves estimate the retained earnings as the recorded operating profit (`old_economy`, up to
   24 quarters) − the dividends paid since listing (`EstimateRetainedEarnings()`): the best a save
   without the figure allows, never more than the company earned.
+* Tender offers (M2-C1, see "Tender offers"): while one is open for a company nobody trades its shares,
+  it issues none and it cannot be merged (`StockRefusal::TenderOpen`); its settled price moves towards the
+  best offer (`StockIssuer::bid_price`/`bid_weight`, `GetBidSupportedPrice()`), but the founder's score
+  and lenders count the **undisturbed** price (`GetUndisturbedPrice()`). A merger of a target whose
+  shares the acquirer pledged to banks ends those liens and repays the banks what the merged company's
+  limits do not cover (`StockMergerRequest::pledge_repayment`, `GetMergerPledgeTerms()`); before, it was
+  refused while any were pledged.
 * Merger: holder of > 50 % pays every other share at **max(market, fair value) + 15 %** (plan:
   market + 15 %); the founder's payout goes into the fortune. The target's holdings pass to the
   acquirer (shares of the acquirer itself are cancelled), its cash (even negative) and its loan
@@ -472,7 +481,7 @@ no broken invariant.
 |---------|------------|---------|
 | `CMD_STOCK_CAPITAL` | `StockCapitalAction action, int64_t amount` | `Ipo`, `Issue`, `Buyback` (amount = shares), `InjectFortune` (money), `SetDividend` (`SharePrice` units per share) |
 | `CMD_STOCK_TRADE` | `StockTradeAction action, CompanyID issuer, ShareCount shares` | `Buy`, `Sell` against the public float |
-| `CMD_STOCK_CONTROL` | `StockControlAction action, CompanyID target` | `Merge`; tender offers belong here (a new action, plus parameters) |
+| `CMD_STOCK_CONTROL` | `StockControlAction action, CompanyID target` | `Merge` (tender offers have a command of their own, `CMD_TENDER_OFFER`: see "Tender offers") |
 
 Errors: `GetStockRefusalMessage(refusal)`; short cash gives upstream's "not enough cash, requires …".
 
@@ -950,7 +959,8 @@ stake, reserve, close, number of bids, own bid, whether the viewer may bid the r
 `GetDebtMaturityLadder()` (overdue, revolving, by year: banks/bonds/loans); `GetCompanyDebtClaims()`.
 For other systems: `GetPledgedShares()`, `GetCompanyLoanReceivablesValue()`,
 `GetCompanyInstrumentDebt()`/`Arrears()`, `AddDebtInstrumentsToAccounts()`,
-`TransferDebtInstruments()`, `SettleBoughtOutPledges()`.
+`TransferDebtInstruments()`, `SettleBoughtOutPledges()`, `GetMergerPledgeTerms()` and
+`SettleMergerPledges()` (a merger of a target whose shares the acquirer pledged, see "Tender offers").
 
 **Off.** `corporate.banking` off: every action refused (`BankingDisabled`), lists empty, nothing
 periodic. `corporate.company_loans` (default on, changeable in game): off refuses offers, requests and
@@ -1086,6 +1096,28 @@ retirement as bankrupt), `ScriptEventCompanyInTrouble`. With banking off nothing
 | A lender disappears | its loans and restructured-loan shares pass to the public at their value (`SellReceivables()`); the borrowers keep owing |
 | A defaulter's seized shares pay a dividend | it goes to the creditor under the lien (`PayDividendsOnSeizedShares()`), not to the defaulter |
 
+**A default is material and genuine (M2-C1).** (1) *Assets first*: in the month a company's arrears
+would turn into a default (its default, or a relapse on probation), before the month's debt service, its
+shareholdings free of pledges are sold to the public (`SellHoldingsBeforeDefault()`: an orderly sale at the
+market with the broker fee and the seller's price impact, not limited by the monthly volume, issuer by
+issuer, just enough to cover what falls due within the distress horizon beyond its cash); pledged shares
+are its creditors' security and are seized by them; shares of a company in play or before the court are not
+sold. (2) *Trivial sums are collected*: in that month, when everything overdue to banks, bondholders and
+companies is at most `GetMaterialArrearsThreshold()` (the larger of £1,000 and 1 % of a quarter's recurring
+costs: `CREDIT_MATERIAL_ARREARS_FLOOR`, `CREDIT_MATERIAL_ARREARS_COSTS`), it is paid in full even into an
+overdraft (`DebtMarket::CollectTrivialArrears()`, the Crown advances it), and arrears that are still
+trivial (an overdraft a few pounds beyond the Crown's headroom) never reach the default
+(`CreditMarket::UpdateArrears(…, material, …)` holds the count one month short). In the months before,
+arrears are arrears whatever their size (no dividends, grade C). The case that prompted it — a company on
+probation liquidated over £174 while it held £259,000 of shares — now sells a few shares, or has the
+£174 advanced. (3) *The stay*: once proceedings open (restructuring or liquidation:
+`CourtRestriction::Proceedings`) no creditor charges, collects or accrues anything on its own:
+`DebtMarket::RunMonth()` does no service for the company, `CreditMarket::AccrueDay()` accrues no bank
+interest or overdraft, `DebtMarket::AccrueDay()` none on loans from companies; bond coupons falling due
+are not paid. The claims stand as they were at the opening — no interest accrues during the stay — so
+the settlement is the one the court showed at the opening; it differs only by the cash the business itself
+earned or spent meanwhile (test "the stay: …").
+
 **Abuses closed** (tests "abuse: …"): a solvent company that defaults loses control, not its debts;
 a friendly junior creditor gets nothing while seniors lose; dividends banked within four quarters are
 clawed back; once per decade; nobody can put another company into the court (only the company files,
@@ -1141,9 +1173,171 @@ absolute priority, monotonicity, the court's rules, the schedule, the director's
 probation, relapse into a contested liquidation, a sale, the abuses, removal paths, a merger, a loan's
 service), `corporate_insolvency_shell.cpp` (with real companies: overdraft arrears, filing, purchases,
 deletion, banking off). In a real game: `sh dev/insolvency_scenario.sh` (INSOLVENCY SCENARIO OK; about
-a minute): a filing, recovery and the end of probation; a forced restructuring, relapse and a sale as
+two minutes, in segments of four weeks so that no month escapes a save → load → save round trip): a filing, recovery and the end of probation; a forced restructuring, relapse and a sale as
 a going concern; a forced restructuring, relapse, a contested auction and dissolution; save → load →
-save identity at every stage. By hand: `insolvency` and `corporate drain <company>` in the console.
+save identity at every stage. Since M2-C1 the third company first sells part of its holding before its
+default (and, before the change, was liquidated over a few hundred pounds while holding shares worth
+far more — the case that prompted the materiality rules); on probation it pledges the rest and spends
+everything, so the interest on the Crown's working line goes unpaid; those arrears are trivial for about
+two years and only then material, so it relapses into liquidation, which auctions the pledged holding. The materiality and the stay: `corporate_insolvency_court.cpp` ("trivial arrears
+…", "the stay: …"), the sale before a default: `corporate_tender_shell.cpp`. By hand: `insolvency` and
+`corporate drain <company>` in the console.
+
+## Tender offers (`tender_func.h`, `tender_cmd.h`)
+
+The announced, financed, contestable bid for the shares of a listed company a bidder does not own
+(M2-C1): the instrument that puts control of a company whose founder let the stake slip below half in
+play, on a timescale a human can follow and answer.
+
+| File | Role |
+|------|------|
+| `tender_type.h` | `TenderAction`, `TenderRefusal`, `TenderEventKind`, `TenderOffer` (terms, escrow, financing, what each company tendered), `TenderCooldown`, `TenderRequest`/`TenderQuote`, `TenderSettlement`, the acceptance inputs and estimate |
+| `tender_balance.h` | Every tunable, checked at compile time |
+| `tender_calc.*` | **Pure**: minimum price, consideration, fee and failure cost, minimum shares, the condition, the public's acceptance and its estimate, the noise, pro-rata allocation, the outcome of a close and its chance, the fill ratio, the market's weight, the financing kept |
+| `tender_book.*` | **The model** `TenderBook` over `TenderModels` (stock exchange, banks, debt market): quote/execute of every action, the common closing day, the close, the ends of offers, the market's reaction (`UpdateBidSupport()`), invariants |
+| `tender.cpp` + `tender_base.h` | The shell: `ApplyTenderSettlement()` (debt market's shell, ledger, exchange's shell), the subsystem `tender` (after `insolvency`, before the directors), diagnostics, lifecycle |
+| `tender_cmd.*` | `CMD_TENDER_OFFER` |
+| `tender_query.cpp` | Queries of `tender_func.h` |
+| `tender_news.cpp`, `tender_console.cpp` | The newspaper and advice; the console command `tender` |
+
+**Why a book of its own, not the offer protocol.** An `OfferBook` offer is bilateral (one addressee
+answers), immutable (terms change by withdrawing and making a new one) and lapses unanswered. A tender
+offer is public (every holder and the public answer, each for itself), is raised in place (the holders'
+tenders stand), competes with other offers for the same target under one closing day, and closes with a
+resolution. Bending the protocol to that would have special-cased all of it; it stays what loans (and
+later treaties) need.
+
+**Life of an offer.**
+
+| Step | Rule |
+|------|------|
+| Launch | A holder of at least 25 % (`StakeLevel::Tender`) — or anyone, once the target is in play — offers a price at least 10 % above the target's market price without any offer (`TENDER_MIN_PREMIUM`) for 5 %+ of the shares (or all there are), up to every share the public and the other holders own; the founder's never tender. Optional condition: the bidder must end with more than X % (50 % = control, as a merger needs; 0 = none); it must be reachable. Bidder: not in arrears, no court order, at most 2 open offers, one per target, not waiting after a failed bid. Target: listed, not before the court. 1 % advisers' fee on the consideration, paid at once. |
+| Financing | The whole consideration (price x shares sought) is held in **escrow** from the launch: it stays in the bidder's cash and balance sheet, but `GetAvailableMoney()` (upstream's, tagged hook) and `CheckCompanyHasMoney()` subtract it, so nothing — building, vehicles, scripts, dividends, trades, creditors' collection — can spend it. A bank that lends against shares (Union, Meridian) may finance part of it: at the launch it lends against the shares the offer will buy, counted at the market price at its advance, up to what it lends (`CompanyAccounts::committed_collateral`, which `DebtMarket::FillAccounts()` adds to `collateral`); the draw is an ordinary draw of its facility, drawn into the escrow. A bid is never a free bluff (fee, interest, failure cost, the money tied up) and its bank cannot strand it: the money is there, whatever a review or a call does meanwhile. |
+| Open | Closes on the first of the month three months after the launch (`TENDER_OFFER_MONTHS`). Every offer for a target closes on the same day. Nobody trades the target's shares (`StockRefusal::TenderOpen`; holders tender or wait), the target issues no shares and cannot be merged. Holders tender (`Tender`: their free shares, replacing an earlier tender) or take back (`Untender`) until the close; pledged shares cannot be tendered, and only what is still free at the close counts. |
+| Contest | A rival offer must beat the best price by 3 % (`TENDER_MIN_STEP`); a raise improves the price (by the step over its own and every rival's), the shares sought or the condition and worsens none; at most 3 raises per offer. A rival offer or a raise keeps every offer for the target open to the first of the month two months on (`TENDER_ANSWER_MONTHS`, so a director's monthly review always sees it), never beyond the first of the month six months after the first launch (`TENDER_CONTEST_MAX_MONTHS`). Finite steps, finite raises, one offer per bidder and target, a last day: the war ends. An offer cannot be withdrawn — except by a bidder a rival has outbid. |
+| Close | Offers by price (best first; equal: earlier). One random number per target for the public's deviation (`DrawAcceptanceNoise()`, uniform within ±10 % of the float). The first offer whose condition the tendered shares meet buys them at its price — the public's tender and the free shares holders tendered to it — pro rata when over-subscribed (`AllocateProRata()`), outside the monthly cap and without the broker fee (`StockMarket::ExecuteTenderPurchase()`, ledger `TenderOffers`, a capital flow); threshold crossings are announced; with more than half the bidder may merge as today. An offer that fails buys nothing and the public's shares are weighed against the next offer at its own price — so an offer with a condition nobody can meet blocks nobody. Once one succeeded, the rest are outbid. Every offer that bought nothing (condition, outbid, withdrawn) costs 1 % of its consideration (`TENDER_FAILURE_COST`) and its bidder waits 12 months before bidding for the same target (`TENDER_COOLDOWN_MONTHS`). The financing of what was not bought is repaid from the escrow; the bank keeps lending in proportion to the shares bought (`GetAcquisitionDebtKept()`), which are pledged to it (`DebtMarket::PledgeAcquired()`). |
+| Void | Target or bidder merged, removed or before the court: the offers end without cost or wait. Offers for a company that goes before the court repay their financing; a bidder before the court repays nothing (its creditors are stayed) — its escrow joins the estate. A filing ends the filer's offers first (`VoidTenderBidsOf()`). |
+
+**The public's acceptance** (`EstimatePublicAcceptance()`). The public weighs the offer against its
+*reservation price*: the higher of the market price without the offer and the fair value, times its
+loyalty — the dividend record's bonus (100 %) plus half the rating's valuation adjustment, within ±10 %.
+At exactly the reservation price 20 % of the float tenders; each 1 % of premium adds 2.5 %, up to 95 %.
+The close adds the bounded noise. Examples: market and fair value £10, no record, rated BBB, offer £12 →
+premium 20 %, 70 % expected (60–80 %); a reliable payer rated AAA (loyalty +10 %), same offer → reservation
+£11, premium 9.1 %, 42.7 % (32.7–52.7 %). The price enters only through the premium, so a better price
+never attracts fewer shares, for any given random number (`corporate_tender_calc.cpp` checks it over 2,000
+random targets and price ladders). The range is what a bidder's bankers know (`GetTenderAcceptanceEstimate()`).
+
+**The market's reaction** (`GetBidSupportWeight()`, `GetBidSupportedPrice()`). While an offer is open the
+settled price moves from the undisturbed price (fair value x sentiment) towards the best offer's price by
+90 % x the chance it succeeds x the share of a tendered share it buys (an over-subscribed offer buys part
+of each holding); the chance is exact over the noise (`GetTenderSuccessChance()`, by bisection). Updated
+daily and after every action (`StockIssuer::bid_price`, `bid_weight`, saved in `CPSM`); the close or the
+offer's end puts the price back where it was. An offer that cannot succeed without holders' tenders moves
+nothing until they tender. The founder's score counts the founder's shares at the **undisturbed** price
+(`StockIssuer::GetUndisturbedPrice()`; the founder never tenders), and lenders value pledged shares at it
+(`ShareAssets::GetValue()`); the quoted price, trades (none while open), buybacks and injections use the
+supported one.
+
+**Defences during an offer.** Founder capital injection: allowed, at max(supported price, fair value) — it
+dilutes the bidder (its condition gets harder) but costs the score what the bid lifted. Buyback: allowed,
+5 % a month, at the supported price, never below fair value; the 12-month issue/buyback gap still applies.
+Dividend rise: allowed out of retained profits; it reaches the public's loyalty through the record, quarter
+by quarter — never instant. Issue: refused (it would frustrate the offer). A friendly holder keeps its shares
+(directors with 25 %+ never tender) or a white knight bids higher — with real money. `GetTenderDefenceCosts()`
+prices each now.
+
+**Leveraged buy-out and merger.** A bidder may pledge the target's shares it already holds, draw against
+them, and finance the offer against the shares it buys; those end up pledged too. When it then merges the
+target, those shares cease to exist (`DebtMarket::GetMergerPledgeTerms()`): each bank's lien ends, and the
+bank is repaid whatever its loan exceeds its limit for the merged company — both businesses' assets,
+earnings and debts (`CombineMergerAccounts()`, the target's facilities and instruments moved, the cancelled
+shares gone). The merger's quote asks the acquirer for that repayment on top of the buy-out
+(`StockMergerRequest::pledge_repayment`); `SettleMergerPledges()` ends the liens and repays before the buy-out.
+A lending company's lien on those shares, or a seized one, still stops the merger (repay first). No bank is
+ever left with a loan above what it would lend the merged company.
+
+**Abuses closed** (tests "Tender book - abuse: ..."): a bid to pump a holding (the founder's score and the
+bidder's own valuation ignore the bid, nobody may sell into it, the bidder cannot withdraw, the price falls
+back, it pays fee and failure cost); two friends bidding against each other (no score moves, both pay and
+wait); a bidder in arrears, on probation or before the court; tendering pledged shares (refused, and only
+free shares count at the close); a token bid to skip the monthly cap (10 % premium, 5 % of the shares,
+fees, three months, public); a merger that leaves the acquisition lender unsecured (above); a perpetual
+white knight (it must beat the best offer by 3 %, cannot withdraw while best, buys at its price what is
+tendered, and a blocking condition blocks nobody). **Best remaining:** a friendly holder with a blocking
+stake that never tenders — a legitimate defence that ties up the friend's capital — and a contest timed to
+end on the last day of the contest window.
+
+**Commands.**
+
+| Command | Parameters | Actions |
+|---------|------------|---------|
+| `CMD_TENDER_OFFER` | `TenderAction action, uint32_t offer, CompanyID target, SharePrice price, ShareCount shares, BasisPoints condition, Lender lender, Money borrow` | `Launch` (target, price, shares sought, condition, bank and amount), `Raise` (offer, new price, shares, condition, more financing from the same bank), `Withdraw` (offer; only outbid), `Tender` (offer, shares in all), `Untender` (offer) |
+
+Errors: `GetTenderRefusalMessage()`; reasons as sentences `GetTenderRefusalReason(refusal, bank_refusal, lender)`.
+
+**Queries** (`tender_func.h`): `GetTenderOffers(viewer)` (every open offer: terms, escrow and financing,
+market and fair price, premiums, best or not, raises left, the bidder's stake now and if filled, the
+public's expected acceptance and range, companies' tenders, chance of success, the viewer's holding, free
+shares and tender, months left), `QuoteTenderAction()`, `PreviewTenderAction()` (the quote with its
+financing breakdown — consideration, escrow added, fee, borrowed, the bank's limit, collateral counted,
+cash needed and available, closing day, failure cost — plus the acceptance, chance of success, stakes,
+the quoted price afterwards, the most each bank would lend, cash after), `GetTenderAcceptanceEstimate()`,
+`GetTenderDefenceCosts()`, `GetTenderHolderView()`, `GetTenderCooldownEnd()`. For other systems:
+`IsCompanyInTender()`, `GetTenderEscrow()`, `GetTenderCommittedCollateral()`, `VoidTenderBidsOf()`.
+
+**News and advice** (`tender_news.cpp`). Public: launched (price, premium, shares, condition, the close),
+a rival offer, a raise, the result in numbers (shares bought, price, total, the bidder's stake; or what was
+tendered against what the condition needed), a withdrawal. Advice: to the target's owner at a launch or a
+rival offer (stakes, the deadline, the defences and their cost); to a holder (it can tender, what it holds
+free, until when, that trading is suspended); a month before the close to a holder that has not tendered.
+
+**Finance directors (minimum).** They tender every free share to an offer that pays 5 % over what the
+shares are worth (the higher of market and fair value) unless they could contend themselves (25 %+, or a
+raid on the target) (`DecideDirectorTender()`, at the monthly review: `Director N (...): tenders ...`); they
+never launch, raise or withdraw. Their trades, issues and mergers of a company in play are refused by the
+exchange and so never proposed (the ranges are empty). *For director v2:* launching — `GetTenderAcceptanceEstimate()`
+for the premium that buys the condition with the bankers' range, `PreviewTenderAction()` for the financing
+(the banks' limits) and the chance, `GetTenderCooldownEnd()`, the stake cost of the alternative
+(`GetStockStakeCost()`); raising — `GetTenderOffers()` (best or not, chance, months left, raises left);
+tendering — `GetTenderHolderView()` (proceeds against market value, fill ratio, chance); defending —
+`GetTenderDefenceCosts()` (injection price and score cost and its effect on the bidder's stake, buyback
+and its premium, dividend room) against the offer's chance; a white knight for an ally.
+*For the GUI task:* a "Tender offers" list (from `GetTenderOffers()`), a launch/raise dialog in the order
+dialog pattern (price slider from the minimum, shares, condition, bank and amount; `PreviewTenderAction()`
+as terms and verdict, `GetTenderRefusalReason()`), tender/take back buttons with `GetTenderHolderView()`, a
+target's panel with `GetTenderDefenceCosts()`, the bid line on the price chart.
+
+**Off.** Tender offers are part of the stock exchange (`corporate.stock_exchange`); they have no switch of
+their own: the merger, which a tender only prepares, has none either, and a server that wants no takeovers
+switches the exchange off. With banking off an offer is paid in cash (`FinancingRefused` for a bank).
+
+**Saves**: `CPTB` (next offer number), `CPTO` (offers with what each company tendered), `CPTC` (failed
+bidders waiting), `CPSM` fields `bid_price`, `bid_weight`; `CSV_TENDER_OFFERS`. Older savegames have no
+offers, nobody waits, no price is supported. A complete savegame loads unchanged.
+
+**Diagnostics** (debug level 1): `Tender: company N launches offer|launches a rival offer|raises offer #id
+for company M: S shares at P, condition more than C, escrow E, closes D`, `... tenders to offer|takes back
+its tender to offer ...`, `... offer succeeded:|offer failed on its condition: #id for company M at P: public
+tendered, companies, bought for, stake before -> after, condition[, failure cost]`, `... offer outbid:|withdraws
+offer|offer void: ...`; `Debt: company N merges company M: K pledged shares of it cease to exist, banks repaid R`.
+Level 2: `Tender loaded: ...` (round trips, the digests).
+
+**How to test.** `./build/openttd_test.exe "Tender*"`: `corporate_tender_calc.cpp` (acceptance: values,
+loyalty, bounds, monotone in the price for any random number over random targets, the noise; pro rata
+exact over random tenders; conditions, outcome, chance monotone, fill ratio, the market's weight and price;
+price rules, costs, financing kept; the directors' rule), `corporate_tender_book.cpp` (a leveraged offer
+end to end with exact conservation of money and shares across bidder, public, holders, bank and fees;
+pro rata; a failed condition with cost and wait; a contest with a white knight, a blocking offer, raises,
+withdrawal, the war's end; every defence and its cost; the bank that cannot strand; the leveraged buy-out
+through a merger; a lending company's pledge stopping a merger; every abuse; voids),
+`corporate_tender_shell.cpp` (the command against its test run with real companies, the escrow upstream
+cannot spend, trading suspended, queries, the close through the subsystem; the sale of holdings before a
+default). In a real game: `sh dev/tender_scenario.sh` (TENDER SCENARIO OK, WrightAI in
+`build/tender_scenario/ai`, about 15 s): a leveraged offer that succeeds and ends in a merger (the pledge
+ends, the bank repaid), one that fails on its condition (then refused while waiting), a contest won by the
+player's white knight against an AI raider that raised (a director tenders to both), save → load → save
+identity with offers open and after the merger. By hand: `tender` in the console.
 
 ## Finance director (`finance_director_func.h`)
 
@@ -1178,6 +1372,10 @@ once per review) and the tests answer from a fake built on the same `stock_calc`
 snapshot carries what the queries say about the market: each company's sentiment, its change over
 the month, the outlook, the cost of a toehold (`GetStockStakeCost()`), the own company's retained
 earnings and dividend range.
+
+Before the review: offers for its loans are declined (`DeclineLoanOffers()`) and its free shares are
+tendered to tender offers that pay 5 % over their worth unless it could contend itself (`TenderToOffers()`,
+`DecideDirectorTender()`; see "Tender offers").
 
 **Rules, in order** (`DirectorReview::Run()`): 1 liquidity (a dividend whose payout exceeds the spare
 cash plus half the reserve, or that the retained earnings no longer cover, is cut; investments are
@@ -1421,6 +1619,22 @@ dedicated server and a headless client on this machine play two network games.
    which then posts its capital actions and trades and draws on and repays all three banks, issues
    and redeems a bond, pledges and releases shares and offers an AI a loan; the directors are
    switched on. 2 years.
+3. *restructure* (M2-C1): a single-player run takes the tender scenario's last save
+   (`build/tender_scenario/runs/merger.sav`): the player's company (company 6: rated BB, rich, 27 % of
+   company 5) pledges its holding to Meridian Capital, repays the Crown and borrows all Union Commercial
+   and Meridian lend (`build/multiplayer/restructure_prep/borrowed.sav`). The server loads that; the client
+   is moved into company 6, launches a tender offer for company 5 that closes two months later, then gives
+   its cash to company 4 (`corporate give me …`, now allowed in a network game for one's own company:
+   upstream's ordinary command) in halving amounts from 2^24 pounds down to 1,024, each of which the
+   server pays or refuses, and misses its interest: arrears, the default, restructuring proceedings (the
+   stay), the settlement. 2 years. The borrowing is prepared in single player because a client's console
+   computes "max" from the state before the month's work, which the server does before the command
+   arrives: a draw of the whole limit was refused by a few pounds.
+4. *liquidate*: a single-player run takes the same save, has company 6 borrow from the Crown, spend
+   everything, file, repay its restructured loan and wait out its probation, then borrow as in phase 3
+   (`build/multiplayer/liquidate_prep/borrowed.sav`); in the network game the client gives its cash away
+   and, restructured less than a decade ago, the company defaults into liquidation: the sale, the auctions,
+   its end (the client watches as a spectator). 2 years.
 
 **Verdict.** Both processes run at desync debug level 1 (upstream's `commands-out.log`, see
 `docs/debugging_desyncs.md`). Upstream's client disconnects on a random-state mismatch (`sync_err`).
@@ -1455,7 +1669,10 @@ IGNORE_TIMER_RESOLUTION)`), and the server then runs the 2000 % the check asks f
 digests. (4) M2-B1: loan offers to AI companies lapsed (30 days) before their directors' next monthly
 review in 31-day months, so most were never declined: the lifetime is 45 days now. The human
 company of the second phase is rated CC–CCC, so its bond issues are refused (grade, leverage cap):
-over the network the bond is exercised as a refusal only; `dev/debt_scenario.sh` covers the issue. **Not covered**: a GUI client, several clients, a client joining in the middle of a game
+over the network the bond is exercised as a refusal only; `dev/debt_scenario.sh` covers the issue. (5) M2-C1: the client company of phases 3 and 4 is rated BB with a holding to borrow against (it
+borrows in the single-player preparation; draws through the network are covered by phases 1 and 2), and
+the court's restructuring and liquidation of it are covered (identical digests through the stay, the settlement, the sale, the auctions and the deletion), as is
+a tender offer launched and closed through the network. **Not covered**: a GUI client, several clients, a client joining in the middle of a game
 it has not seen from the start of a phase, a merger of the client's own company, a server save and
 reload during the game.
 
@@ -1588,9 +1805,11 @@ sh dev/debt_scenario.sh                                # DEBT SCENARIO OK; needs
 sh dev/insolvency_scenario.sh                          # INSOLVENCY SCENARIO OK; needs WrightAI in build/insolvency_scenario/ai
 sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~5 min): same seed twice, and play-through
                                                        # versus save -> load in the middle, must end in identical states
+                                                       # (tender offers open across the load in the middle since M2-C1)
+sh dev/tender_scenario.sh                              # TENDER SCENARIO OK; needs WrightAI in build/tender_scenario/ai
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK
 sh dev/gui_screens.sh                                  # GUI SCREENS OK; look at build/gui_screens/screenshot/*.png
-sh dev/multiplayer_check.sh [seed]                     # MULTIPLAYER CHECK OK (~4 min, 127.0.0.1 only): server + client,
+sh dev/multiplayer_check.sh [seed]                     # MULTIPLAYER CHECK OK (~6 min, 127.0.0.1 only; needs the tender scenario's save): server + client,
                                                        # identical corporate state every day (see "Multiplayer check")
 ./build/openttd_test.exe "Stock market - buying every share below fair value*"   # the strategy statistics (INFO lines with -s)
 grep -a "Stock news:" build/smoke/newgame.log          # what the newspaper made of every stake change

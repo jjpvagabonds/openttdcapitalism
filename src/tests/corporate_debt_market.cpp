@@ -196,7 +196,7 @@ public:
 				const CompanyID id{static_cast<CompanyID::BaseType>(i)};
 				this->banks.AccrueDay(id, 0, std::max<Money>(-this->companies[i].cash, 0));
 			}
-			this->debt.AccrueDay();
+			this->debt.AccrueDay(this->banks);
 		}
 		this->context.today = next;
 		const bool new_quarter = TimerGameEconomy::ConvertDateToYMD(next).month % 3 == 0;

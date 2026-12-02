@@ -21,6 +21,7 @@
 #include "ledger_base.h"
 #include "stock_base.h"
 #include "stock_func.h"
+#include "tender_base.h"
 
 #include "../company_base.h"
 #include "../debug.h"
@@ -47,6 +48,7 @@ static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_bank_subsystem,
 	&_debt_subsystem,
 	&_insolvency_subsystem,
+	&_tender_subsystem,
 	&_finance_director_subsystem,
 };
 
@@ -132,6 +134,12 @@ StringID CorporateGetGiveMoneyRefusal(CompanyID company)
 	return GetGiveMoneyRefusal(company);
 }
 
+Money CorporateGetReservedMoney(CompanyID company)
+{
+	if (!_settings_game.corporate.enabled) return 0;
+	return GetTenderEscrow(company);
+}
+
 void CorporateOnAfterLoad()
 {
 	Debug(corporate, 1, "After load: corporate save version {} (this build writes {})", to_underlying(_corporate_sl_version), to_underlying(CSV_CURRENT));
@@ -169,6 +177,7 @@ void CorporateRegisterConsoleCommands()
 	RegisterBankConsoleCommands();
 	RegisterDebtConsoleCommands();
 	RegisterInsolvencyConsoleCommands();
+	RegisterTenderConsoleCommands();
 	RegisterCorporateGuiConsoleCommands();
 }
 

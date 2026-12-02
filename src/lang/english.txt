@@ -6414,7 +6414,7 @@ STR_STOCK_ADVICE_DIVIDEND_ARREARS                               :{BIG_FONT}{BLAC
 
 # Stock exchange and pledged shares
 STR_ERROR_STOCK_PLEDGED                                         :{WHITE}... these shares are pledged as security for a debt
-STR_STOCK_REFUSAL_PLEDGED                                       :These shares are pledged as security for a debt: they cannot be sold, and a merger would cancel them. Repay the debt, or end the pledge to the bank, first.
+STR_STOCK_REFUSAL_PLEDGED                                       :These shares are pledged as security for a debt: they cannot be sold. A merger settles a bank's pledge of the target's shares (the bank is repaid what the merged company's limit does not cover), but not a lending company's or a seized one: repay that loan first.
 
 # Bonds, loans between companies, liens and auctions: errors
 STR_ERROR_DEBT_ACTION_FAILED                                    :{WHITE}Order failed...
@@ -6564,4 +6564,76 @@ STR_INSOLVENCY_ADVICE_PROBATION_ENDED                           :{BIG_FONT}{BLAC
 STR_INSOLVENCY_ADVICE_LIQUIDATION                               :{BIG_FONT}{BLACK}Your Company Is in Liquidation!{}{}{NORMAL_FONT}{BLACK}It defaulted and may not be restructured again. The liquidator runs it now and offers it to your rivals for {CURRENCY_LONG} for {NUM} month{P "" s}; then its assets are auctioned and the company is removed. Its estate pays the creditors first, the shareholders last. You keep your fortune of {CURRENCY_LONG} and retire with it.
 STR_INSOLVENCY_ADVICE_WOUND_UP                                  :{BIG_FONT}{BLACK}Your Company Is Gone{}{}{NORMAL_FONT}{BLACK}Its estate paid the creditors {CURRENCY_LONG}; the shareholders received {CURRENCY_LONG}. You retire with a fortune of {CURRENCY_LONG} and watch as a spectator.
 STR_INSOLVENCY_ADVICE_CLAWBACK                                  :{BIG_FONT}{BLACK}Dividends Taken Back!{}{}{NORMAL_FONT}{BLACK}The court took {CURRENCY_LONG} back from your fortune: the dividends you banked in the last {NUM} quarters, up to what your creditors would lose. A company that cannot pay its creditors does not pay its founder first.
+# Tender offers: errors
+STR_ERROR_TENDER_ACTION_FAILED                                  :{WHITE}Tender offer failed...
+STR_ERROR_TENDER_INVALID_ACTION                                 :{WHITE}... unknown tender action
+STR_ERROR_TENDER_INVALID_AMOUNT                                 :{WHITE}... the price, shares, condition or financing are impossible
+STR_ERROR_TENDER_OWN_COMPANY                                    :{WHITE}... a company does not bid for its own shares
+STR_ERROR_TENDER_TARGET_IN_COURT                                :{WHITE}... the company is before the insolvency court
+STR_ERROR_TENDER_IN_ARREARS                                     :{WHITE}... a company in arrears makes no offers
+STR_ERROR_TENDER_STAKE_TOO_SMALL                                :{WHITE}... only a holder of a quarter of the shares may put a company in play
+STR_ERROR_TENDER_ALREADY_BIDDING                                :{WHITE}... the company bids for this target already: raise that offer
+STR_ERROR_TENDER_TOO_MANY_OFFERS                                :{WHITE}... the company has as many open offers as allowed
+STR_ERROR_TENDER_COOLING_OFF                                    :{WHITE}... the company's last offer for this target failed recently
+STR_ERROR_TENDER_PRICE_TOO_LOW                                  :{WHITE}... the price is below the minimum premium over the market
+STR_ERROR_TENDER_BELOW_RIVAL                                    :{WHITE}... the price does not beat the best rival offer by enough
+STR_ERROR_TENDER_TOO_FEW_SHARES                                 :{WHITE}... the offer seeks too few shares
+STR_ERROR_TENDER_TOO_MANY_SHARES                                :{WHITE}... the public and the other holders do not own that many shares
+STR_ERROR_TENDER_CONDITION_UNREACHABLE                          :{WHITE}... the condition cannot be met even if every share sought is bought
+STR_ERROR_TENDER_NOT_ENOUGH_CASH                                :{WHITE}... cash and financing do not cover the escrow and the fee
+STR_ERROR_TENDER_FINANCING_REFUSED                              :{WHITE}... the bank does not lend that much against the offer
+STR_ERROR_TENDER_UNKNOWN_OFFER                                  :{WHITE}... no such open tender offer
+STR_ERROR_TENDER_NOT_BIDDER                                     :{WHITE}... only the bidder may change its offer
+STR_ERROR_TENDER_NO_RAISES_LEFT                                 :{WHITE}... the offer has been raised as often as allowed
+STR_ERROR_TENDER_NOT_BETTER                                     :{WHITE}... a raise must improve the terms and may worsen none
+STR_ERROR_TENDER_WITHDRAWAL_NOT_ALLOWED                         :{WHITE}... an offer is binding until a rival offers more
+STR_ERROR_TENDER_IS_BIDDER                                      :{WHITE}... a bidder does not tender to its own offer
+STR_ERROR_TENDER_NO_SHARES                                      :{WHITE}... the company does not hold that many shares of the target
+STR_ERROR_TENDER_NOTHING_TENDERED                               :{WHITE}... the company has tendered nothing to this offer
+STR_ERROR_STOCK_TENDER_OPEN                                     :{WHITE}... a tender offer for the company is open
+
+# Tender offers: refusals as sentences
+STR_TENDER_REFUSAL_INVALID_ACTION                               :There is no such tender action.
+STR_TENDER_REFUSAL_INVALID_AMOUNT                               :The price and the shares sought must be positive, the condition below 100%, and only a bank that lends against shares may finance an offer, at most its escrow.
+STR_TENDER_REFUSAL_OWN_COMPANY                                  :A company does not bid for its own shares: that is a buyback.
+STR_TENDER_REFUSAL_TARGET_IN_COURT                              :The company is before the insolvency court: the court, not a bidder, decides its fate now.
+STR_TENDER_REFUSAL_COURT_ORDER                                  :A company on probation or before the insolvency court buys no companies.
+STR_TENDER_REFUSAL_IN_ARREARS                                   :A company in arrears with a creditor makes no offers: its money is its creditors' first.
+STR_TENDER_REFUSAL_STAKE_TOO_SMALL                              :Only a holder of at least {NUM}% of the shares may put a company in play. Once an offer is open, anyone may make a rival offer.
+STR_TENDER_REFUSAL_ALREADY_BIDDING                              :The company has an open offer for this target already: raise that one.
+STR_TENDER_REFUSAL_TOO_MANY_OFFERS                              :A company may have at most {NUM} open offers.
+STR_TENDER_REFUSAL_COOLING_OFF                                  :The company's last offer for this target failed: it waits {NUM} months before bidding for it again.
+STR_TENDER_REFUSAL_PRICE_TOO_LOW                                :An offer pays at least {NUM}% above the market price: it skips the monthly trading limit and the broker fee, so it must be worth the public's while.
+STR_TENDER_REFUSAL_BELOW_RIVAL                                  :A rival offer or a raise must beat the best other offer by at least {NUM}%.
+STR_TENDER_REFUSAL_TOO_FEW_SHARES                               :An offer seeks at least {NUM}% of the shares, or every share there is to buy if fewer are left.
+STR_TENDER_REFUSAL_TOO_MANY_SHARES                              :The public and the other holders do not own that many shares; the founder's shares never tender.
+STR_TENDER_REFUSAL_CONDITION_UNREACHABLE                        :Even if every share sought is bought, the bidder does not reach the condition.
+STR_TENDER_REFUSAL_NOT_ENOUGH_CASH                              :Every offer is paid for in advance: the cash and the bank's financing must cover the escrow (the price of every share sought) and the advisers' fee of {DECIMAL}%.
+STR_TENDER_REFUSAL_FINANCING_REFUSED                            :The bank does not finance that much: {RAW_STRING}
+STR_TENDER_REFUSAL_NO_PLEDGES_TAKEN                             :Only a bank that lends against shares (Union Commercial, Meridian Capital) finances an offer against the shares it buys.
+STR_TENDER_REFUSAL_UNKNOWN_OFFER                                :There is no such open offer.
+STR_TENDER_REFUSAL_NOT_BIDDER                                   :Only the bidder may raise or withdraw its offer.
+STR_TENDER_REFUSAL_NO_RAISES_LEFT                               :An offer may be raised at most {NUM} times.
+STR_TENDER_REFUSAL_NOT_BETTER                                   :A raise improves the price, the shares sought or the condition and worsens none; a new price beats the old one and every rival's by at least {NUM}%.
+STR_TENDER_REFUSAL_WITHDRAWAL_NOT_ALLOWED                       :An offer is binding: it may be withdrawn only once a rival offers a higher price.
+STR_TENDER_REFUSAL_IS_BIDDER                                    :A bidder does not tender to its own offer.
+STR_TENDER_REFUSAL_NO_SHARES                                    :The company does not hold that many shares of the target.
+STR_TENDER_REFUSAL_PLEDGED                                      :Shares pledged as security cannot be tendered: they are the creditor's. End the pledge first.
+STR_TENDER_REFUSAL_NOTHING_TENDERED                             :The company has tendered nothing to this offer.
+STR_STOCK_REFUSAL_TENDER_OPEN                                   :A tender offer for the company is open: until it closes, holders tender or wait instead of trading its shares, the company issues no shares, and nobody may merge it.
+
+# Tender offers: newspaper
+STR_TENDER_NEWS_CONDITION_CONTROL                               :, if it wins control
+STR_TENDER_NEWS_CONDITION_STAKE                                 :, if it ends above {RAW_STRING}
+STR_TENDER_NEWS_LAUNCHED                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for {RAW_STRING}!{}{}{RAW_STRING} a share, {RAW_STRING} above the market, for {NUM} shares{RAW_STRING}; it closes in {NUM} month{P "" s}
+STR_TENDER_NEWS_CONTESTED                                       :{BIG_FONT}{BLACK}Rival Bid for {RAW_STRING}!{}{}{RAW_STRING} offers {RAW_STRING} a share against {RAW_STRING}; every offer now closes in {NUM} month{P "" s}
+STR_TENDER_NEWS_RAISED                                          :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Bid{}{}For {RAW_STRING}: {RAW_STRING} a share for {NUM} shares; the offers close in {NUM} month{P "" s}
+STR_TENDER_NEWS_SUCCEEDED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Wins Its Bid for {RAW_STRING}!{}{}It buys {NUM} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now holds {RAW_STRING}
+STR_TENDER_NEWS_FAILED                                          :{BIG_FONT}{BLACK}{RAW_STRING}'s Bid for {RAW_STRING} Fails{}{}{NUM} shares were tendered, too few to take it above {RAW_STRING}: nothing is bought
+STR_TENDER_NEWS_WITHDRAWN                                       :{BIG_FONT}{BLACK}{RAW_STRING} Steps Aside{}{}Outbid by a rival, it withdraws its offer for {RAW_STRING}
+
+# Tender offers: advice to the local company
+STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {NUM} shares{RAW_STRING}, closing in {NUM} month{P "" s}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the bid lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes.
+STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {NUM} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes in {NUM} month{P "" s}. Until then nobody trades {RAW_STRING}'s shares.
+STR_TENDER_ADVICE_REMINDER                                      :{BIG_FONT}{BLACK}Offer Closes Next Month{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer of {RAW_STRING} a share for {RAW_STRING} closes on the first of next month. You hold {NUM} shares and have tendered {NUM}.
 ##### MAGNATE END

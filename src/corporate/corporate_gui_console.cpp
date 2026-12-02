@@ -90,12 +90,13 @@ static void ClearTourScreen()
 }
 
 /**
- * Parse a company id as the console shows them (company 1 is CompanyID 0).
+ * Parse a company id as the console shows them (company 1 is CompanyID 0), or "me" for the local company.
  * @param arg The argument.
  * @return The company, if it exists.
  */
 static std::optional<CompanyID> ParseCorporateConsoleCompany(std::string_view arg)
 {
+	if (arg == "me") return Company::IsValidID(_local_company) ? std::optional<CompanyID>{_local_company} : std::nullopt;
 	const std::optional<uint32_t> number = ParseInteger(arg);
 	if (!number.has_value() || *number < 1 || *number > MAX_COMPANIES) return std::nullopt;
 	const CompanyID company{static_cast<CompanyID::BaseType>(*number - 1)};
@@ -293,7 +294,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
 	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
-	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (single player); max: its cash beyond its loan");
+	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (network: your own, 'me'); max: its cash beyond its loan");
 	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate drain <company>                    the money cheat takes all its cash (single player; a company that spends everything)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
@@ -380,6 +381,33 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		return true;
 	}
 
+	if (verb == "give" && argv.size() >= 5) {
+		const std::optional<CompanyID> from = ParseCorporateConsoleCompany(argv[2]);
+		const std::optional<CompanyID> to = ParseCorporateConsoleCompany(argv[3]);
+		std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
+		/* "max": the most upstream lets a company give, its cash beyond its loan (CmdGiveMoney()). */
+		if (argv[4] == "max" && from.has_value()) {
+			const Company *c = Company::Get(*from);
+			money = static_cast<int64_t>(c->money - c->current_loan);
+			if (*money <= 0) {
+				IConsolePrint(CC_INFO, "Company {} has nothing to give.", from->base() + 1);
+				return true;
+			}
+		}
+		if (!from.has_value() || !to.has_value() || !money.has_value()) {
+			IConsolePrint(CC_ERROR, "Usage: corporate give <company> <company> <money>|max.");
+			return true;
+		}
+		/* Upstream's own command, which every player may post: in a network game a client gives only its own company's money. */
+		if (_networking && *from != _local_company) {
+			IConsolePrint(CC_ERROR, "In a network game you give only your own company's money ('me').");
+			return true;
+		}
+		AutoRestoreBackup cur_company(_current_company, *from);
+		if (!Command<CMD_GIVE_MONEY>::Post(STR_ERROR_CAN_T_GIVE_MONEY, Money{*money}, *to)) IConsolePrint(CC_ERROR, "Command failed.");
+		return true;
+	}
+
 	if (_networking) {
 		IConsolePrint(CC_ERROR, "'corporate {}' is available in single player only.", verb);
 		return true;
@@ -461,28 +489,6 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		if (!Command<CMD_MONEY_CHEAT>::Post(-cash)) IConsolePrint(CC_ERROR, "Command failed.");
 		return true;
 	}
-	if (verb == "give" && argv.size() >= 5) {
-		const std::optional<CompanyID> from = ParseCorporateConsoleCompany(argv[2]);
-		const std::optional<CompanyID> to = ParseCorporateConsoleCompany(argv[3]);
-		std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
-		/* "max": the most upstream lets a company give, its cash beyond its loan (CmdGiveMoney()). */
-		if (argv[4] == "max" && from.has_value()) {
-			const Company *c = Company::Get(*from);
-			money = static_cast<int64_t>(c->money - c->current_loan);
-			if (*money <= 0) {
-				IConsolePrint(CC_INFO, "Company {} has nothing to give.", from->base() + 1);
-				return true;
-			}
-		}
-		if (!from.has_value() || !to.has_value() || !money.has_value()) {
-			IConsolePrint(CC_ERROR, "Usage: corporate give <company> <company> <money>|max.");
-			return true;
-		}
-		AutoRestoreBackup cur_company(_current_company, *from);
-		if (!Command<CMD_GIVE_MONEY>::Post(STR_ERROR_CAN_T_GIVE_MONEY, Money{*money}, *to)) IConsolePrint(CC_ERROR, "Command failed.");
-		return true;
-	}
-
 	PrintCorporateHelp();
 	return true;
 }

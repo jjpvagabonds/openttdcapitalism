@@ -261,6 +261,17 @@ struct DirectorInsolvencyView {
 	Money sellable = 0; ///< What its shareholdings would fetch, which it sells first when it needs cash.
 };
 
+/** What a director sees of a tender offer for shares its company holds. */
+struct DirectorTenderView {
+	SharePrice offer_price{0}; ///< The offer's price.
+	SharePrice market_price{0}; ///< The target's market price without any offer.
+	SharePrice fair_value{0}; ///< The target's fair value per share.
+	BasisPoints stake{0}; ///< The company's stake in the target.
+	bool raid_target = false; ///< Whether the director raids the target itself.
+	ShareCount free{0}; ///< The company's shares of the target free of pledges.
+	ShareCount tendered{0}; ///< What it tendered to the offer so far.
+};
+
 /** What a director does before the court. */
 enum class DirectorCourtDecision : uint8_t {
 	CarryOn, ///< Nothing before the court: review the company as usual.

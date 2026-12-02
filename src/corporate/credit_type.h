@@ -107,6 +107,7 @@ struct CompanyAccounts {
 	std::vector<DebtPosition> other_debts{}; ///< Debts besides the banks': bonds and loans from other companies (DebtMarket::FillAccounts()).
 	Money receivables = 0; ///< Loans to other companies at what they are worth to the lender (the borrower's grade and the collateral decide), not their face value.
 	std::array<Money, LENDER_COUNT> collateral{}; ///< Lending value of the assets pledged to each bank: the share of their value the bank lends against.
+	std::array<Money, LENDER_COUNT> committed_collateral{}; ///< Lending value each bank counts for assets promised to it but not yet owned: the shares an open tender offer it finances will buy (tender_book.h). Part of #collateral.
 };
 
 /**

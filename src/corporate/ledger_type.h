@@ -44,6 +44,7 @@ enum class LedgerCategory : uint8_t {
 	Auctions, ///< Auctions of seized assets: the price paid by the winner (negative), the proceeds received by the seller (positive).
 	Restructuring, ///< An insolvency court's restructuring: the overdraft it funded, cash it paid to the creditors, dividends it took back from the founder, and the principal of the restructured loan paid (negative) and received by a lending company (positive).
 	Liquidation, ///< A liquidation or a sale of a company by the court: the estate paying its creditors and shareholders (negative), and what they received (positive).
+	TenderOffers, ///< Tender offers: shares a bidder bought at the close (negative) and a holder sold to it (positive), the advisers' fee of a launch or a raise and the cost of an offer that failed (negative). Not earnings: a takeover is capital.
 
 	End, ///< End marker; number of categories.
 };
@@ -85,6 +86,7 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::Auctions,          LedgerFlowClass::Capital,          "auctions"},
 	{LedgerCategory::Restructuring,     LedgerFlowClass::Capital,          "restructuring"},
 	{LedgerCategory::Liquidation,       LedgerFlowClass::Capital,          "liquidation"},
+	{LedgerCategory::TenderOffers,      LedgerFlowClass::Capital,          "tender_offers"},
 }};
 
 /**

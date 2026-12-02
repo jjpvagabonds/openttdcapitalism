@@ -241,6 +241,23 @@ SharePrice GetSettledPrice(SharePrice fair_value, BasisPoints sentiment)
 }
 
 /**
+ * Get the price of a company's shares while a tender offer for them is open: the market prices them part
+ * of the way from where they stood without the offer towards the offer's price, by how sure the offer is
+ * to succeed and to buy what is tendered (GetBidSupportWeight()). An offer below the market moves
+ * nothing; when the offer ends the price falls back to the undisturbed price.
+ * @param undisturbed The price without any offer (fair value times sentiment).
+ * @param bid_price The best open offer's price; zero without one.
+ * @param weight How far towards it the market goes.
+ * @return The price, rounded down, within the bounds of the exchange.
+ */
+SharePrice GetBidSupportedPrice(SharePrice undisturbed, SharePrice bid_price, BasisPoints weight)
+{
+	if (bid_price <= undisturbed || weight <= 0) return undisturbed;
+	const int64_t move = MulDivSaturating((bid_price - undisturbed).base(), std::min(weight, BASIS_POINTS_FULL).base(), BASIS_POINTS_PER_UNIT, Rounding::Down);
+	return ClampSharePrice(undisturbed + SharePrice{move});
+}
+
+/**
  * Get how the market feels about a company, in words.
  * @param sentiment The whole market sentiment.
  * @return The level.
