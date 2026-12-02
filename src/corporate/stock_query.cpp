@@ -8,6 +8,8 @@
 /** @file stock_query.cpp Queries of the stock exchange for the GUI, the finance director and other systems (see stock_func.h). */
 
 #include "../stdafx.h"
+#include "debt_func.h"
+#include "pledge_shares.h"
 #include "stock_base.h"
 #include "stock_func.h"
 
@@ -162,6 +164,7 @@ std::vector<StockPosition> GetStockPortfolio(CompanyID holder)
 		position.stake = GetStakeShare(shares, issuer.total_shares);
 		position.level = GetStakeLevel(shares, issuer.total_shares);
 		position.market_value = GetSharesValue(shares, issuer.GetSettledPrice(), Rounding::Down);
+		position.pledged = ShareCount{GetPledgedShares(holder, id)};
 		portfolio.push_back(position);
 	}
 	return portfolio;
@@ -424,6 +427,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::DividendTooHigh: return STR_ERROR_STOCK_DIVIDEND_TOO_HIGH;
 		case StockRefusal::DividendNotCovered: return STR_ERROR_STOCK_DIVIDEND_NOT_COVERED;
 		case StockRefusal::InArrears: return STR_ERROR_STOCK_IN_ARREARS;
+		case StockRefusal::Pledged: return STR_ERROR_STOCK_PLEDGED;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -459,6 +463,7 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::DividendTooHigh: return GetString(STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH);
 		case StockRefusal::DividendNotCovered: return GetString(STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED);
 		case StockRefusal::InArrears: return GetString(STR_STOCK_REFUSAL_IN_ARREARS);
+		case StockRefusal::Pledged: return GetString(STR_STOCK_REFUSAL_PLEDGED);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -527,6 +532,16 @@ std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID comp
 {
 	if (!_stock_market.HasCompany(company)) return GetCorrectedQuarterlyProfits(fundamentals, {});
 	return GetCorrectedQuarterlyProfits(fundamentals, _stock_market.Get(company).profit_adjustments);
+}
+
+/**
+ * Get shareholdings as a class of pledgeable assets (pledge_shares.h), for the debt market.
+ * @return The class, reading the stock exchange of the game.
+ */
+const PledgeableAssetClass &GetShareAssets()
+{
+	static const ShareAssets assets(_stock_market);
+	return assets;
 }
 
 /**

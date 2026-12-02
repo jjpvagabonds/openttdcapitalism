@@ -21,6 +21,7 @@
 #include "../core/backup_type.hpp"
 #include "../corporate/bank_base.h"
 #include "../corporate/bank_cmd.h"
+#include "../corporate/debt_base.h"
 #include "../corporate/corporate_hooks.h"
 #include "../corporate/finance_director_calc.h"
 #include "../corporate/ledger_func.h"
@@ -182,7 +183,7 @@ TEST_CASE("Bank shell - interest is upstream's loan interest, counted once", "[c
 	for (int day = 0; day < 30; day++) _bank_subsystem.economy_day();
 	const Money expected = GetMonthlyInterest(300'000, GetBankRateCharged(id, Lender::CrownSavings)) + GetMonthlyInterest(200'000, GetBankRateCharged(id, Lender::UnionCommercial));
 	const Money money = c->money;
-	_bank_subsystem.economy_month();
+	_debt_subsystem.economy_month(); // the monthly debt service of every creditor, the banks first
 	CHECK(money - c->money == expected);
 	CHECK(c->yearly_expenses[0][EXPENSES_LOAN_INTEREST] == expected);
 	CHECK(c->cur_economy.expenses == -expected);
@@ -259,7 +260,7 @@ TEST_CASE("Bank shell - a weak rating depresses the share price; arrears stop di
 	/* With no cash the month's interest is missed: arrears, and no dividend may be declared. */
 	CHECK(QuoteStockCapitalAction(weak_id, StockCapitalAction::SetDividend, 0, StockQueryBasis::Now).IsAllowed());
 	for (int day = 0; day < 30; day++) _bank_subsystem.economy_day();
-	_bank_subsystem.economy_month();
+	_debt_subsystem.economy_month(); // the monthly debt service of every creditor, the banks first
 	REQUIRE(IsCompanyInArrears(weak_id));
 	CHECK(GetCompanyCreditGrade(weak_id) == CreditGrade::C);
 	CHECK(QuoteStockCapitalAction(weak_id, StockCapitalAction::SetDividend, 1, StockQueryBasis::Now).refusal == StockRefusal::InArrears);
@@ -300,7 +301,7 @@ TEST_CASE("Bank shell - banking off: upstream's loan only, neutral ratings", "[c
 	/* No periodic work. */
 	const Money money = c->money;
 	_bank_subsystem.economy_day();
-	_bank_subsystem.economy_month();
+	_debt_subsystem.economy_month(); // the monthly debt service of every creditor, the banks first
 	CHECK(c->money == money);
 
 	delete c;

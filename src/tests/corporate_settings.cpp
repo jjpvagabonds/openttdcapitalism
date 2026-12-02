@@ -76,6 +76,19 @@ TEST_CASE("Corporate settings - banking switch is registered", "[corporate]")
 	CheckNewgameBoolSetting("corporate.banking", _settings_game.corporate.banking, STR_CORPORATE_CONFIG_SETTING_BANKING);
 }
 
+TEST_CASE("Corporate settings - loans between companies switch is registered", "[corporate]")
+{
+	/* A server may switch loans between companies off during a game: loans already made run to maturity. */
+	const SettingDesc *sd = GetSettingFromName("corporate.company_loans");
+	REQUIRE(sd != nullptr);
+	REQUIRE(sd->IsIntSetting());
+	const IntSettingDesc *toggle = sd->AsIntSetting();
+	CHECK(toggle->IsBoolSetting());
+	CHECK(toggle->GetDefaultValue() == 1);
+	CHECK_FALSE(toggle->flags.Test(SettingFlag::NewgameOnly));
+	CHECK(toggle->str == STR_CORPORATE_CONFIG_SETTING_COMPANY_LOANS);
+}
+
 TEST_CASE("Corporate settings - finance director settings are registered", "[corporate]")
 {
 	/* The directors' switch may change during a game: they only stop or start acting. */
@@ -117,7 +130,7 @@ TEST_CASE("Corporate settings - settings window page", "[corporate]")
 	REQUIRE(page != nullptr);
 	CHECK(page->title == STR_CORPORATE_CONFIG_SETTING_PAGE);
 
-	const std::array<std::string_view, 6> expected{"corporate.enabled", "corporate.business_cycle", "corporate.stock_exchange", "corporate.banking", "corporate.finance_director", "corporate.ai_finance_aggression"};
+	const std::array<std::string_view, 7> expected{"corporate.enabled", "corporate.business_cycle", "corporate.stock_exchange", "corporate.banking", "corporate.company_loans", "corporate.finance_director", "corporate.ai_finance_aggression"};
 	REQUIRE(page->entries.size() == expected.size());
 	for (size_t i = 0; i < expected.size(); i++) {
 		const SettingEntry *entry = dynamic_cast<const SettingEntry *>(page->entries[i]);

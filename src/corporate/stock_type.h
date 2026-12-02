@@ -89,6 +89,7 @@ enum class StockRefusal : uint8_t {
 	DividendTooHigh, ///< The dividend per share exceeds the highest share price the exchange knows.
 	DividendNotCovered, ///< One quarter of the dividend exceeds the retained earnings: dividends are paid out of profits only.
 	InArrears, ///< The company is in arrears with a bank: it pays no dividends.
+	Pledged, ///< The shares are pledged as security for a debt: they cannot be sold (or cancelled by a merger) until the pledge ends.
 
 	End, ///< End marker.
 };
@@ -239,7 +240,8 @@ struct StockOrderPreview {
 struct CompanyFundamentals {
 	Money vehicle_value = 0; ///< What the company's vehicles would fetch if sold.
 	Money cash = 0; ///< Cash at hand; may be negative.
-	Money debt = 0; ///< Total debt: every bank's loan, upstream's (the Crown Savings Bank's) included (GetCompanyTotalDebt()).
+	Money debt = 0; ///< Total debt: every bank's loan (upstream's, the Crown Savings Bank's, included), bonds and loans from other companies (GetCompanyTotalDebt()).
+	Money receivables = 0; ///< Loans to other companies at what they are worth to the lender (GetCompanyLoanReceivablesValue()); part of the book value.
 	std::array<Money, STOCK_PROFIT_QUARTERS> quarterly_profit{}; ///< Profit (income + expenses) of the last complete quarters; [0] is the most recent.
 	uint8_t quarters = 0; ///< Number of complete quarters of accounts (may exceed #STOCK_PROFIT_QUARTERS).
 	BasisPoints credit_adjustment{0}; ///< Adjustment of the earnings multiple for the company's credit rating (GetCompanyCreditValuationAdjustment()); 0 is neutral.
@@ -325,7 +327,7 @@ enum class SentimentLevel : uint8_t {
 
 /** The exchange's valuation of a company. */
 struct Valuation {
-	Money book_value = 0; ///< Vehicles at sale value + cash - total debt + shareholdings at fair value (the balance sheet's net assets); may be negative.
+	Money book_value = 0; ///< Vehicles at sale value + cash - total debt + shareholdings at fair value + loans to other companies at what they are worth (the balance sheet's net assets); may be negative.
 	Money annual_earnings = 0; ///< Trailing year of profit the valuation uses (corrected by the exchange's profit adjustments); may be negative.
 	BasisPoints multiple{0}; ///< Price/earnings multiple applied to the earnings, after all adjustments.
 	Money fair_equity = 0; ///< Fair value of all shares together; never negative.

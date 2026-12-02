@@ -15,6 +15,7 @@
 #include "corporate_hooks.h"
 #include "corporate_save_version.h"
 #include "corporate_subsystem.h"
+#include "debt_base.h"
 #include "finance_director_base.h"
 #include "ledger_base.h"
 #include "stock_base.h"
@@ -43,6 +44,7 @@ static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_climate_subsystem,
 	&_stock_subsystem,
 	&_bank_subsystem,
+	&_debt_subsystem,
 	&_finance_director_subsystem,
 };
 
@@ -105,14 +107,14 @@ void CorporateOnAfterLoad()
 	DispatchToSubsystems(&CorporateSubsystem::after_load);
 }
 
-Money CorporateGetShareholdingsValue(CompanyID company)
+Money CorporateGetFinancialAssetsValue(CompanyID company)
 {
-	return GetStockHoldingsMarketValue(company);
+	return GetStockHoldingsMarketValue(company) + GetCompanyLoanReceivablesValue(company);
 }
 
-Money CorporateGetBankDebt(CompanyID company)
+Money CorporateGetDebtBesidesLoan(CompanyID company)
 {
-	return GetCompanyBankDebt(company);
+	return GetCompanyDebtBesidesLoan(company);
 }
 
 bool CorporateOwnsLoanInterest()
@@ -134,6 +136,7 @@ void CorporateRegisterConsoleCommands()
 {
 	RegisterStockConsoleCommands();
 	RegisterBankConsoleCommands();
+	RegisterDebtConsoleCommands();
 	RegisterCorporateGuiConsoleCommands();
 }
 

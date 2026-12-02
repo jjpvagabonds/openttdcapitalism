@@ -18,6 +18,7 @@
 #include "bank_func.h"
 #include "climate_func.h"
 #include "credit_func.h"
+#include "debt_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "ledger_func.h"
@@ -89,6 +90,7 @@ static CompanyFundamentals GatherAccounts(const Company *c)
 	CompanyFundamentals fundamentals;
 	fundamentals.cash = c->money;
 	fundamentals.debt = GetCompanyTotalDebt(c->index);
+	fundamentals.receivables = GetCompanyLoanReceivablesValue(c->index);
 	fundamentals.credit_adjustment = GetCompanyCreditValuationAdjustment(c->index);
 	fundamentals.quarters = c->num_valid_stat_ent;
 	const size_t known = std::min<size_t>(c->num_valid_stat_ent, STOCK_PROFIT_QUARTERS);
@@ -231,6 +233,7 @@ StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction actio
 	request.action = action;
 	request.issuer = issuer;
 	request.shares = shares;
+	request.pledged = ShareCount{GetPledgedShares(trader, issuer)};
 	if (Company::IsValidID(trader)) request.available_cash = GetAvailableMoney(trader);
 	return request;
 }
@@ -248,6 +251,7 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 	request.acquirer = acquirer;
 	request.target = target;
 	request.market_multiple = GetMarketPriceEarningsMultiple();
+	request.acquirer_pledged = ShareCount{GetPledgedShares(acquirer, target)};
 	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
 	if (Company::IsValidID(target)) request.target_fundamentals = GatherCompanyFundamentals(target, basis);
 	return request;
@@ -267,7 +271,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
 		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
-		"dividend not covered by profits", "in arrears",
+		"dividend not covered by profits", "in arrears", "pledged",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }
@@ -621,6 +625,8 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 	const StockSettlement settlement = _stock_market.ExecuteMerger(request, DescribeFounder(target, FounderExit::Merger));
 	BookStockCashFlows(settlement);
 	Debug(corporate, 1, "Stock: company {} merges company {}: {} shares bought out at {}, paid {}", acquirer, target, quote.shares.base(), FormatLogPrice(quote.price), quote.value);
+	/* Pledged shares of the target were bought out too: their proceeds pay the debts they secured. */
+	SettleBoughtOutPledges(target, quote.price);
 
 	Money founder_payout = 0;
 	for (const StockCashFlow &flow : settlement.flows) {
@@ -636,6 +642,29 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 	InvalidateStockWindows();
 	if (local_player) AnnounceLocalPlayerBoughtOut(acquirer, founder_payout, fortune_before + founder_payout);
 	CheckStockConsistency("after a merger");
+}
+
+/**
+ * Move shares from one holder to another, or to the public, outside the market: a seized pledge sold
+ * by auction or kept by its lender (the debt market settles the money). The stake changes are logged
+ * and announced, the holders valued again.
+ * @param issuer The company whose shares move.
+ * @param from The holder giving them up.
+ * @param to The company receiving them, or CompanyID::Invalid() for the public.
+ * @param shares The number of shares.
+ */
+void TransferStockShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares)
+{
+	if (!_stock_market.HasCompany(issuer) || shares <= 0) return;
+	const StockSettlement settlement = _stock_market.TransferShares(issuer, from, to, shares);
+	Debug(corporate, 1, "Stock: {} shares of company {} pass from company {} to {} outside the market", shares.base(), issuer, from,
+			to == CompanyID::Invalid() ? std::string{"the public"} : fmt::format("company {}", to));
+	for (const CompanyID company : {from, to}) {
+		if (Company::IsValidID(company)) RevalueCompany(company);
+	}
+	AnnounceStakeChanges(settlement);
+	InvalidateStockWindows();
+	CheckStockConsistency("after a transfer of shares");
 }
 
 /* Lifecycle. */

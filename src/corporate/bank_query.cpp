@@ -9,6 +9,7 @@
 
 #include "../stdafx.h"
 #include "bank_base.h"
+#include "debt_func.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -22,21 +23,21 @@
 #include "../safeguards.h"
 
 /**
- * Get a company's total debt: upstream's loan (the Crown Savings Bank's) and every other bank's.
- * Every consumer of "the loan" (upstream's company value, the stock exchange's book value, the
- * finance directors' spare cash, the rating) reads this.
+ * Get a company's total debt: upstream's loan (the Crown Savings Bank's), every other bank's, its
+ * bonds and its loans from other companies. Every consumer of "the loan" (upstream's company value,
+ * the stock exchange's book value, the finance directors' spare cash, the rating) reads this.
  * @param company The company.
  * @return The debt; zero for a company that does not exist.
  */
 Money GetCompanyTotalDebt(CompanyID company)
 {
 	if (!Company::IsValidID(company)) return 0;
-	return Company::Get(company)->current_loan + _credit_market.GetBankDebt(company);
+	return Company::Get(company)->current_loan + GetCompanyDebtBesidesLoan(company);
 }
 
 /**
  * Get what a company owes the banks other than the Crown Savings Bank, whose loan is upstream's
- * Company::current_loan. Upstream's company value subtracts it besides its own loan.
+ * Company::current_loan.
  * @param company The company.
  * @return The debt; zero without banking.
  */
@@ -46,23 +47,36 @@ Money GetCompanyBankDebt(CompanyID company)
 }
 
 /**
- * Get what a company owes that is overdue.
+ * Get every debt of a company besides upstream's loan: the other banks', its bonds and its loans from
+ * other companies. Upstream's company value, hostile takeover price and performance rating subtract
+ * it besides their own loan.
+ * @param company The company.
+ * @return The debt; zero without banking.
+ */
+Money GetCompanyDebtBesidesLoan(CompanyID company)
+{
+	return _credit_market.GetBankDebt(company) + GetCompanyInstrumentDebt(company);
+}
+
+/**
+ * Get what a company owes that is overdue, to any creditor.
  * @param company The company.
  * @return Its arrears; zero without banking.
  */
 Money GetCompanyArrears(CompanyID company)
 {
-	return _credit_market.GetArrears(company);
+	return _credit_market.GetArrears(company) + GetCompanyInstrumentArrears(company);
 }
 
 /**
- * Check whether a company is in arrears with a bank: it pays no dividends and borrows nothing but the Crown loan.
+ * Check whether a company is in arrears with any creditor (a bank, its bondholders, a company): it
+ * pays no dividends and borrows nothing but the Crown loan.
  * @param company The company.
  * @return True when anything is overdue.
  */
 bool IsCompanyInArrears(CompanyID company)
 {
-	return _credit_market.IsInArrears(company);
+	return GetCompanyArrears(company) > 0;
 }
 
 /**
@@ -95,8 +109,9 @@ BasisPoints GetBankRateCharged(CompanyID company, Lender lender)
 }
 
 /**
- * Move a company's bank debts to the company that absorbs it in a merger (the stock exchange's
- * merger, which moves upstream's loan itself).
+ * Move a company's debts to the company that absorbs it in a merger (the stock exchange's merger,
+ * which moves upstream's loan itself): every bank facility, and with them its bonds, its loans made
+ * and taken, its liens and its place in auctions (TransferDebtInstruments()).
  * @param from The absorbed company.
  * @param to The acquirer.
  */
@@ -105,6 +120,7 @@ void TransferCompanyDebts(CompanyID from, CompanyID to)
 	const Money debt = _credit_market.GetBankDebt(from);
 	_credit_market.TransferDebts(from, to);
 	if (debt > 0) Debug(corporate, 1, "Bank: company {} takes over the bank debt of company {}: {}", to, from, debt);
+	TransferDebtInstruments(from, to);
 }
 
 /**

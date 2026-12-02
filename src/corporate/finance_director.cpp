@@ -24,6 +24,8 @@
 #include "climate_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
+#include "debt_cmd.h"
+#include "debt_func.h"
 #include "finance_director_base.h"
 #include "finance_director_calc.h"
 #include "finance_director_func.h"
@@ -322,15 +324,36 @@ static CommandCost ExecuteDirectorAction(CompanyID company, const DirectorAction
 }
 
 /**
+ * Decline every loan offer and request addressed to the company: the director cannot evaluate a
+ * loan yet (a later version answers them), and an answer is fairer to the proposer than letting the
+ * offer lapse. Executed as the company's own command, in the order of the offers.
+ * @param id The company.
+ * @param personality The director's personality, for the log.
+ */
+static void DeclineLoanOffers(CompanyID id, std::string_view personality)
+{
+	for (const LoanOfferInfo &offer : GetLoanOffers(id)) {
+		if (offer.to != id) continue;
+		Debug(corporate, 1, "Director {} ({}): declines {} #{} of company {} ({}) - cannot evaluate loans yet", id, personality, offer.proposal.by_lender ? "loan offer" : "loan request",
+				offer.id, offer.from, offer.proposal.terms.principal);
+		AutoRestoreBackup cur_company(_current_company, id);
+		const CommandCost result = Command<CMD_COMPANY_LOAN>::Do(DoCommandFlags{DoCommandFlag::Execute}, CompanyLoanAction::Decline, CompanyID::Invalid(), offer.id, Money{0}, BasisPoints{0},
+				uint16_t{0}, CompanyID::Invalid(), ShareCount{0}, false);
+		if (result.Failed()) Debug(corporate, 0, "Director {} ({}): declining offer #{} failed", id, personality, offer.id);
+	}
+}
+
+/**
  * Review one AI company: decide, remember, and execute the actions in order. Every action is
  * logged at debug level 1 with its reason; an action the exchange refuses (which the decision
- * rules should never produce) is logged and skipped.
+ * rules should never produce) is logged and skipped. Loan offers addressed to the company are declined.
  * @param c The company.
  */
 static void ReviewCompany(const Company *c)
 {
 	const CompanyID id = c->index;
 	DirectorState &state = _director_states.Get(id);
+	DeclineLoanOffers(id, GetDirectorPersonalityName(state.personality));
 	const GameDirectorExchange exchange(id);
 	const DirectorSnapshot snapshot = BuildSnapshot(c, state, exchange);
 	const DirectorDecision decision = DecideDirectorActions(snapshot, exchange);

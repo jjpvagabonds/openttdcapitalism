@@ -90,7 +90,10 @@ struct StockPosition {
 	BasisPoints stake{0}; ///< Share of the issuer's total shares.
 	StakeLevel level = StakeLevel::None; ///< Threshold level of the stake.
 	Money market_value = 0; ///< Value at the market price.
+	ShareCount pledged{0}; ///< Shares of the holding pledged as security (or seized); they cannot be sold.
 };
+
+class PledgeableAssetClass;
 
 CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
 /** Fundamentals of every company, by company. */
@@ -147,6 +150,8 @@ Money GetFounderStakeValue(CompanyID company);
 Money GetStockHoldingsMarketValue(CompanyID holder);
 Money GetStockHoldingsFairValue(CompanyID holder);
 std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals);
+const PledgeableAssetClass &GetShareAssets();
+void TransferStockShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
 std::span<const RetiredFounder> GetRetiredFounders();
 std::string GetRetiredFounderName(const RetiredFounder &founder);
 std::string GetRetiredCompanyName(const RetiredFounder &founder);

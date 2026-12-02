@@ -25,6 +25,7 @@
 #include "../corporate/climate_base.h"
 #include "../corporate/climate_calc.h"
 #include "../corporate/corporate_save_version.h"
+#include "../corporate/debt_base.h"
 #include "../corporate/finance_director_base.h"
 #include "../corporate/ledger_base.h"
 #include "../corporate/stock_base.h"
@@ -746,6 +747,7 @@ static const SaveLoad _bank_company_desc[] = {
 	SLE_VARNAME(CompanyCredit, record.months_since_arrears, "months_since_arrears", SLE_UINT8),
 	SLE_VARNAME(CompanyCredit, record.arrears_months, "arrears_months", SLE_UINT8),
 	SLE_VARNAME(CompanyCredit, record.arrears_since, "arrears_since", SLE_INT32),
+	SLE_VARNAME(CompanyCredit, record.in_arrears, "in_arrears", SLE_BOOL),
 };
 
 /**
@@ -782,6 +784,326 @@ struct CPBKChunkHandler : ChunkHandler {
 	}
 };
 
+/** Description of the debt market's counters: the number of the next bond, loan, offer, lien and auction (numbers are never reused). */
+static const SaveLoad _debt_market_desc[] = {
+	SLEG_VAR("next_bond", _debt_market.bonds.next_id, SLE_UINT32),
+	SLEG_VAR("next_loan", _debt_market.loans.next_id, SLE_UINT32),
+	SLEG_VAR("next_offer", _debt_market.offers.next_id, SLE_UINT32),
+	SLEG_VAR("next_lien", _debt_market.liens.next_id, SLE_UINT32),
+	SLEG_VAR("next_auction", _debt_market.auctions.next_id, SLE_UINT32),
+};
+
+/**
+ * The debt market's counters, one entry. Savegames before #CSV_DEBT_INSTRUMENTS lack it, and every
+ * list of the debt market with it: the counters keep their first values.
+ */
+struct CPDMChunkHandler : ChunkHandler {
+	CPDMChunkHandler() : ChunkHandler('CPDM', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_debt_market_desc);
+		SlSetArrayIndex(0);
+		SlGlobList(_debt_market_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_debt_market_desc);
+		if (SlIterateArray() == -1) SlErrorCorrupt("Missing CPDM entry");
+		SlGlobList(slt);
+		if (SlIterateArray() != -1) SlErrorCorrupt("Too many CPDM entries");
+		for (uint32_t next : {_debt_market.bonds.next_id, _debt_market.loans.next_id, _debt_market.offers.next_id, _debt_market.liens.next_id, _debt_market.auctions.next_id}) {
+			if (next < DEBT_FIRST_ID) SlErrorCorrupt("Invalid counter in CPDM");
+		}
+	}
+};
+
+/**
+ * Save the entries of a list of the debt market, numbered in order.
+ * @tparam T The type of an entry.
+ * @param list The list.
+ * @param desc The description of an entry.
+ */
+template <typename T>
+static void SaveDebtList(std::vector<T> &list, std::span<const SaveLoad> desc)
+{
+	SlTableHeader(desc);
+	int index = 0;
+	for (T &entry : list) {
+		SlSetArrayIndex(index++);
+		SlObject(&entry, desc);
+	}
+}
+
+/** Description of a bond. */
+static const SaveLoad _bond_desc[] = {
+	SLE_VAR(Bond, id, SLE_UINT32),
+	SLE_VAR(Bond, issuer, SLE_UINT8),
+	SLE_VAR(Bond, face, SLE_INT64),
+	SLE_VAR(Bond, coupon, SLE_INT32),
+	SLE_VAR(Bond, term_years, SLE_UINT8),
+	SLE_VAR(Bond, issued, SLE_INT32),
+	SLE_VAR(Bond, accrual_start, SLE_INT32),
+	SLE_VAR(Bond, period_start, SLE_INT32),
+	SLE_VAR(Bond, next_coupon, SLE_INT32),
+	SLE_VAR(Bond, maturity, SLE_INT32),
+	SLE_VAR(Bond, coupons_overdue, SLE_INT64),
+	SLE_VAR(Bond, principal_overdue, SLE_INT64),
+};
+
+/** Every bond outstanding. Absent from older savegames: there are none. */
+struct CPBOChunkHandler : ChunkHandler {
+	CPBOChunkHandler() : ChunkHandler('CPBO', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.bonds.bonds, _bond_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_bond_desc);
+		while (SlIterateArray() != -1) {
+			Bond &bond = _debt_market.bonds.bonds.emplace_back();
+			SlObject(&bond, slt);
+			if (bond.id < DEBT_FIRST_ID || bond.issuer >= MAX_COMPANIES) SlErrorCorrupt("Invalid bond in CPBO");
+		}
+	}
+};
+
+/** Description of a loan between companies. */
+static const SaveLoad _company_loan_desc[] = {
+	SLE_VAR(CompanyLoan, id, SLE_UINT32),
+	SLE_VAR(CompanyLoan, lender, SLE_UINT8),
+	SLE_VAR(CompanyLoan, borrower, SLE_UINT8),
+	SLE_VAR(CompanyLoan, principal, SLE_INT64),
+	SLE_VAR(CompanyLoan, arrears, SLE_INT64),
+	SLE_VAR(CompanyLoan, rate, SLE_INT32),
+	SLE_VAR(CompanyLoan, start, SLE_INT32),
+	SLE_VAR(CompanyLoan, maturity, SLE_INT32),
+	SLE_VAR(CompanyLoan, balance_days, SLE_INT64),
+	SLE_VAR(CompanyLoan, arrears_months, SLE_UINT8),
+	SLE_VAR(CompanyLoan, keep_collateral, SLE_BOOL),
+};
+
+/** Every loan between companies. Absent from older savegames: there are none. */
+struct CPCOChunkHandler : ChunkHandler {
+	CPCOChunkHandler() : ChunkHandler('CPCO', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.loans.loans, _company_loan_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_company_loan_desc);
+		while (SlIterateArray() != -1) {
+			CompanyLoan &loan = _debt_market.loans.loans.emplace_back();
+			SlObject(&loan, slt);
+			if (loan.id < DEBT_FIRST_ID || loan.lender >= MAX_COMPANIES || loan.borrower >= MAX_COMPANIES) SlErrorCorrupt("Invalid loan in CPCO");
+		}
+	}
+};
+
+/** An open offer or request of a loan between companies. */
+using LoanOffer = Offer<LoanProposal>;
+
+/** Description of an open offer or request of a loan between companies. */
+static const SaveLoad _loan_offer_desc[] = {
+	SLE_VAR(LoanOffer, id, SLE_UINT32),
+	SLE_VAR(LoanOffer, from, SLE_UINT8),
+	SLE_VAR(LoanOffer, to, SLE_UINT8),
+	SLE_VAR(LoanOffer, made, SLE_INT32),
+	SLE_VAR(LoanOffer, expires, SLE_INT32),
+	SLE_VARNAME(LoanOffer, payload.by_lender, "by_lender", SLE_BOOL),
+	SLE_VARNAME(LoanOffer, payload.terms.principal, "principal", SLE_INT64),
+	SLE_VARNAME(LoanOffer, payload.terms.rate, "rate", SLE_INT32),
+	SLE_VARNAME(LoanOffer, payload.terms.term_months, "term_months", SLE_UINT16),
+	SLE_VARNAME(LoanOffer, payload.terms.security.kind, "security_kind", SLE_UINT8),
+	SLE_VARNAME(LoanOffer, payload.terms.security.issuer, "security_issuer", SLE_UINT8),
+	SLE_VARNAME(LoanOffer, payload.terms.security.quantity, "security_quantity", SLE_INT64),
+	SLE_VARNAME(LoanOffer, payload.terms.keep_collateral, "keep_collateral", SLE_BOOL),
+	SLE_VARNAME(LoanOffer, payload.borrower_grade, "borrower_grade", SLE_UINT8),
+};
+
+/** The open offers and requests of loans between companies. Absent from older savegames: there are none. */
+struct CPLOChunkHandler : ChunkHandler {
+	CPLOChunkHandler() : ChunkHandler('CPLO', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.offers.offers, _loan_offer_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_loan_offer_desc);
+		while (SlIterateArray() != -1) {
+			LoanOffer &offer = _debt_market.offers.offers.emplace_back();
+			SlObject(&offer, slt);
+			const AssetRef &security = offer.payload.terms.security;
+			if (offer.id < DEBT_FIRST_ID || offer.from >= MAX_COMPANIES || offer.to >= MAX_COMPANIES || to_underlying(security.kind) > to_underlying(AssetKind::End)) SlErrorCorrupt("Invalid offer in CPLO");
+			if (to_underlying(offer.payload.borrower_grade) > CREDIT_GRADE_COUNT) SlErrorCorrupt("Invalid grade in CPLO");
+		}
+	}
+};
+
+/** Description of a lien. */
+static const SaveLoad _lien_desc[] = {
+	SLE_VAR(Lien, id, SLE_UINT32),
+	SLE_VAR(Lien, owner, SLE_UINT8),
+	SLE_VARNAME(Lien, creditor.kind, "creditor_kind", SLE_UINT8),
+	SLE_VARNAME(Lien, creditor.lender, "creditor_lender", SLE_UINT8),
+	SLE_VARNAME(Lien, creditor.company, "creditor_company", SLE_UINT8),
+	SLE_VARNAME(Lien, debt.kind, "debt_kind", SLE_UINT8),
+	SLE_VARNAME(Lien, debt.debtor, "debt_debtor", SLE_UINT8),
+	SLE_VARNAME(Lien, debt.lender, "debt_lender", SLE_UINT8),
+	SLE_VARNAME(Lien, debt.id, "debt_id", SLE_UINT32),
+	SLE_VARNAME(Lien, asset.kind, "asset_kind", SLE_UINT8),
+	SLE_VARNAME(Lien, asset.issuer, "asset_issuer", SLE_UINT8),
+	SLE_VARNAME(Lien, asset.quantity, "asset_quantity", SLE_INT64),
+	SLE_VAR(Lien, state, SLE_UINT8),
+	SLE_VAR(Lien, since, SLE_INT32),
+	SLE_VAR(Lien, auction, SLE_UINT32),
+};
+
+/** Every lien. Absent from older savegames: there are none. */
+struct CPLIChunkHandler : ChunkHandler {
+	CPLIChunkHandler() : ChunkHandler('CPLI', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.liens.liens, _lien_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_lien_desc);
+		while (SlIterateArray() != -1) {
+			Lien &lien = _debt_market.liens.liens.emplace_back();
+			SlObject(&lien, slt);
+			const bool valid_kinds = to_underlying(lien.creditor.kind) < to_underlying(CreditorKind::End) && to_underlying(lien.debt.kind) < to_underlying(DebtKind::End) &&
+					to_underlying(lien.asset.kind) < to_underlying(AssetKind::End) && to_underlying(lien.state) < to_underlying(LienState::End);
+			if (lien.id < DEBT_FIRST_ID || lien.owner >= MAX_COMPANIES || !valid_kinds) SlErrorCorrupt("Invalid lien in CPLI");
+		}
+	}
+};
+
+/** The claim of an auction being saved or loaded. */
+static AuctionClaim _sl_auction_claim;
+
+/** The claims of an auction, in the order they are paid. */
+class SlAuctionClaims : public DefaultSaveLoadHandler<SlAuctionClaims, Auction> {
+public:
+	/** Fields of one claim. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("debt_kind", _sl_auction_claim.debt.kind, SLE_UINT8),
+		SLEG_VAR("debt_debtor", _sl_auction_claim.debt.debtor, SLE_UINT8),
+		SLEG_VAR("debt_lender", _sl_auction_claim.debt.lender, SLE_UINT8),
+		SLEG_VAR("debt_id", _sl_auction_claim.debt.id, SLE_UINT32),
+		SLEG_VAR("creditor_kind", _sl_auction_claim.creditor.kind, SLE_UINT8),
+		SLEG_VAR("creditor_lender", _sl_auction_claim.creditor.lender, SLE_UINT8),
+		SLEG_VAR("creditor_company", _sl_auction_claim.creditor.company, SLE_UINT8),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(Auction *auction) const override
+	{
+		SlSetStructListLength(auction->claims.size());
+		for (const AuctionClaim &claim : auction->claims) {
+			_sl_auction_claim = claim;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(Auction *auction) const override
+	{
+		const size_t count = SlGetStructListLength(UINT8_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_auction_claim = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (to_underlying(_sl_auction_claim.debt.kind) >= to_underlying(DebtKind::End) || to_underlying(_sl_auction_claim.creditor.kind) >= to_underlying(CreditorKind::End)) SlErrorCorrupt("Invalid claim in CPAU");
+			auction->claims.push_back(_sl_auction_claim);
+		}
+	}
+};
+
+/** The bid of an auction being saved or loaded. */
+static AuctionBid _sl_auction_bid;
+
+/** The sealed bids of an auction, in the order they were placed. */
+class SlAuctionBids : public DefaultSaveLoadHandler<SlAuctionBids, Auction> {
+public:
+	/** Fields of one bid. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("bidder", _sl_auction_bid.bidder, SLE_UINT8),
+		SLEG_VAR("amount", _sl_auction_bid.amount, SLE_INT64),
+		SLEG_VAR("placed", _sl_auction_bid.placed, SLE_INT32),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(Auction *auction) const override
+	{
+		SlSetStructListLength(auction->bids.size());
+		for (const AuctionBid &bid : auction->bids) {
+			_sl_auction_bid = bid;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(Auction *auction) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_auction_bid = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_auction_bid.bidder >= MAX_COMPANIES) SlErrorCorrupt("Invalid bid in CPAU");
+			auction->bids.push_back(_sl_auction_bid);
+		}
+	}
+};
+
+/** Description of an auction. */
+static const SaveLoad _auction_desc[] = {
+	SLE_VAR(Auction, id, SLE_UINT32),
+	SLE_VAR(Auction, reason, SLE_UINT8),
+	SLE_VARNAME(Auction, asset.kind, "asset_kind", SLE_UINT8),
+	SLE_VARNAME(Auction, asset.issuer, "asset_issuer", SLE_UINT8),
+	SLE_VARNAME(Auction, asset.quantity, "asset_quantity", SLE_INT64),
+	SLE_VAR(Auction, seller, SLE_UINT8),
+	SLE_VAR(Auction, lien, SLE_UINT32),
+	SLE_VAR(Auction, reserve, SLE_INT64),
+	SLE_VAR(Auction, opened, SLE_INT32),
+	SLE_VAR(Auction, closes, SLE_INT32),
+	SLEG_STRUCTLIST("claims", SlAuctionClaims),
+	SLEG_STRUCTLIST("bids", SlAuctionBids),
+};
+
+/** Every open auction. Absent from older savegames: there are none. */
+struct CPAUChunkHandler : ChunkHandler {
+	CPAUChunkHandler() : ChunkHandler('CPAU', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.auctions.auctions, _auction_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_auction_desc);
+		while (SlIterateArray() != -1) {
+			Auction &auction = _debt_market.auctions.auctions.emplace_back();
+			SlObject(&auction, slt);
+			if (auction.id < DEBT_FIRST_ID || auction.seller >= MAX_COMPANIES || to_underlying(auction.reason) >= to_underlying(AuctionReason::End) ||
+					to_underlying(auction.asset.kind) >= to_underlying(AssetKind::End)) {
+				SlErrorCorrupt("Invalid auction in CPAU");
+			}
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
@@ -789,6 +1111,12 @@ static const CPSMChunkHandler CPSM;
 static const CPSFChunkHandler CPSF;
 static const CPFDChunkHandler CPFD;
 static const CPBKChunkHandler CPBK;
+static const CPDMChunkHandler CPDM;
+static const CPBOChunkHandler CPBO;
+static const CPCOChunkHandler CPCO;
+static const CPLOChunkHandler CPLO;
+static const CPLIChunkHandler CPLI;
+static const CPAUChunkHandler CPAU;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
@@ -797,6 +1125,12 @@ static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPSF,
 	CPFD,
 	CPBK,
+	CPDM,
+	CPBO,
+	CPCO,
+	CPLO,
+	CPLI,
+	CPAU,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

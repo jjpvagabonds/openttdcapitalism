@@ -86,13 +86,20 @@ struct CompanyCredit {
 	bool operator==(const CompanyCredit &other) const = default;
 };
 
-/** What the banks need from the game besides a company's accounts. */
+/**
+ * The calendar of the game: the first day of the month a number of months after the month of a date.
+ * Passed in, so the models stay free of the game's settings (economy months follow the timekeeping setting).
+ */
+using MonthStartFunction = TimerGameEconomy::Date (*)(TimerGameEconomy::Date date, uint months);
+
+/** What the banks (and the other creditors) need from the game besides a company's accounts. */
 struct CreditContext {
 	BasisPoints base_rate{0}; ///< The central bank's base rate per year (climate).
 	BasisPoints credit_appetite{BASIS_POINTS_PER_UNIT}; ///< How freely banks lend (climate).
 	uint8_t interest_setting = 0; ///< Upstream's loan interest setting in percent (difficulty.initial_interest), which the Crown rate averages to over a cycle.
 	TimerGameEconomy::Date today{}; ///< Today, for the dates the record keeps.
 	uint days_in_month = 30; ///< Days of the current month, for the interest accrued so far when a loan is repaid in full.
+	MonthStartFunction month_start = nullptr; ///< The calendar, for the schedules of bonds and loans between companies; the banks do not need it.
 };
 
 /** A draw or a repayment, with everything the credit market needs to quote it. */
@@ -197,8 +204,10 @@ struct BankLimit {
 	BasisPoints advance{0}; ///< Share of the asset value the bank lends against.
 	BasisPoints appetite_factor{0}; ///< How the credit appetite scales it.
 	BasisPoints grade_factor{0}; ///< How the company's grade scales it; zero where the bank does not lend.
-	Money ceiling = 0; ///< The most total debt (all lenders) the bank accepts; for the Crown Savings Bank upstream's maximum loan.
-	Money other_debt = 0; ///< Debt owed to other lenders, which counts against the ceiling.
+	Money collateral = 0; ///< Lending value of the assets pledged to the bank (CompanyAccounts::collateral).
+	Money secured_extension = 0; ///< What the collateral adds to the ceiling: its lending value, up to the bank's secured share of the asset value.
+	Money ceiling = 0; ///< The most total debt (all lenders) the bank accepts, the secured extension included; for the Crown Savings Bank upstream's maximum loan.
+	Money other_debt = 0; ///< Debt owed to other lenders (banks, bondholders, companies), which counts against the ceiling.
 	Money line = 0; ///< A committed line (banks that review lines); zero otherwise.
 	Money limit = 0; ///< The most this bank's loan may reach now.
 };

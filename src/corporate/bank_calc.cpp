@@ -73,6 +73,38 @@ Money GetLenderCeiling(const LenderProfile &profile, Money asset_value, BasisPoi
 }
 
 /**
+ * Get the lending value of an asset pledged to a bank: the share of its value the bank lends against.
+ * @param profile The bank.
+ * @param value What the asset is worth now.
+ * @return The lending value, rounded down (against the borrower); zero at a bank that takes no pledges.
+ */
+Money GetCollateralLendingValue(const LenderProfile &profile, Money value)
+{
+	return ApplyBasisPoints(std::max<Money>(value, 0), profile.collateral_advance, Rounding::Down);
+}
+
+/**
+ * Get what pledged collateral adds to an asset-based bank's ceiling: its lending value, but at most
+ * the bank's secured share of the asset value beyond its unsecured advance (Meridian: from 60 % up to
+ * 80 % of the asset value), scaled by the appetite and the grade as the ceiling is. Collateral can
+ * thus lift the ceiling only so far, and only as far as it is worth.
+ * @param profile The bank.
+ * @param asset_value The company's asset value.
+ * @param appetite The credit appetite.
+ * @param grade The company's grade.
+ * @param collateral Lending value of the assets pledged to the bank (GetCollateralLendingValue()).
+ * @return The extension; zero without collateral or at a bank that takes no pledges.
+ */
+Money GetLenderSecuredExtension(const LenderProfile &profile, Money asset_value, BasisPoints appetite, CreditGrade grade, Money collateral)
+{
+	if (profile.secured_advance <= profile.advance || collateral <= 0) return 0;
+	Money cap = ApplyBasisPoints(std::max<Money>(asset_value, 0), profile.secured_advance - profile.advance, Rounding::Down);
+	cap = ApplyBasisPoints(cap, GetAppetiteFactor(appetite, profile.appetite_sensitivity), Rounding::Down);
+	cap = ApplyBasisPoints(cap, GetLenderGradeFactor(profile, grade), Rounding::Down);
+	return std::min(cap, collateral);
+}
+
+/**
  * Get the interest of a month from the daily balances: the average balance times a twelfth of the
  * yearly rate. Rounded up, against the borrower.
  * @param balance_days Sum of the balance at the start of every day of the month.

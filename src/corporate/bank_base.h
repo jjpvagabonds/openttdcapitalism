@@ -29,12 +29,15 @@ extern CreditMarket _credit_market;
 /** Lifecycle and periodic callbacks of the banks. */
 extern const CorporateSubsystem _bank_subsystem;
 
+CompanyAccounts GatherBaseCompanyAccounts(CompanyID company, const CompanyFundamentals &fundamentals);
+CompanyAccounts GatherBaseCompanyAccounts(CompanyID company, StockQueryBasis basis);
 CompanyAccounts GatherCompanyAccounts(CompanyID company, const CompanyFundamentals &fundamentals);
 CompanyAccounts GatherCompanyAccounts(CompanyID company, StockQueryBasis basis);
 CreditContext GetCreditContext();
 BankRefusal CheckBankActor(CompanyID company);
 BankRequest MakeBankRequest(CompanyID company, Lender lender, BankAction action, Money amount, StockQueryBasis basis);
 void ExecuteBankAction(CompanyID company, Lender lender, BankAction action, Money amount);
+void ApplyBankSettlement(const BankSettlement &settlement);
 
 void RegisterBankConsoleCommands();
 

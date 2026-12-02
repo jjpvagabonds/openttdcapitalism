@@ -38,6 +38,8 @@ BankRate GetLenderRate(const LenderProfile &profile, BasisPoints base_rate, Cred
 BasisPoints GetAppetiteFactor(BasisPoints appetite, BasisPoints sensitivity);
 BasisPoints GetLenderGradeFactor(const LenderProfile &profile, CreditGrade grade);
 Money GetLenderCeiling(const LenderProfile &profile, Money asset_value, BasisPoints appetite, CreditGrade grade);
+Money GetCollateralLendingValue(const LenderProfile &profile, Money value);
+Money GetLenderSecuredExtension(const LenderProfile &profile, Money asset_value, BasisPoints appetite, CreditGrade grade, Money collateral);
 Money GetMonthInterest(Money balance_days, BasisPoints rate, uint days_in_month);
 Money GetMonthlyInterest(Money principal, BasisPoints rate);
 BankCovenantStatus GetLenderCovenantStatus(const LenderProfile &profile, CreditGrade grade, int64_t leverage, Money net_debt, Money asset_value);

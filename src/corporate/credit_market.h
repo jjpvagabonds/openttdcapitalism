@@ -17,6 +17,12 @@
  * Draws and repayments come as a pair: Quote() checks and prices one without changing anything, and
  * Execute() applies exactly that quote. A command's test run is the quote; its execution the
  * execution of the same request, so the test run always predicts the result.
+ *
+ * The company's other creditors (bondholders, lending companies) are the debt market's
+ * (debt_market.h): their debts, the loans a company made and the collateral pledged to each bank come
+ * in with the accounts (CompanyAccounts::other_debts, receivables, collateral), so the balance sheet,
+ * the rating, the limits and the one record of arrears see them. The debt market runs the monthly
+ * work around them: ServiceMonth() (the banks first), the bonds and loans, then CloseMonth().
  */
 
 #ifndef CREDIT_MARKET_H
@@ -42,14 +48,19 @@ public:
 	Money GetArrears(CompanyID company) const;
 	bool IsInArrears(CompanyID company) const;
 	Money GetMonthlyInterest(CompanyID company, const CompanyAccounts &accounts) const;
+	void RecordInterestPaid(CompanyID company, Money amount);
 
 	BankFacilityTerms GetFacilityTerms(CompanyID company, Lender lender, const CompanyAccounts &accounts, const CreditContext &context) const;
 	BankQuote Quote(const BankRequest &request) const;
 	BankSettlement Execute(const BankRequest &request);
 	BankPreview Preview(const BankRequest &request) const;
+	BankSettlement Recover(CompanyID company, Lender lender, Money amount);
+	void ReviewArrears(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
 
 	void AccrueDay(CompanyID company, Money crown_loan, Money overdraft);
 	BankSettlement RunMonth(CompanyID company, CompanyAccounts accounts, const CreditContext &context, uint days_in_month, bool new_quarter);
+	void ServiceMonth(CompanyID company, CompanyAccounts &accounts, uint days_in_month, bool new_quarter, BankSettlement &settlement);
+	void CloseMonth(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
 	BankSettlement RunQuarter(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context);
 	BankSettlement Rate(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, CreditReviewKind kind);
 	void Reprice(CompanyID company, const CreditContext &context);
@@ -71,7 +82,7 @@ private:
 	void CheckCovenants(CompanyID company, const CompanyBalanceSheet &sheet, BankSettlement &settlement);
 	void ChargeInterest(CompanyID company, CompanyAccounts &accounts, uint days_in_month, BankSettlement &settlement);
 	void CollectDue(CompanyID company, CompanyAccounts &accounts, BankSettlement &settlement);
-	bool UpdateArrears(CompanyID company, bool was_in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement);
+	bool UpdateArrears(CompanyID company, bool in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement);
 	void ReviewLines(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement);
 };
 

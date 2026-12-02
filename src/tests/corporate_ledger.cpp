@@ -58,6 +58,11 @@ TEST_CASE("Ledger categories - classification", "[corporate]")
 	for (LedgerCategory category : {LedgerCategory::ShareIssue, LedgerCategory::ShareTrading, LedgerCategory::DividendsPaid, LedgerCategory::BondPrincipal, LedgerCategory::Mergers}) {
 		CHECK_FALSE(IsOperatingLedgerCategory(category));
 	}
+	/* Debt instruments: interest paid is an expense; principal, one-off fees, interest received and auctions are not earnings. */
+	CHECK(GetLedgerCategoryInfo(LedgerCategory::LoanInterestPaid).flow_class == LedgerFlowClass::OperatingExpense);
+	for (LedgerCategory category : {LedgerCategory::BondFees, LedgerCategory::CompanyLoans, LedgerCategory::LoanInterestReceived, LedgerCategory::Auctions}) {
+		CHECK_FALSE(IsOperatingLedgerCategory(category));
+	}
 	CHECK(IsOperatingLedgerCategory(LedgerCategory::DividendsReceived));
 	CHECK(IsOperatingLedgerCategory(LedgerCategory::BankInterest));
 }

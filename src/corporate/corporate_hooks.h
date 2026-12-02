@@ -63,23 +63,24 @@ void CorporateOnCompanyRemoved(CompanyID company);
 void CorporateOnAfterLoad();
 
 /**
- * Get the value of the shares a company holds in other companies, at market prices. Called from
- * CalculateCompanyValue(), so upstream's company value (and with it the bankruptcy sale price)
- * counts them as assets. Market prices are stored state, so cross-holdings do not recurse.
+ * Get the value of a company's financial assets: the shares it holds in other companies at market
+ * prices, and its loans to other companies at what they are worth. Called from
+ * CalculateCompanyValue(), so upstream's company value (and with it the bankruptcy sale price) counts
+ * them as assets. Prices and ratings are stored state, so cross-holdings do not recurse.
  * @param company The company.
- * @return The value; zero when the company holds no shares.
+ * @return The value; zero when the company holds no shares and lent nothing.
  */
-Money CorporateGetShareholdingsValue(CompanyID company);
+Money CorporateGetFinancialAssetsValue(CompanyID company);
 
 /**
- * Get what a company owes the corporate banks besides upstream's loan (Company::current_loan, the
- * Crown Savings Bank's loan). Called from CalculateCompanyValue(), CalculateHostileTakeoverValue()
- * and UpdateCompanyRatingAndValue(), so upstream's company value, takeover price and performance
- * rating see the company's total debt.
+ * Get every debt of a company besides upstream's loan (Company::current_loan, the Crown Savings
+ * Bank's loan): the other banks', its bonds and its loans from other companies. Called from
+ * CalculateCompanyValue(), CalculateHostileTakeoverValue() and UpdateCompanyRatingAndValue(), so
+ * upstream's company value, takeover price and performance rating see the company's total debt.
  * @param company The company.
  * @return The debt; zero while banking is off.
  */
-Money CorporateGetBankDebt(CompanyID company);
+Money CorporateGetDebtBesidesLoan(CompanyID company);
 
 /**
  * Check whether the corporate banks charge the interest of upstream's loan (and of an overdraft).

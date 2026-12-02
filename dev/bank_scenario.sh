@@ -43,7 +43,7 @@ run() {
 	[ -f save/autosave/exit.sav ] || fail "run $1 wrote no save"
 	cp save/autosave/exit.sav "runs/$1.sav"
 	if [ -f bank_console.log ]; then cp bank_console.log "runs/$1.console.log"; fi
-	! grep -a "inconsistent credit market\|inconsistent market\|upstream's loan command failed" "runs/$1.log" || fail "run $1 broke an invariant"
+	! grep -a "inconsistent debt market\|inconsistent credit market\|inconsistent market\|upstream's loan command failed" "runs/$1.log" || fail "run $1 broke an invariant"
 }
 
 # expect <run> <pattern> <what>: the run's log must contain the pattern.
@@ -88,8 +88,8 @@ expect b "Bank: company 1: arrears cured" "company 2's arrears were not cured"
 rm -f scripts/game_start.scr
 run f runs/b.sav 1 2
 run g runs/f.sav 1 2
-grep -a "Bank loaded\|Stock loaded\|Director loaded\|Climate after load\|Ledger: company" runs/f.log | sed 's/^\[[^]]*\] //' > runs/dump_f.txt
-grep -a "Bank loaded\|Stock loaded\|Director loaded\|Climate after load\|Ledger: company" runs/g.log | sed 's/^\[[^]]*\] //' > runs/dump_g.txt
+grep -a "Debt loaded\|Bank loaded\|Stock loaded\|Director loaded\|Climate after load\|Ledger: company" runs/f.log | sed 's/^\[[^]]*\] //' > runs/dump_f.txt
+grep -a "Debt loaded\|Bank loaded\|Stock loaded\|Director loaded\|Climate after load\|Ledger: company" runs/g.log | sed 's/^\[[^]]*\] //' > runs/dump_g.txt
 [ "$(grep -a -c "Bank loaded" runs/dump_f.txt)" -ge 3 ] || fail "not every company has credit data in the savegame"
 grep -a "Bank loaded: company 1 " runs/dump_f.txt | grep -a -q -v "rating 0 " || fail "company 2's rating did not stay below AAA after its default"
 cmp -s runs/dump_f.txt runs/dump_g.txt || { diff runs/dump_f.txt runs/dump_g.txt; fail "save -> load -> save changed the banks or the rest of the corporate layer"; }

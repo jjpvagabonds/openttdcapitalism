@@ -1,4 +1,10 @@
 add_files(
+    auction_balance.h
+    auction_calc.cpp
+    auction_calc.h
+    auction_house.cpp
+    auction_house.h
+    auction_type.h
     bank.cpp
     bank_balance.h
     bank_base.h
@@ -11,6 +17,12 @@ add_files(
     bank_news.cpp
     bank_query.cpp
     bank_type.h
+    bond_balance.h
+    bond_book.cpp
+    bond_book.h
+    bond_calc.cpp
+    bond_calc.h
+    bond_type.h
     climate.cpp
     climate_balance.h
     climate_base.h
@@ -19,6 +31,12 @@ add_files(
     climate_func.h
     climate_gui.cpp
     climate_type.h
+    company_loan_balance.h
+    company_loan_book.cpp
+    company_loan_book.h
+    company_loan_calc.cpp
+    company_loan_calc.h
+    company_loan_type.h
     company_shares_gui.cpp
     corporate_company_state.h
     corporate_gui.h
@@ -43,6 +61,17 @@ add_files(
     credit_market.h
     credit_query.cpp
     credit_type.h
+    debt.cpp
+    debt_base.h
+    debt_cmd.cpp
+    debt_cmd.h
+    debt_console.cpp
+    debt_func.h
+    debt_market.cpp
+    debt_market.h
+    debt_news.cpp
+    debt_query.cpp
+    debt_type.h
     finance_director.cpp
     finance_director_balance.h
     finance_director_base.h
@@ -59,6 +88,14 @@ add_files(
     ledger_calc.h
     ledger_func.h
     ledger_type.h
+    lien_registry.cpp
+    lien_registry.h
+    lien_type.h
+    offer_book.h
+    offer_type.h
+    pledge_asset.h
+    pledge_shares.cpp
+    pledge_shares.h
     stock.cpp
     stock_balance.h
     stock_base.h

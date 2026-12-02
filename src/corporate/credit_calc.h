@@ -70,6 +70,7 @@ Money GetAssetValue(const CompanyBalanceSheet &sheet);
 Money GetAnnualInterestCost(const CompanyBalanceSheet &sheet);
 Money GetMonthlyCosts(const CompanyBalanceSheet &sheet);
 int64_t GetLeverage(const CompanyBalanceSheet &sheet);
+int64_t GetLeverageOf(Money net_debt, Money asset_value);
 
 /* The rating. */
 

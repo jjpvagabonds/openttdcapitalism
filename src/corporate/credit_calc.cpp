@@ -58,24 +58,25 @@ Money GetNetDebt(const CompanyBalanceSheet &sheet)
 }
 
 /**
- * Get a company's net assets: vehicles, cash and shareholdings less every debt. This is the stock
- * exchange's book value (StockMarket::Value() counts exactly these items).
+ * Get a company's net assets: vehicles, cash, shareholdings and loans to other companies (at what
+ * they are worth) less every debt. This is the stock exchange's book value (StockMarket::Value()
+ * counts exactly these items).
  * @param sheet The balance sheet.
  * @return The net assets; negative when the company owes more than it owns.
  */
 Money GetNetAssets(const CompanyBalanceSheet &sheet)
 {
-	return sheet.vehicles + sheet.cash + sheet.shareholdings - GetTotalDebt(sheet);
+	return sheet.vehicles + sheet.cash + sheet.shareholdings + sheet.receivables - GetTotalDebt(sheet);
 }
 
 /**
- * Get a company's total assets: vehicles, shareholdings and positive cash.
+ * Get a company's total assets: vehicles, shareholdings, loans to other companies and positive cash.
  * @param sheet The balance sheet.
  * @return The assets.
  */
 Money GetTotalAssets(const CompanyBalanceSheet &sheet)
 {
-	return sheet.vehicles + sheet.shareholdings + std::max<Money>(sheet.cash, 0);
+	return sheet.vehicles + sheet.shareholdings + sheet.receivables + std::max<Money>(sheet.cash, 0);
 }
 
 /**
@@ -111,9 +112,12 @@ CreditEarnings GetCreditEarnings(const CompanyBalanceSheet &sheet)
 }
 
 /**
- * Get the asset value lenders see: vehicles and shareholdings, plus #CREDIT_ASSET_VALUE_EARNINGS_YEARS
- * years of positive earnings before interest for the business they belong to. Cash is left out: it
- * is set against the debt instead (net debt), and borrowed cash must not raise what can be borrowed.
+ * Get the asset value lenders see: vehicles, shareholdings and loans to other companies (at what
+ * they are worth, never more than their face value), plus #CREDIT_ASSET_VALUE_EARNINGS_YEARS years
+ * of positive earnings before interest for the business they belong to. Cash is left out: it is set
+ * against the debt instead (net debt), and borrowed cash must not raise what can be borrowed. A loan
+ * to another company adds at most what left the cash, so lending in a circle raises the debt by more
+ * than the asset value.
  * @param sheet The balance sheet.
  * @return The asset value; zero or more.
  */
@@ -121,7 +125,7 @@ Money GetAssetValue(const CompanyBalanceSheet &sheet)
 {
 	const CreditEarnings earnings = GetCreditEarnings(sheet);
 	const Money business = MulDivSaturating(static_cast<int64_t>(std::max<Money>(earnings.ebit, 0)), CREDIT_ASSET_VALUE_EARNINGS_YEARS, 1, Rounding::Down);
-	return std::max<Money>(sheet.vehicles + sheet.shareholdings + business, 0);
+	return std::max<Money>(sheet.vehicles + sheet.shareholdings + sheet.receivables + business, 0);
 }
 
 /**
@@ -154,9 +158,18 @@ Money GetMonthlyCosts(const CompanyBalanceSheet &sheet)
  */
 int64_t GetLeverage(const CompanyBalanceSheet &sheet)
 {
-	const Money net_debt = GetNetDebt(sheet);
+	return GetLeverageOf(GetNetDebt(sheet), GetAssetValue(sheet));
+}
+
+/**
+ * Get a leverage from its parts.
+ * @param net_debt The net debt.
+ * @param asset_value The asset value.
+ * @return Basis points, rounded up; #CREDIT_LEVERAGE_UNBACKED for debt without asset value, 0 without net debt.
+ */
+int64_t GetLeverageOf(Money net_debt, Money asset_value)
+{
 	if (net_debt <= 0) return 0;
-	const Money asset_value = GetAssetValue(sheet);
 	if (asset_value <= 0) return CREDIT_LEVERAGE_UNBACKED;
 	return std::min<int64_t>(MulDivSaturating(static_cast<int64_t>(net_debt), BASIS_POINTS_PER_UNIT, static_cast<int64_t>(asset_value), Rounding::Up), CREDIT_LEVERAGE_UNBACKED);
 }

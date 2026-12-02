@@ -114,6 +114,7 @@ struct StockTradeRequest {
 	CompanyID issuer = CompanyID::Invalid(); ///< The company whose shares are traded.
 	ShareCount shares{0}; ///< Number of shares.
 	Money available_cash = 0; ///< Cash the trader may spend.
+	ShareCount pledged{0}; ///< Shares of the issuer the trader has pledged as security; they cannot be sold.
 };
 
 /** A merger of a target into its controlling shareholder. */
@@ -123,6 +124,7 @@ struct StockMergerRequest {
 	CompanyFundamentals target_fundamentals{}; ///< The target's fundamentals now.
 	Money available_cash = 0; ///< Cash the acquirer may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	ShareCount acquirer_pledged{0}; ///< Shares of the target the acquirer has pledged: the merger would cancel them, so it is refused while they are pledged.
 };
 
 /** What a quarter's dividend of a company came to. */
@@ -176,6 +178,7 @@ public:
 	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();
 
+	StockSettlement TransferShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
 	StockSettlement SettleAcquisition(CompanyID absorbed, CompanyID acquirer, const RetiredFounder &identity);
 	void RemoveCompany(CompanyID company, const RetiredFounder &identity);
 

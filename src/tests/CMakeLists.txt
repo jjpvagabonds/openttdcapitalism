@@ -1,12 +1,18 @@
 add_test_files(
     alternating_iterator.cpp
     bitmath_func.cpp
+    corporate_auction.cpp # MAGNATE: auction facility tests
     corporate_bank_market.cpp # MAGNATE: credit market model scenario tests
     corporate_bank_shell.cpp # MAGNATE: banks commands and shell tests
+    corporate_bond.cpp # MAGNATE: bond formula and bond book tests
     corporate_climate.cpp # MAGNATE: economic climate tests
+    corporate_company_loan.cpp # MAGNATE: loans between companies tests
     corporate_credit.cpp # MAGNATE: credit rating formula tests
+    corporate_debt_market.cpp # MAGNATE: debt market scenario and exploit tests
+    corporate_debt_shell.cpp # MAGNATE: debt instruments commands and shell tests
     corporate_finance_director.cpp # MAGNATE: finance director decision and shell tests
     corporate_ledger.cpp # MAGNATE: corporate ledger tests
+    corporate_offer.cpp # MAGNATE: offer protocol tests
     corporate_settings.cpp # MAGNATE: corporate settings registration tests
     corporate_stock_calc.cpp # MAGNATE: stock exchange formula tests
     corporate_stock_market.cpp # MAGNATE: stock exchange model scenario tests

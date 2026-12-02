@@ -151,11 +151,11 @@ static Money CalculateCompanyAssetValue(const Company *c)
 Money CalculateCompanyValue(const Company *c, bool including_loan)
 {
 	Money value = CalculateCompanyAssetValue(c);
-	value += CorporateGetShareholdingsValue(c->index); // MAGNATE: shares held in other companies are assets, at market value
+	value += CorporateGetFinancialAssetsValue(c->index); // MAGNATE: shares held in other companies (at market value) and loans to them (at what they are worth) are assets
 
 	/* Add real money value */
 	if (including_loan) value -= c->current_loan;
-	if (including_loan) value -= CorporateGetBankDebt(c->index); // MAGNATE: debt owed to the corporate banks besides upstream's (Crown) loan
+	if (including_loan) value -= CorporateGetDebtBesidesLoan(c->index); // MAGNATE: every debt besides upstream's (Crown) loan: the other banks', bonds, loans from companies
 	value += c->money;
 
 	return std::max<Money>(value, 1);
@@ -182,7 +182,7 @@ Money CalculateHostileTakeoverValue(const Company *c)
 	Money value = CalculateCompanyAssetValue(c);
 
 	value += c->current_loan;
-	value += CorporateGetBankDebt(c->index); // MAGNATE: the corporate banks want their money back too
+	value += CorporateGetDebtBesidesLoan(c->index); // MAGNATE: the other creditors (banks, bondholders, companies) want their money back too
 	/* Negative balance is basically a loan. */
 	if (c->money < 0) {
 		value += -c->money;
@@ -286,7 +286,7 @@ int UpdateCompanyRatingAndValue(Company *c, bool update)
 	/* Generate score for loan */
 	{
 		_score_part[owner][SCORE_LOAN] = _score_info[SCORE_LOAN].needed - c->current_loan;
-		_score_part[owner][SCORE_LOAN] -= CorporateGetBankDebt(owner).base(); // MAGNATE: the performance rating counts the company's total debt
+		_score_part[owner][SCORE_LOAN] -= CorporateGetDebtBesidesLoan(owner).base(); // MAGNATE: the performance rating counts the company's total debt
 	}
 
 	/* Now we calculate the score for each item.. */

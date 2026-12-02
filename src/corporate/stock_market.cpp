@@ -179,7 +179,8 @@ void StockMarket::ReportStakeChanges(CompanyID issuer_id, const StakeLevels &bef
 
 /**
  * Value a company from its fundamentals; its shareholdings count at the stored fair values of
- * their issuers, so no market price enters a valuation, and cross-holdings do not recurse.
+ * their issuers, so no market price enters a valuation, and cross-holdings do not recurse. Loans to
+ * other companies count at what they are worth to the lender (CompanyFundamentals::receivables).
  * @param company The company; must be registered.
  * @param fundamentals The company's fundamentals.
  * @param market_multiple Price/earnings multiple of the market.
@@ -189,7 +190,7 @@ Valuation StockMarket::Value(CompanyID company, const CompanyFundamentals &funda
 {
 	const StockIssuer &issuer = this->Get(company);
 	ValuationInputs inputs;
-	inputs.book_value = fundamentals.vehicle_value + fundamentals.cash - fundamentals.debt + this->GetHoldingsFairValue(company);
+	inputs.book_value = fundamentals.vehicle_value + fundamentals.cash - fundamentals.debt + fundamentals.receivables + this->GetHoldingsFairValue(company);
 	inputs.earnings = GetValuationEarnings(fundamentals, issuer.profit_adjustments);
 	inputs.market_multiple = market_multiple;
 	inputs.dividend_record = issuer.dividend_record;
@@ -614,6 +615,7 @@ StockQuote StockMarket::QuoteTrade(const StockTradeRequest &request) const
 	if (shares <= 0) return StockQuote::Refused(StockRefusal::InvalidAmount);
 	if (buy && shares > issuer.public_shares) return StockQuote::Refused(StockRefusal::NotEnoughFloat);
 	if (!buy && shares > issuer.holdings[request.trader]) return StockQuote::Refused(StockRefusal::NotEnoughShares);
+	if (!buy && shares > issuer.holdings[request.trader] - request.pledged) return StockQuote::Refused(StockRefusal::Pledged);
 	if (shares > GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader]) return StockQuote::Refused(StockRefusal::MonthlyVolumeExceeded);
 
 	const TradeExecution execution = ExecuteAgainstFloat(issuer.GetSettledPrice(), issuer.pressure[request.trader], shares, issuer.public_shares, request.action);
@@ -673,7 +675,9 @@ StockRange StockMarket::GetTradeRange(const StockTradeRequest &request) const
 	if (!this->HasCompany(request.trader) || !this->HasCompany(request.issuer)) return StockRange::Refused(StockRefusal::InvalidCompany);
 	if (request.trader == request.issuer) return StockRange::Refused(StockRefusal::OwnShares);
 	const StockIssuer &issuer = this->Get(request.issuer);
-	const ShareCount available = request.action == StockTradeAction::Buy ? issuer.public_shares : issuer.holdings[request.trader];
+	if (request.action == StockTradeAction::Sell && issuer.holdings[request.trader] > 0 && issuer.holdings[request.trader] <= request.pledged) return StockRange::Refused(StockRefusal::Pledged);
+	const ShareCount free_holding = std::max(issuer.holdings[request.trader] - request.pledged, ShareCount{0});
+	const ShareCount available = request.action == StockTradeAction::Buy ? issuer.public_shares : free_holding;
 	const ShareCount volume_left = GetMonthlyVolumeCap(issuer.total_shares) - issuer.traded_this_month[request.trader];
 
 	StockTradeRequest probe = request;
@@ -758,6 +762,7 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 	const StockIssuer &target = this->Get(request.target);
 	if (!target.listed) return StockQuote::Refused(StockRefusal::NotListed);
 	if (!HasMergerControl(target.holdings[request.acquirer], target.total_shares)) return StockQuote::Refused(StockRefusal::NoControl);
+	if (request.acquirer_pledged > 0) return StockQuote::Refused(StockRefusal::Pledged);
 
 	const Valuation valuation = this->Value(request.target, request.target_fundamentals, request.market_multiple);
 	StockQuote quote;
@@ -1078,6 +1083,35 @@ void StockMarket::StartYear()
 		issuer.issued_this_year = ShareCount{0};
 		issuer.issue_allowance_base = issuer.total_shares;
 	}
+}
+
+/**
+ * Move shares of an issuer from one holder to another, or to the public float, outside the market: a
+ * seized pledge sold by auction or kept by a lending company. No price is paid here (the debt market
+ * settles the money) and the traders' monthly volumes are not touched: an auction is announced and
+ * open for a month, which gives the warning the volume cap gives for trades. Threshold crossings are
+ * reported as for any trade.
+ * @param issuer The company whose shares move; must be registered.
+ * @param from The holder giving them up; must hold them.
+ * @param to The company receiving them (not the issuer itself), or CompanyID::Invalid() for the public.
+ * @param shares The number of shares; positive.
+ * @return The threshold crossings.
+ */
+StockSettlement StockMarket::TransferShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares)
+{
+	StockSettlement settlement;
+	StockIssuer &target = this->GetMutable(issuer);
+	assert(shares > 0 && from != issuer && to != issuer && target.holdings[from] >= shares);
+	if (shares <= 0 || from == issuer || to == issuer || target.holdings[from] < shares) return settlement;
+	const StakeLevels before = GetStakeLevels(target);
+	target.holdings[from] -= shares;
+	if (to == CompanyID::Invalid()) {
+		target.public_shares += shares;
+	} else {
+		target.holdings[to] += shares;
+	}
+	this->ReportStakeChanges(issuer, before, settlement);
+	return settlement;
 }
 
 /**

@@ -34,9 +34,14 @@ enum class LedgerCategory : uint8_t {
 	DividendsReceived, ///< Dividends received from shares held in other companies.
 	BankInterest, ///< Interest on bank loans and overdrafts (booked as upstream's loan interest, see BookCorporateLoanInterest()).
 	BankLoans, ///< Principal of the corporate banks' loans: drawn (positive) and repaid (negative). The Crown loan is upstream's and not booked here.
-	BondCoupons, ///< Coupons paid on bonds.
+	BondCoupons, ///< Coupons paid on bonds, and interest on overdue bond payments.
 	BondPrincipal, ///< Bond principal: issue proceeds (positive) and repayment (negative).
 	Mergers, ///< Mergers: buying out a target's shareholders (negative), being bought out of a holding (positive), and the cash of an absorbed company.
+	BondFees, ///< One-off costs of bonds: the underwriting fee of an issue and the premium of an early redemption. Not earnings: a fee must not move the earnings a valuation multiplies.
+	CompanyLoans, ///< Principal of loans between companies: lent (negative) and repaid to the lender (positive); borrowed (positive) and repaid by the borrower (negative).
+	LoanInterestPaid, ///< Interest the company paid on loans from other companies.
+	LoanInterestReceived, ///< Interest the company received on loans to other companies. Not earnings: interest paid in a circle between companies must not create earnings.
+	Auctions, ///< Auctions of seized assets: the price paid by the winner (negative), the proceeds received by the seller (positive).
 
 	End, ///< End marker; number of categories.
 };
@@ -71,6 +76,11 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::BondCoupons,       LedgerFlowClass::OperatingExpense, "bond_coupons"},
 	{LedgerCategory::BondPrincipal,     LedgerFlowClass::Capital,          "bond_principal"},
 	{LedgerCategory::Mergers,           LedgerFlowClass::Capital,          "mergers"},
+	{LedgerCategory::BondFees,          LedgerFlowClass::Capital,          "bond_fees"},
+	{LedgerCategory::CompanyLoans,      LedgerFlowClass::Capital,          "company_loans"},
+	{LedgerCategory::LoanInterestPaid,  LedgerFlowClass::OperatingExpense, "loan_interest_paid"},
+	{LedgerCategory::LoanInterestReceived, LedgerFlowClass::Capital,       "loan_interest_received"},
+	{LedgerCategory::Auctions,          LedgerFlowClass::Capital,          "auctions"},
 }};
 
 /**

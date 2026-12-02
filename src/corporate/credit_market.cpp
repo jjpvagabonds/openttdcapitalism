@@ -45,13 +45,53 @@ static Money SumArrears(const CompanyCredit &credit)
 }
 
 /**
- * Check whether a company is in arrears.
+ * Check whether a company is in arrears with a bank.
  * @param credit The company.
- * @return True when anything is overdue.
+ * @return True when anything is overdue to a bank.
  */
 static bool HasArrears(const CompanyCredit &credit)
 {
 	return SumArrears(credit) > 0;
+}
+
+/**
+ * Add up what a company owes its other creditors (bondholders, companies) that is overdue.
+ * @param accounts Its figures, with the other debts (CompanyAccounts::other_debts).
+ * @return The overdue amounts.
+ */
+static Money SumOtherArrears(const CompanyAccounts &accounts)
+{
+	Money total = 0;
+	for (const DebtPosition &debt : accounts.other_debts) total += debt.arrears;
+	return total;
+}
+
+/**
+ * Check whether a company is in arrears with any creditor: a bank, its bondholders or a company. One
+ * record of arrears covers them all: the grade, the grace period and the default.
+ * @param credit The company.
+ * @param accounts Its figures, with the other debts.
+ * @return True when anything is overdue.
+ */
+static bool IsInArrearsWithAnyone(const CompanyCredit &credit, const CompanyAccounts &accounts)
+{
+	return HasArrears(credit) || SumOtherArrears(accounts) > 0;
+}
+
+/**
+ * Get a bank's covenant status for a company. Debt the collateral pledged to the bank secures (up to
+ * its lending value) is not counted against the leverage covenant: the bank lends against it.
+ * @param profile The bank.
+ * @param lender The bank, for its collateral.
+ * @param grade The company's grade.
+ * @param sheet The company's balance sheet.
+ * @return The covenants and the headroom.
+ */
+static BankCovenantStatus GetCovenantStatus(const LenderProfile &profile, Lender lender, CreditGrade grade, const CompanyBalanceSheet &sheet)
+{
+	const Money asset_value = GetAssetValue(sheet);
+	const Money net_debt = std::max<Money>(GetNetDebt(sheet) - sheet.collateral[to_underlying(lender)], 0);
+	return GetLenderCovenantStatus(profile, grade, GetLeverageOf(net_debt, asset_value), net_debt, asset_value);
 }
 
 /**
@@ -165,6 +205,8 @@ CompanyBalanceSheet CreditMarket::GetBalanceSheet(CompanyID company, const Compa
 	sheet.cash = accounts.cash;
 	sheet.vehicles = accounts.vehicles;
 	sheet.shareholdings = accounts.shareholdings;
+	sheet.receivables = accounts.receivables;
+	sheet.collateral = accounts.collateral;
 	sheet.retained_earnings = accounts.retained_earnings;
 	sheet.quarterly_profit = accounts.quarterly_profit;
 	sheet.quarters = accounts.quarters;
@@ -185,6 +227,7 @@ CompanyBalanceSheet CreditMarket::GetBalanceSheet(CompanyID company, const Compa
 		}
 		sheet.debts.push_back(debt);
 	}
+	sheet.debts.insert(sheet.debts.end(), accounts.other_debts.begin(), accounts.other_debts.end());
 	if (credit != nullptr) {
 		for (size_t quarter = 0; quarter < CREDIT_PROFIT_QUARTERS; quarter++) sheet.quarterly_interest[quarter] = credit->interest_paid[quarter + 1];
 	}
@@ -195,8 +238,9 @@ CompanyBalanceSheet CreditMarket::GetBalanceSheet(CompanyID company, const Compa
  * Get how a bank's limit for a company comes about.
  * - Crown Savings Bank: upstream's maximum loan, for its own loan.
  * - Asset-based banks: the company's total debt may reach the asset value times the bank's advance,
- *   the appetite factor and the grade factor (the ceiling); the bank's own loan may grow into what
- *   the other debt leaves of it. A bank with lines also stops at the committed line.
+ *   the appetite factor and the grade factor, plus what collateral pledged to the bank adds (the
+ *   ceiling); the bank's own loan may grow into what the other debt (banks, bonds, companies)
+ *   leaves of it. A bank with lines also stops at the committed line.
  * @param credit The company.
  * @param lender The bank.
  * @param sheet The company's balance sheet.
@@ -220,7 +264,9 @@ BankLimit CreditMarket::GetLimit(const CompanyCredit &credit, Lender lender, con
 	limit.advance = profile.advance;
 	limit.appetite_factor = GetAppetiteFactor(context.credit_appetite, profile.appetite_sensitivity);
 	limit.grade_factor = GetLenderGradeFactor(profile, credit.record.grade);
-	limit.ceiling = GetLenderCeiling(profile, limit.asset_value, context.credit_appetite, credit.record.grade);
+	limit.collateral = sheet.collateral[to_underlying(lender)];
+	limit.secured_extension = GetLenderSecuredExtension(profile, limit.asset_value, context.credit_appetite, credit.record.grade, limit.collateral);
+	limit.ceiling = GetLenderCeiling(profile, limit.asset_value, context.credit_appetite, credit.record.grade) + limit.secured_extension;
 	limit.other_debt = GetTotalDebt(sheet) - facility.drawn;
 	const Money room = std::max<Money>(limit.ceiling - limit.other_debt, 0);
 	if (IsLineOpen(facility)) {
@@ -243,7 +289,7 @@ BankLimit CreditMarket::GetLimit(const CompanyCredit &credit, Lender lender, con
 BankRefusal CreditMarket::GetDrawEligibility(const CompanyCredit &credit, Lender lender, const BankLimit &limit, const CompanyAccounts &accounts) const
 {
 	const LenderProfile &profile = GetLenderProfile(lender);
-	if (!profile.lends_in_arrears && HasArrears(credit)) return BankRefusal::InArrears;
+	if (!profile.lends_in_arrears && IsInArrearsWithAnyone(credit, accounts)) return BankRefusal::InArrears;
 	if (credit.facilities[to_underlying(lender)].called) return BankRefusal::LoanCalled;
 	if (GetLenderGradeFactor(profile, credit.record.grade) <= 0) return BankRefusal::GradeTooLow;
 	if (profile.basis == LenderLimitBasis::AssetValue && limit.asset_value <= 0) return BankRefusal::NoAssetValue;
@@ -309,7 +355,7 @@ CreditAssessmentInputs CreditMarket::GetAssessmentInputs(CompanyID company, cons
 	CreditAssessmentInputs inputs;
 	inputs.sheet = this->GetBalanceSheet(company, accounts);
 	inputs.borrowing_capacity = this->GetBorrowingCapacity(company, inputs.sheet, accounts, context);
-	inputs.in_arrears = HasArrears(credit);
+	inputs.in_arrears = IsInArrearsWithAnyone(credit, accounts);
 	inputs.months_since_arrears = credit.record.months_since_arrears;
 	return inputs;
 }
@@ -328,7 +374,7 @@ Money CreditMarket::GetBankDebt(CompanyID company) const
 }
 
 /**
- * Get a company's overdue amounts.
+ * Get a company's overdue amounts at the banks; its other creditors' are in the debt market.
  * @param company The company.
  * @return The arrears at every bank; zero for an unregistered company.
  */
@@ -338,13 +384,25 @@ Money CreditMarket::GetArrears(CompanyID company) const
 }
 
 /**
- * Check whether a company is in arrears.
+ * Check whether a company is in arrears with a bank.
  * @param company The company.
- * @return True when anything is overdue.
+ * @return True when anything is overdue to a bank.
  */
 bool CreditMarket::IsInArrears(CompanyID company) const
 {
 	return this->GetArrears(company) > 0;
+}
+
+/**
+ * Add interest a company paid to another creditor (a bond's coupon, a loan from a company) to its
+ * interest record, so the earnings before interest add it back as they add back the banks' interest.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param amount The interest paid; positive.
+ */
+void CreditMarket::RecordInterestPaid(CompanyID company, Money amount)
+{
+	if (!this->HasCompany(company) || amount <= 0) return;
+	this->GetMutable(company).interest_paid[0] += amount;
 }
 
 /**
@@ -387,7 +445,7 @@ BankFacilityTerms CreditMarket::GetFacilityTerms(CompanyID company, Lender lende
 	terms.rate_now = GetLenderRate(profile, context.base_rate, credit.record.grade, context.interest_setting);
 	terms.rate_charged = facility.rate;
 	terms.monthly_interest = ::GetMonthlyInterest(terms.drawn, facility.rate);
-	terms.covenants = GetLenderCovenantStatus(profile, credit.record.grade, GetLeverage(sheet), GetNetDebt(sheet), GetAssetValue(sheet));
+	terms.covenants = GetCovenantStatus(profile, lender, credit.record.grade, sheet);
 	terms.review_months = facility.review_months;
 	terms.due = facility.due;
 	terms.due_months = facility.due_months;
@@ -515,7 +573,6 @@ BankSettlement CreditMarket::Apply(const BankRequest &request, const BankQuote &
 	BankFacility &facility = credit.facilities[to_underlying(request.lender)];
 	const LenderProfile &profile = GetLenderProfile(request.lender);
 	const bool upstream = IsUpstreamLoan(request.lender);
-	const bool was_in_arrears = HasArrears(credit);
 	const CompanyAccounts after = GetAccountsAfter(request, quote);
 
 	BankSettlement settlement;
@@ -553,9 +610,59 @@ BankSettlement CreditMarket::Apply(const BankRequest &request, const BankQuote &
 	}
 	AddFlow(settlement, request.company, request.lender, BankFlowKind::Principal, -quote.amount);
 	AddEvent(settlement, CreditEventKind::Repay, request.company, request.lender, quote.amount);
-	this->UpdateArrears(request.company, was_in_arrears, false, request.context, settlement);
+	this->UpdateArrears(request.company, IsInArrearsWithAnyone(credit, after), false, request.context, settlement);
 	this->Review(request.company, after, request.context, CreditReviewKind::Event, settlement);
 	return settlement;
+}
+
+/**
+ * Apply what the sale of collateral recovered for a bank: the company (whose asset was sold, and who
+ * received the proceeds) pays it to the bank, overdue amounts first, without the checks of a
+ * repayment (the money is earmarked). The caller brings the arrears up to date afterwards
+ * (ReviewArrears()), once every creditor of the sale has been paid.
+ * @param company The company; must be registered.
+ * @param lender The bank; not the Crown Savings Bank, which takes no pledges.
+ * @param amount What the sale brought for the bank; at most what is owed to it is taken.
+ * @return The principal repaid (flow) and the event.
+ */
+BankSettlement CreditMarket::Recover(CompanyID company, Lender lender, Money amount)
+{
+	assert(!IsUpstreamLoan(lender));
+	BankSettlement settlement;
+	CompanyCredit &credit = this->GetMutable(company);
+	BankFacility &facility = credit.facilities[to_underlying(lender)];
+	const Money paid = std::min(std::max<Money>(amount, 0), facility.drawn);
+	if (paid > 0) {
+		const Money arrears_paid = std::min(facility.arrears, paid);
+		facility.arrears -= arrears_paid;
+		facility.drawn -= paid;
+		facility.due = std::max<Money>(facility.due - (paid - arrears_paid), 0);
+		if (facility.drawn <= 0) {
+			facility.called = false;
+			facility.due = 0;
+			facility.due_months = 0;
+		}
+		AddFlow(settlement, company, lender, BankFlowKind::Principal, -paid);
+		AddEvent(settlement, CreditEventKind::Repay, company, lender, paid);
+	}
+	return settlement;
+}
+
+/**
+ * Bring a company's arrears record up to date after a payment to any of its creditors (a repayment
+ * to a bank, a bond redeemed, a loan from a company repaid, collateral sold), and review the rating
+ * if the arrears began or ended: a repayment is a credit event.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param accounts Its figures after the payment, with its other debts.
+ * @param context The climate and the date.
+ * @param settlement The settlement to add events to.
+ */
+void CreditMarket::ReviewArrears(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
+{
+	if (!this->HasCompany(company)) return;
+	if (this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), false, context, settlement)) {
+		this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
+	}
 }
 
 /**
@@ -696,19 +803,21 @@ void CreditMarket::CollectDue(CompanyID company, CompanyAccounts &accounts, Bank
 /**
  * Bring a company's arrears record up to date after payments: arrears that began or were cured, and
  * at a month's end the months they have lasted (default after the grace period) or the months since
- * the last arrears.
+ * the last arrears. The record covers every creditor: it compares with whether the company was in
+ * arrears at the last update (CreditRecord::in_arrears).
  * @param company The company.
- * @param was_in_arrears Whether it was in arrears before the payments.
+ * @param in_arrears Whether it is in arrears with any creditor now.
  * @param new_month Whether a month has passed.
  * @param context The date.
  * @param settlement The settlement to add events to.
  * @return Whether the arrears began, were cured or turned into a default: the rating is reviewed then.
  */
-bool CreditMarket::UpdateArrears(CompanyID company, bool was_in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement)
+bool CreditMarket::UpdateArrears(CompanyID company, bool in_arrears, bool new_month, const CreditContext &context, BankSettlement &settlement)
 {
 	CompanyCredit &credit = this->GetMutable(company);
 	CreditRecord &record = credit.record;
-	const bool in_arrears = HasArrears(credit);
+	const bool was_in_arrears = record.in_arrears;
+	record.in_arrears = in_arrears;
 	if (in_arrears && !was_in_arrears) {
 		record.arrears_since = context.today;
 		record.arrears_months = 0;
@@ -790,7 +899,8 @@ void CreditMarket::Review(CompanyID company, const CompanyAccounts &accounts, co
 	CreditRecord &record = this->GetMutable(company).record;
 
 	CreditGrade grade = ReviewCreditGrade(kind == CreditReviewKind::Initial ? CreditGrade::End : record.grade, assessment.score, kind);
-	grade = CapCreditGradeForArrears(grade, inputs.in_arrears, record.arrears_months);
+	/* The record decides the cap: arrears that began since its last update are not arrears yet (UpdateArrears() reviews again then). */
+	grade = CapCreditGradeForArrears(grade, record.in_arrears, record.arrears_months);
 	record.score = static_cast<int16_t>(assessment.score);
 	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) {
 		record.values[i] = assessment.components[i].value;
@@ -814,14 +924,11 @@ void CreditMarket::Review(CompanyID company, const CompanyAccounts &accounts, co
 void CreditMarket::CheckCovenants(CompanyID company, const CompanyBalanceSheet &sheet, BankSettlement &settlement)
 {
 	CompanyCredit &credit = this->GetMutable(company);
-	const int64_t leverage = GetLeverage(sheet);
-	const Money net_debt = GetNetDebt(sheet);
-	const Money asset_value = GetAssetValue(sheet);
 	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
 		BankFacility &facility = credit.facilities[to_underlying(lender)];
 		if (facility.drawn <= 0 || facility.called) continue;
 		const LenderProfile &profile = GetLenderProfile(lender);
-		if (!GetLenderCovenantStatus(profile, credit.record.grade, leverage, net_debt, asset_value).breached) continue;
+		if (!GetCovenantStatus(profile, lender, credit.record.grade, sheet).breached) continue;
 		facility.called = true;
 		facility.due = facility.drawn;
 		facility.due_months = profile.call_notice_months;
@@ -847,7 +954,9 @@ void CreditMarket::Reprice(CompanyID company, const CreditContext &context)
 /**
  * The monthly work for one company, on the first day of a month: charge the month's interest, collect
  * what is due, update the arrears (reviewing the rating when they begin, end or turn into a default),
- * set the new month's rates, and review the lines whose year is up.
+ * set the new month's rates, and review the lines whose year is up. A company with other creditors
+ * is served by the debt market instead, which runs ServiceMonth(), serves the bonds and the loans
+ * from companies, and then CloseMonth().
  * @param company The company; nothing happens for an unregistered one.
  * @param accounts Its figures at the start of the work; the payments are taken off a copy.
  * @param context The climate (already the new month's) and the date.
@@ -858,20 +967,47 @@ void CreditMarket::Reprice(CompanyID company, const CreditContext &context)
 BankSettlement CreditMarket::RunMonth(CompanyID company, CompanyAccounts accounts, const CreditContext &context, uint days_in_month, bool new_quarter)
 {
 	BankSettlement settlement;
-	if (!this->HasCompany(company)) return settlement;
+	this->ServiceMonth(company, accounts, days_in_month, new_quarter, settlement);
+	this->CloseMonth(company, accounts, context, settlement);
+	return settlement;
+}
+
+/**
+ * The banks' part of a company's monthly debt service, first of all its creditors: charge the
+ * month's interest and collect what is due, from the available cash.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param accounts Its figures; the payments are taken off them, so later creditors see what is left.
+ * @param days_in_month Days of the month that ended.
+ * @param new_quarter Whether a quarter begins: the interest record starts a new quarter first, as upstream's accounts have.
+ * @param settlement The settlement to add to.
+ */
+void CreditMarket::ServiceMonth(CompanyID company, CompanyAccounts &accounts, uint days_in_month, bool new_quarter, BankSettlement &settlement)
+{
+	if (!this->HasCompany(company)) return;
 	CompanyCredit &credit = this->GetMutable(company);
 	if (new_quarter) {
 		std::copy_backward(credit.interest_paid.begin(), credit.interest_paid.end() - 1, credit.interest_paid.end());
 		credit.interest_paid[0] = 0;
 	}
-
-	const bool was_in_arrears = HasArrears(credit);
 	this->ChargeInterest(company, accounts, days_in_month, settlement);
 	this->CollectDue(company, accounts, settlement);
-	if (this->UpdateArrears(company, was_in_arrears, true, context, settlement)) this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
+}
+
+/**
+ * Close a company's month once every creditor was served: update the arrears with every creditor
+ * (reviewing the rating when they begin, end or turn into a default), set the new month's rates and
+ * review the lines whose year is up.
+ * @param company The company; nothing happens for an unregistered one.
+ * @param accounts Its figures after the month's payments, with its other debts as they are now.
+ * @param context The climate (already the new month's) and the date.
+ * @param settlement The settlement to add to.
+ */
+void CreditMarket::CloseMonth(CompanyID company, const CompanyAccounts &accounts, const CreditContext &context, BankSettlement &settlement)
+{
+	if (!this->HasCompany(company)) return;
+	if (this->UpdateArrears(company, IsInArrearsWithAnyone(this->Get(company), accounts), true, context, settlement)) this->Review(company, accounts, context, CreditReviewKind::Event, settlement);
 	this->Reprice(company, context);
 	this->ReviewLines(company, accounts, context, settlement);
-	return settlement;
 }
 
 /**
@@ -913,8 +1049,8 @@ void CreditMarket::TransferDebts(CompanyID from, CompanyID to)
 	if (!this->HasCompany(from) || !this->HasCompany(to) || from == to) return;
 	CompanyCredit &target = this->GetMutable(from);
 	CompanyCredit &acquirer = this->GetMutable(to);
-	const bool target_in_arrears = HasArrears(target);
-	const bool acquirer_in_arrears = HasArrears(acquirer);
+	const bool target_in_arrears = target.record.in_arrears;
+	const bool acquirer_in_arrears = acquirer.record.in_arrears;
 
 	for (size_t i = 0; i < LENDER_COUNT; i++) {
 		BankFacility &mine = acquirer.facilities[i];
@@ -937,7 +1073,8 @@ void CreditMarket::TransferDebts(CompanyID from, CompanyID to)
 		record.arrears_months = acquirer_in_arrears ? std::max(record.arrears_months, target.record.arrears_months) : target.record.arrears_months;
 	}
 	record.months_since_arrears = std::min(record.months_since_arrears, target.record.months_since_arrears);
-	record.grade = CapCreditGradeForArrears(record.grade, HasArrears(acquirer), record.arrears_months);
+	record.in_arrears = acquirer_in_arrears || target_in_arrears;
+	record.grade = CapCreditGradeForArrears(record.grade, record.in_arrears, record.arrears_months);
 
 	target.facilities = {};
 	target.overdraft_balance_days = 0;

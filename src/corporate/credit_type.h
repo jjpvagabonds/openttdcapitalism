@@ -65,9 +65,11 @@ enum class Lender : uint8_t {
 /** Number of banks. */
 static constexpr size_t LENDER_COUNT = to_underlying(Lender::End);
 
-/** Kinds of debt a balance sheet lists. Bonds and loans between companies join here. */
+/** Kinds of debt a balance sheet lists. The numeric values are saved (liens name the debt they secure): append only. */
 enum class DebtKind : uint8_t {
 	BankLoan, ///< A loan of one of the banks (#Lender).
+	Bond, ///< A bond sold to the public (bond_type.h).
+	CompanyLoan, ///< A loan from another company (company_loan_type.h).
 
 	End, ///< End marker.
 };
@@ -78,7 +80,9 @@ struct DebtPosition {
 	Lender lender = Lender::End; ///< The bank, for DebtKind::BankLoan.
 	Money principal = 0; ///< Outstanding principal, including interest that was not paid and so was added to it.
 	Money arrears = 0; ///< The part of the principal that is overdue; never more than the principal.
-	BasisPoints rate{0}; ///< Interest rate per year this month.
+	BasisPoints rate{0}; ///< Interest rate per year this month (the fixed coupon or rate of a bond or a loan between companies).
+	uint32_t id = 0; ///< The bond or the loan, for DebtKind::Bond and DebtKind::CompanyLoan.
+	CompanyID creditor = CompanyID::Invalid(); ///< The lending company, for DebtKind::CompanyLoan.
 };
 
 /** Number of complete quarters of earnings the credit rating looks at: the trailing year and the year before, for the trend. */
@@ -99,6 +103,9 @@ struct CompanyAccounts {
 	Money quarterly_costs = 0; ///< Recurring costs (running costs, property maintenance, interest) per quarter, averaged over the last year; positive.
 	Money crown_loan = 0; ///< Upstream's loan, which is the Crown Savings Bank's loan.
 	Money crown_limit = 0; ///< Upstream's maximum loan.
+	std::vector<DebtPosition> other_debts{}; ///< Debts besides the banks': bonds and loans from other companies (DebtMarket::FillAccounts()).
+	Money receivables = 0; ///< Loans to other companies at what they are worth to the lender (the borrower's grade and the collateral decide), not their face value.
+	std::array<Money, LENDER_COUNT> collateral{}; ///< Lending value of the assets pledged to each bank: the share of their value the bank lends against.
 };
 
 /**
@@ -110,7 +117,9 @@ struct CompanyBalanceSheet {
 	Money cash = 0; ///< Cash at hand; negative for an overdraft, which the Crown Savings Bank charges interest on.
 	Money vehicles = 0; ///< Vehicles at what they would fetch if sold.
 	Money shareholdings = 0; ///< Shares of other companies at their issuers' fair values.
-	std::vector<DebtPosition> debts{}; ///< Every debt, by kind and lender; empty positions are listed too, so every bank has one.
+	Money receivables = 0; ///< Loans to other companies at what they are worth (CompanyAccounts::receivables).
+	std::vector<DebtPosition> debts{}; ///< Every debt, by kind and lender; every bank has a position, empty or not, then every bond and loan from a company.
+	std::array<Money, LENDER_COUNT> collateral{}; ///< Lending value of the assets pledged to each bank.
 	BasisPoints overdraft_rate{0}; ///< Interest rate per year on an overdraft (negative cash).
 	std::array<Money, CREDIT_PROFIT_QUARTERS> quarterly_profit{}; ///< Profit after interest of the last complete quarters, as the stock exchange corrects it; [0] is the most recent.
 	std::array<Money, CREDIT_PROFIT_QUARTERS> quarterly_interest{}; ///< Interest paid in the same quarters; positive.
@@ -178,6 +187,7 @@ struct CreditRecord {
 	uint8_t months_since_arrears = UINT8_MAX; ///< Months since the company was last in arrears (saturating; #UINT8_MAX for never); 0 while in arrears.
 	uint8_t arrears_months = 0; ///< Whole months the current arrears have lasted; 0 while not in arrears.
 	TimerGameEconomy::Date arrears_since{}; ///< When the current arrears began; meaningful while in arrears.
+	bool in_arrears = false; ///< Whether the company was in arrears (with any creditor: banks, bondholders, companies) when the record was last brought up to date.
 
 	/**
 	 * Compare two records field by field.

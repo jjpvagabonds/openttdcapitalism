@@ -20,7 +20,8 @@ struct CorporateSettings {
 	bool enabled; ///< Master switch of the corporate layer; when off, no fork periodic work runs. Only changeable before a game starts.
 	bool business_cycle; ///< Whether the economic climate goes through the business cycle and decides when recessions happen; when off, the climate stays neutral and upstream's recessions are untouched. Only changeable before a game starts.
 	bool stock_exchange; ///< Whether the stock exchange is open; when off, its commands fail, prices stand still and founders' net worth is their companies' private value. Only changeable before a game starts.
-	bool banking; ///< Whether the banks run: variable rates, three banks, credit ratings; when off, upstream's loan works as in stock OpenTTD and the other banks do not exist. Only changeable before a game starts.
+	bool banking; ///< Whether the banks run: variable rates, three banks, credit ratings, bonds, liens and auctions; when off, upstream's loan works as in stock OpenTTD and the other banks do not exist. Only changeable before a game starts.
+	bool company_loans; ///< Whether companies may lend to each other (with banking on); when switched off during a game, no loan is offered, asked for or accepted, and loans already made run to maturity.
 	bool finance_director; ///< Whether a built-in finance director runs the corporate finances of every AI company; when off, AI companies never act on the stock exchange.
 	uint8_t ai_finance_aggression; ///< How readily finance directors raid other companies (a #DirectorAggression).
 };

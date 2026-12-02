@@ -95,7 +95,7 @@ CreditRatingInfo GetCreditRating(CompanyID company, StockQueryBasis basis)
 	info.cash_for_upgrade = GetCashForCreditUpgrade(inputs, record.grade);
 	info.repayment_for_upgrade = GetRepaymentForCreditUpgrade(inputs, record.grade);
 
-	info.arrears = _credit_market.GetArrears(company);
+	info.arrears = GetCompanyArrears(company);
 	info.in_arrears = info.arrears > 0;
 	info.in_default = record.grade == CreditGrade::D;
 	info.arrears_since = record.arrears_since;

@@ -5989,7 +5989,9 @@ STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, every company stays private and a founder's net worth is the company's private value. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_BANKING                            :Banking and credit: {STRING2}
-STR_CORPORATE_CONFIG_SETTING_BANKING_HELPTEXT                   :Three banks lend at variable rates that follow the business cycle: the Crown Savings Bank (the loan of the finance window, which lends to anyone up to the maximum loan), the Union Commercial Bank and Meridian Capital, which lend more against a company's assets, priced and limited by its credit rating. A company that cannot pay what is due falls into arrears. When off, the loan works as in stock OpenTTD at the fixed interest rate. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_BANKING_HELPTEXT                   :Three banks lend at variable rates that follow the business cycle: the Crown Savings Bank (the loan of the finance window, which lends to anyone up to the maximum loan), the Union Commercial Bank and Meridian Capital, which lend more against a company's assets, priced and limited by its credit rating, and more still against pledged shareholdings. Listed companies may issue bonds. A company that cannot pay what is due falls into arrears, and its creditors seize and auction what it pledged. When off, the loan works as in stock OpenTTD at the fixed interest rate. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_COMPANY_LOANS                      :Loans between companies: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_COMPANY_LOANS_HELPTEXT             :Let companies offer each other loans at a fixed rate for a term, optionally secured by shares the borrower pledges, and ask each other for loans. Needs banking. When switched off during a game, no new loan is made; loans already made run to maturity
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR                   :Finance directors for AI companies: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR_HELPTEXT          :AI scripts know nothing of the stock exchange. When on, a built-in finance director runs the corporate finances of every AI company: it lists the company, pays dividends, issues and buys back shares, invests in rivals, takes over vulnerable companies and defends against raiders, through the same orders a player gives. Each director has a personality: conservative, opportunist or raider
 STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION              :Aggression of AI finance directors: {STRING2}
@@ -6395,7 +6397,7 @@ STR_BANK_REFUSAL_NOT_ENOUGH_CASH                                :Not enough cash
 STR_BANK_REFUSAL_TOO_MUCH_CASH                                  :The company's cash would overflow.
 
 # Bank news
-STR_BANK_NEWS_ARREARS                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Arrears!{}{}It could not pay {CURRENCY_LONG} due to its banks. Until it does, it borrows nothing more and pays no dividends
+STR_BANK_NEWS_ARREARS                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Arrears!{}{}It could not pay {CURRENCY_LONG} due to its creditors. Until it does, it borrows nothing more and pays no dividends
 STR_BANK_NEWS_DEFAULT                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Default!{}{}{CURRENCY_LONG} has been overdue for {NUM} months: its credit rating is D
 STR_BANK_NEWS_ARREARS_CURED                                     :{BIG_FONT}{BLACK}{RAW_STRING} Settles Its Arrears{}{}Every overdue payment is made; its credit rating recovers with its record
 STR_BANK_NEWS_CALL                                              :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{RAW_STRING} broke its covenants: {CURRENCY_LONG} is due within {NUM} months
@@ -6409,4 +6411,104 @@ STR_BANK_ADVICE_RATING_UP                                       :{BIG_FONT}{BLAC
 STR_ERROR_STOCK_IN_ARREARS                                      :{WHITE}... a company in arrears with its banks pays no dividends
 STR_STOCK_REFUSAL_IN_ARREARS                                    :A company in arrears with its banks pays no dividends until it has paid what is overdue.
 STR_STOCK_ADVICE_DIVIDEND_ARREARS                               :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} could not pay its dividend of {CURRENCY_LONG} ({RAW_STRING} per share): a company in arrears with its banks pays no dividends. Pay what is overdue, and stop the dividend meanwhile: a missed dividend hurts the share price more than a cut.
+
+# Stock exchange and pledged shares
+STR_ERROR_STOCK_PLEDGED                                         :{WHITE}... these shares are pledged as security for a debt
+STR_STOCK_REFUSAL_PLEDGED                                       :These shares are pledged as security for a debt: they cannot be sold, and a merger would cancel them. Repay the debt, or end the pledge to the bank, first.
+
+# Bonds, loans between companies, liens and auctions: errors
+STR_ERROR_DEBT_ACTION_FAILED                                    :{WHITE}Order failed...
+STR_ERROR_DEBT_BANKING_DISABLED                                 :{WHITE}... banking is switched off in this game
+STR_ERROR_DEBT_COMPANY_LOANS_DISABLED                           :{WHITE}... loans between companies are switched off in this game
+STR_ERROR_DEBT_INVALID_COMPANY                                  :{WHITE}... no such company
+STR_ERROR_DEBT_INVALID_ACTION                                   :{WHITE}... unknown order
+STR_ERROR_DEBT_INVALID_AMOUNT                                   :{WHITE}... invalid amount
+STR_ERROR_DEBT_INVALID_TERM                                     :{WHITE}... this term is not on offer
+STR_ERROR_DEBT_INVALID_RATE                                     :{WHITE}... the rate is outside what a loan between companies may charge
+STR_ERROR_DEBT_OWN_COMPANY                                      :{WHITE}... a company cannot deal with itself
+STR_ERROR_DEBT_NOT_LISTED                                       :{WHITE}... only listed companies issue bonds
+STR_ERROR_DEBT_GRADE_TOO_LOW                                    :{WHITE}... the company's credit rating is too low
+STR_ERROR_DEBT_IN_ARREARS                                       :{WHITE}... the company is in arrears with a creditor
+STR_ERROR_DEBT_ABOVE_LEVERAGE_CAP                               :{WHITE}... the company's debt would exceed what bond investors accept
+STR_ERROR_DEBT_BELOW_MINIMUM                                    :{WHITE}... the amount is below the smallest accepted
+STR_ERROR_DEBT_TOO_MANY_BONDS                                   :{WHITE}... the company has as many bonds outstanding as allowed
+STR_ERROR_DEBT_UNKNOWN_BOND                                     :{WHITE}... no such bond of the company
+STR_ERROR_DEBT_NOT_ENOUGH_CASH                                  :{WHITE}... not enough cash
+STR_ERROR_DEBT_TOO_MUCH_CASH                                    :{WHITE}... the company's cash would overflow
+STR_ERROR_DEBT_TOO_MANY_OFFERS                                  :{WHITE}... the company has as many open offers as allowed
+STR_ERROR_DEBT_UNKNOWN_OFFER                                    :{WHITE}... no such open offer
+STR_ERROR_DEBT_NOT_ADDRESSEE                                    :{WHITE}... the offer is not addressed to this company
+STR_ERROR_DEBT_NOT_PROPOSER                                     :{WHITE}... the offer was made by another company
+STR_ERROR_DEBT_OFFER_EXPIRED                                    :{WHITE}... the offer has lapsed
+STR_ERROR_DEBT_TERMS_CHANGED                                    :{WHITE}... the offer's terms are not the ones shown
+STR_ERROR_DEBT_BORROWER_DOWNGRADED                              :{WHITE}... the borrower's credit rating fell since the offer was made
+STR_ERROR_DEBT_RATE_BELOW_BASE                                  :{WHITE}... the base rate rose above the offered rate
+STR_ERROR_DEBT_UNKNOWN_LOAN                                     :{WHITE}... no such loan
+STR_ERROR_DEBT_NOT_BORROWER                                     :{WHITE}... only the borrower repays a loan
+STR_ERROR_DEBT_NOTHING_TO_REPAY                                 :{WHITE}... nothing is owed
+STR_ERROR_DEBT_REPAY_TOO_MUCH                                   :{WHITE}... less is owed than that
+STR_ERROR_DEBT_INVALID_SECURITY                                 :{WHITE}... these shares cannot be pledged here
+STR_ERROR_DEBT_NOT_ENOUGH_FREE_ASSETS                           :{WHITE}... the company does not hold that many shares free of pledges
+STR_ERROR_DEBT_NO_PLEDGES_TAKEN                                 :{WHITE}... this bank takes no pledges
+STR_ERROR_DEBT_TOO_MANY_LIENS                                   :{WHITE}... the company has pledged as many assets as allowed
+STR_ERROR_DEBT_UNKNOWN_LIEN                                     :{WHITE}... no such pledge of the company
+STR_ERROR_DEBT_NOT_RELEASABLE                                   :{WHITE}... this pledge ends only when its loan is repaid
+STR_ERROR_DEBT_LIEN_SEIZED                                      :{WHITE}... the pledged shares have been seized
+STR_ERROR_DEBT_COLLATERAL_NEEDED                                :{WHITE}... the bank's loan needs this collateral
+STR_ERROR_DEBT_UNKNOWN_AUCTION                                  :{WHITE}... no such auction is open
+STR_ERROR_DEBT_AUCTION_CLOSED                                   :{WHITE}... the auction has closed
+STR_ERROR_DEBT_BELOW_RESERVE                                    :{WHITE}... the bid is below the reserve
+STR_ERROR_DEBT_EXCLUDED_BIDDER                                  :{WHITE}... this company may not bid in this auction
+STR_ERROR_DEBT_NO_BID                                           :{WHITE}... the company has no bid in this auction
+
+# Bonds, loans between companies, liens and auctions: refusals, as sentences for windows and tooltips
+STR_DEBT_REFUSAL_BANKING_DISABLED                               :Banking is switched off in this game: there are no bonds, liens or loans between companies.
+STR_DEBT_REFUSAL_COMPANY_LOANS_DISABLED                         :Loans between companies are switched off in this game. Loans already made run to maturity.
+STR_DEBT_REFUSAL_INVALID_COMPANY                                :There is no such company.
+STR_DEBT_REFUSAL_INVALID_ACTION                                 :This order is unknown.
+STR_DEBT_REFUSAL_INVALID_AMOUNT                                 :Choose an amount above zero.
+STR_DEBT_REFUSAL_INVALID_TERM                                   :Bonds are issued for {NUM}, {NUM} or {NUM} years; loans between companies run {NUM} to {NUM} months.
+STR_DEBT_REFUSAL_INVALID_RATE                                   :A loan between companies charges at least the central bank's base rate and at most {DECIMAL}% above it.
+STR_DEBT_REFUSAL_OWN_COMPANY                                    :A company cannot lend to, borrow from or bid against itself.
+STR_DEBT_REFUSAL_NOT_LISTED                                     :Only companies listed on the stock exchange issue bonds.
+STR_DEBT_REFUSAL_GRADE_TOO_LOW                                  :Only companies rated {RAW_STRING} or better issue bonds.
+STR_DEBT_REFUSAL_IN_ARREARS                                     :The company is in arrears with a creditor: it issues no bonds, lends nothing and bids in no auction until it has paid what is overdue.
+STR_DEBT_REFUSAL_ABOVE_LEVERAGE_CAP                             :After a bond issue the company's total debt may be at most {NUM}% of its asset value.
+STR_DEBT_REFUSAL_BELOW_MINIMUM                                  :A bond issue is at least {CURRENCY_LONG}; a loan between companies at least {CURRENCY_LONG}.
+STR_DEBT_REFUSAL_TOO_MANY_BONDS                                 :A company may have at most {NUM} bonds outstanding.
+STR_DEBT_REFUSAL_UNKNOWN_BOND                                   :The company has no such bond.
+STR_DEBT_REFUSAL_NOT_ENOUGH_CASH                                :Not enough cash.
+STR_DEBT_REFUSAL_TOO_MUCH_CASH                                  :The company's cash would overflow.
+STR_DEBT_REFUSAL_TOO_MANY_OFFERS                                :A company may have at most {NUM} offers and requests open at once.
+STR_DEBT_REFUSAL_UNKNOWN_OFFER                                  :This offer is no longer open.
+STR_DEBT_REFUSAL_NOT_ADDRESSEE                                  :Only the company the offer is addressed to may answer it.
+STR_DEBT_REFUSAL_NOT_PROPOSER                                   :Only the company that made the offer may withdraw it.
+STR_DEBT_REFUSAL_OFFER_EXPIRED                                  :The offer has lapsed.
+STR_DEBT_REFUSAL_TERMS_CHANGED                                  :The offer's terms are not the ones shown: look at the offer again.
+STR_DEBT_REFUSAL_BORROWER_DOWNGRADED                            :The borrower's credit rating fell since the lender made the offer: its terms no longer stand.
+STR_DEBT_REFUSAL_RATE_BELOW_BASE                                :The central bank's base rate rose above the offered rate since the offer was made: its terms no longer stand.
+STR_DEBT_REFUSAL_UNKNOWN_LOAN                                   :There is no such loan.
+STR_DEBT_REFUSAL_NOT_BORROWER                                   :Only the borrower repays a loan.
+STR_DEBT_REFUSAL_NOTHING_TO_REPAY                               :Nothing is owed.
+STR_DEBT_REFUSAL_REPAY_TOO_MUCH                                 :Less is owed than that.
+STR_DEBT_REFUSAL_INVALID_SECURITY                               :These shares cannot be pledged for this loan: a company pledges shares of other companies only, and a lender that keeps collateral cannot keep its own shares.
+STR_DEBT_REFUSAL_NOT_ENOUGH_FREE_ASSETS                         :The company does not hold that many of these shares free of pledges. The same shares cannot be pledged twice.
+STR_DEBT_REFUSAL_NO_PLEDGES_TAKEN                               :This bank lends only against the company's balance sheet and takes no pledges.
+STR_DEBT_REFUSAL_TOO_MANY_LIENS                                 :A company may have at most {NUM} pledges at once.
+STR_DEBT_REFUSAL_UNKNOWN_LIEN                                   :The company has no such pledge.
+STR_DEBT_REFUSAL_NOT_RELEASABLE                                 :This pledge secures a loan from a company: it ends when the loan is repaid.
+STR_DEBT_REFUSAL_LIEN_SEIZED                                    :The pledged shares have been seized and are being auctioned.
+STR_DEBT_REFUSAL_COLLATERAL_NEEDED                              :The bank lends against this collateral: without it the loan would exceed the bank's limit, or something is overdue. Repay first.
+STR_DEBT_REFUSAL_UNKNOWN_AUCTION                                :This auction is no longer open.
+STR_DEBT_REFUSAL_AUCTION_CLOSED                                 :This auction has closed.
+STR_DEBT_REFUSAL_BELOW_RESERVE                                  :A bid must reach the reserve: what the public pays for the asset if nobody bids more.
+STR_DEBT_REFUSAL_EXCLUDED_BIDDER                                :This company may not bid: the defaulter does not buy back its own seized asset, its creditors do not bid against themselves, and a company never buys its own shares.
+STR_DEBT_REFUSAL_NO_BID                                         :The company has no bid in this auction.
+
+# Bonds, loans between companies, liens and auctions: news
+STR_DEBT_NEWS_AUCTION_OPENED                                    :{BIG_FONT}{BLACK}Seized Shares Auctioned!{}{}{NUM} shares of {RAW_STRING} seized from {RAW_STRING}: sealed bids from {CURRENCY_LONG}, for a month
+STR_DEBT_NEWS_AUCTION_AWARDED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wins an Auction{}{}It pays {CURRENCY_LONG} for {NUM} shares of {RAW_STRING} seized from a defaulter
+STR_DEBT_NEWS_SOLD_TO_PUBLIC                                    :{BIG_FONT}{BLACK}Seized Shares Sold{}{}Nobody bid: {NUM} shares of {RAW_STRING} went to the public for {CURRENCY_LONG}
+STR_DEBT_ADVICE_LOAN_OFFERED                                    :{BIG_FONT}{BLACK}Loan Offered!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers your company a loan of {CURRENCY_LONG} at a fixed rate. Accept it or decline it within a month, or it lapses.
+STR_DEBT_ADVICE_LOAN_REQUESTED                                  :{BIG_FONT}{BLACK}Loan Requested!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} asks your company for a loan of {CURRENCY_LONG} at a fixed rate. Lending to a weak rival can win you its pledged shares, and the rival with them. Answer within a month, or the request lapses.
 ##### MAGNATE END

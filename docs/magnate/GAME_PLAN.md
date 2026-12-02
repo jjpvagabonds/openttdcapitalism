@@ -266,7 +266,7 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   |------|-----------|-------|------|-----------|
   | Crown Savings Bank | conservative | the vanilla max loan | base + (vanilla interest setting − 5.25 %), at least 0.5 % | Available to everyone from day one, also in arrears; never calls the loan. *This is the vanilla loan and the safety net.* |
   | Union Commercial Bank | relationship lender | total debt up to 40 % of asset value, rating ≥ BB | base + 2 % + rating spread | Committed line, annual review; reduces the line when the rating falls; an excess is due within six months |
-  | Meridian Capital | aggressive | total debt up to 60 % of asset value (80 % against liens, M2-B), rating ≥ CCC | base + 5 % + rating spread | Covenants (rating ≥ CCC, leverage ≤ 70 %); calls the loan on a breach with three months' notice; seizes collateral quickly (M2-B) |
+  | Meridian Capital | aggressive | total debt up to 60 % of asset value (80 % against liens, M2-B1), rating ≥ CCC | base + 5 % + rating spread | Covenants (rating ≥ CCC, leverage ≤ 70 %, the secured part not counted); calls the loan on a breach with three months' notice; seizes collateral as soon as the company defaults (M2-B1) |
 
   *As built (M2-A):* the Crown's margin is set so that its rate averages the vanilla interest
   setting over a cycle (the base rate averages about 5 %, so base − 3.25 % for the default 2 %: from
@@ -289,12 +289,29 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   coupon = base + rating spread + term premium, semi-annual coupons, bullet repayment). Cheap,
   long and not callable — but the principal falls due on a fixed date, possibly in the middle of a
   credit crunch (refinancing risk).
+  *As built (M2-B1):* early redemption is allowed at a premium (max(1 %, 0.5 % per year left)), so a
+  fall in rates of more than that is worth refinancing; total debt after an issue ≤ 50 % of the
+  asset value; 2 % underwriting fee; at least £50,000, at most six bonds outstanding; a missed coupon
+  or principal is arrears (one record with the banks') and costs coupon + 2 %.
 * **Liens**: owned industries (later also property and rolling stock) can be pledged for a higher
   limit and lower rate. Pledged assets cannot be sold; on default they are seized and **auctioned
   to all companies** — a rival's default is your opportunity.
+  *As built (M2-B1):* shareholdings in other companies are the first pledgeable class (industries
+  join in M3 through one interface). Pledged to a bank they raise its limit only (Union to 50 %,
+  Meridian to the plan's 80 % of the asset value, up to 50 % / 60 % of the shares' value); a lower
+  rate for secured debt was left out: a rate set monthly on a pledge that can be released is
+  gameable. Auctions run a month with sealed bids; the reserve is the value less 20 % (the price the
+  public pays without a bid); the defaulter, its creditors and the issuer of the shares may not bid;
+  an auction bypasses the monthly trading cap (it is announced) but not disclosure.
 * **Company-to-company loans**: offer (amount, rate, term, optional lien) → accept. Default gives
   the lender the collateral or a claim convertible into shares. Lending to a weak rival is a
   legitimate takeover strategy.
+  *As built (M2-B1):* a borrower may also ask a named company; rate between the base rate and base
+  + 20 %; the lender chooses at the offer whether it keeps the collateral (shares worth what is owed)
+  or has it auctioned; the conversion of a claim into shares belongs to restructuring (M2-B2).
+  Interest received is not earnings (circular lending must not create any); a loan to a shaky
+  borrower is worth less than its face value on the lender's balance sheet. A server may switch
+  loans between companies off.
 * **Insolvency ladder** (replaces vanilla's silent three-quarter countdown):
   1. **Arrears** — a missed payment starts a three-month grace period; rating drops to C (D once the
      grace period has passed); news; no dividends and no new credit but the Crown's until paid. The
@@ -735,11 +752,16 @@ there is something worth fighting over.
 | Credit | Share valuation by grade | AAA +5 % · AA +3 % · A +1 % · BBB 0 · BB −3 % · B −7 % · CCC −12 % · CC −18 % · C −25 % · D −35 % of the multiple |
 | Credit | Arrears | grade C at once, D after 3 months |
 | Banks | Crown / Union / Meridian margin over base | interest setting − 5.25 % (floor 0.5 %) / +2 % / +5 % |
-| Banks | Limits (total debt, share of asset value) | — (vanilla max loan) / 40 % / 60 % (80 % with liens later) |
+| Banks | Limits (total debt, share of asset value) | — (vanilla max loan) / 40 % (50 % with liens) / 60 % (80 % with liens) |
 | Banks | Union line review / excess period | 12 months / 6 months |
 | Banks | Meridian covenants / notice | rating ≥ CCC, leverage ≤ 70 % / 3 months |
 | Climate | Credit appetite targets | Recovery 115 % · Expansion 110 % · Boom 85 % · Recession 75 % · Depression 70 % (50–125 %) |
 | Credit | Bond terms | 5 / 10 / 20 years, term premium +0.5 % per step |
+| Credit | Bond issue (as built M2-B1) | rating ≥ BB, listed, total debt after ≤ 50 % of asset value, fee 2 %, ≥ £50,000; early redemption premium max(1 %, 0.5 % per year left) |
+| Credit | Loans between companies (as built M2-B1) | £10,000+, 6–120 months, base rate to base + 20 %; offers lapse after 45 days; seizure after 3 months in arrears |
+| Credit | Liens (as built M2-B1) | Union: to 50 % of asset value against 50 % of the pledged value, seizes 3 months into a default; Meridian: to 80 % against 60 %, seizes at the default |
+| Credit | Auctions (as built M2-B1) | open one month, sealed bids, reserve = value − 20 %, fee 2 % |
+| Credit | Receivables on the lender's books | owed × recovery by the borrower's grade (100 % to BBB … 25 % at D), or the collateral's forced-sale value, never above face |
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
 | Industry | Purchase premium / resale discount | +10 % / −15 % |
 | Industry | Valuation multiple | 8 × trailing-year operating profit |

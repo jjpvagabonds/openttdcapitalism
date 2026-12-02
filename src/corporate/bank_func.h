@@ -31,6 +31,7 @@ bool IsBankingEnabled();
 
 Money GetCompanyTotalDebt(CompanyID company);
 Money GetCompanyBankDebt(CompanyID company);
+Money GetCompanyDebtBesidesLoan(CompanyID company);
 Money GetCompanyArrears(CompanyID company);
 bool IsCompanyInArrears(CompanyID company);
 Money GetCompanyMonthlyInterest(CompanyID company);

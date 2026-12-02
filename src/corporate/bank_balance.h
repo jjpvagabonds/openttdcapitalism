@@ -42,8 +42,11 @@ struct LenderProfile {
 	uint8_t review_months; ///< Months between reviews of a committed line; zero for a bank without lines.
 	uint8_t excess_months; ///< Months a company has to repay what it drew above a line the review cut.
 	CreditGrade covenant_min_grade; ///< Covenant: the lowest grade the company may fall to; CreditGrade::End for none.
-	int64_t covenant_max_leverage; ///< Covenant: the highest leverage (net debt / asset value, basis points); zero for none.
+	int64_t covenant_max_leverage; ///< Covenant: the highest leverage (net debt / asset value, basis points); zero for none. Debt secured by collateral pledged to the bank (up to its lending value) does not count.
 	uint8_t call_notice_months; ///< Months between a call and the date the whole loan is due.
+	BasisPoints secured_advance; ///< #LenderLimitBasis::AssetValue: share of the asset value the total debt may reach when collateral is pledged to the bank; zero for a bank that takes no pledges.
+	BasisPoints collateral_advance; ///< Share of a pledged asset's value the bank lends against (its lending value); zero for a bank that takes no pledges.
+	uint8_t seizure_months; ///< Months of default (beyond the grace period of the arrears) after which the bank seizes the collateral of its loan.
 };
 
 /** Grade factors of a bank that lends to anyone. */
@@ -60,19 +63,23 @@ inline constexpr std::array<BasisPoints, CREDIT_GRADE_COUNT> LEND_TO_ANYONE{
  * - Union Commercial Bank: a committed line of up to 40 % of the asset value for the total debt, from
  *   BB, at base + 2 % + the rating spread. The line is reviewed every year and follows the grade
  *   down; an excess over a cut line must be repaid within six months.
- * - Meridian Capital: up to 60 % of the asset value for the total debt (the plan's 80 % needs liens,
- *   which come later), from CCC, at base + 5 % + the spread, most sensitive to the credit appetite.
- *   Covenants: grade CCC or better and leverage up to 70 %; a breach calls the loan with three months' notice.
+ *   Against pledged shareholdings the total debt may reach 50 %, the extra 10 % of the asset value
+ *   lent against half the pledged shares' value; it seizes them three months into a default.
+ * - Meridian Capital: up to 60 % of the asset value for the total debt, from CCC, at base + 5 % + the
+ *   spread, most sensitive to the credit appetite. Against pledged shareholdings (plan: "80 % against
+ *   liens") up to 80 %, the extra 20 % lent against 60 % of the pledged shares' value; it seizes
+ *   them as soon as the company defaults. Covenants: grade CCC or better and leverage up to 70 %
+ *   (the secured part not counted); a breach calls the loan with three months' notice.
  */
 inline constexpr std::array<LenderProfile, LENDER_COUNT> _lender_profiles{{
 	{Lender::CrownSavings, "Crown Savings Bank", "crown", LenderLimitBasis::UpstreamMaxLoan, BASIS_POINTS_NONE, BASIS_POINTS_NONE, LEND_TO_ANYONE,
-		true, BASIS_POINTS_NONE, false, BasisPoints{50}, true, true, 0, 0, CreditGrade::End, 0, 0},
+		true, BASIS_POINTS_NONE, false, BasisPoints{50}, true, true, 0, 0, CreditGrade::End, 0, 0, BASIS_POINTS_NONE, BASIS_POINTS_NONE, 0},
 	{Lender::UnionCommercial, "Union Commercial Bank", "union", LenderLimitBasis::AssetValue, BasisPoints{4'000}, BASIS_POINTS_FULL,
 		{BASIS_POINTS_FULL, BASIS_POINTS_FULL, BASIS_POINTS_FULL, BasisPoints{9'000}, BasisPoints{7'500}, BASIS_POINTS_NONE, BASIS_POINTS_NONE, BASIS_POINTS_NONE, BASIS_POINTS_NONE, BASIS_POINTS_NONE},
-		false, BasisPoints{200}, true, BasisPoints{0}, false, false, 12, 6, CreditGrade::End, 0, 0},
+		false, BasisPoints{200}, true, BasisPoints{0}, false, false, 12, 6, CreditGrade::End, 0, 0, BasisPoints{5'000}, BasisPoints{5'000}, 3},
 	{Lender::MeridianCapital, "Meridian Capital", "meridian", LenderLimitBasis::AssetValue, BasisPoints{6'000}, BasisPoints{15'000},
 		{BASIS_POINTS_FULL, BASIS_POINTS_FULL, BASIS_POINTS_FULL, BASIS_POINTS_FULL, BASIS_POINTS_FULL, BasisPoints{9'000}, BasisPoints{7'500}, BASIS_POINTS_NONE, BASIS_POINTS_NONE, BASIS_POINTS_NONE},
-		false, BasisPoints{500}, true, BasisPoints{0}, false, false, 0, 0, CreditGrade::CCC, 7'000, 3},
+		false, BasisPoints{500}, true, BasisPoints{0}, false, false, 0, 0, CreditGrade::CCC, 7'000, 3, BasisPoints{8'000}, BasisPoints{6'000}, 0},
 }};
 
 /**
@@ -107,6 +114,12 @@ constexpr bool IsBankBalanceValid()
 		if (profile.review_months == 0 && profile.excess_months != 0) return false;
 		if (profile.covenant_min_grade != CreditGrade::End && profile.grade_factor[to_underlying(profile.covenant_min_grade)] <= BASIS_POINTS_NONE) return false;
 		if ((profile.covenant_min_grade != CreditGrade::End || profile.covenant_max_leverage != 0) && profile.call_notice_months == 0) return false;
+		/* A bank takes pledges with both a secured ceiling above its own and a lending value, or not at all; upstream's loan takes none. */
+		const bool takes_pledges = profile.collateral_advance > BASIS_POINTS_NONE;
+		if (profile.collateral_advance < BASIS_POINTS_NONE || profile.collateral_advance > BASIS_POINTS_FULL || profile.secured_advance > BASIS_POINTS_FULL) return false;
+		if (takes_pledges != (profile.secured_advance > profile.advance)) return false;
+		if (!takes_pledges && (profile.secured_advance != BASIS_POINTS_NONE || profile.seizure_months != 0)) return false;
+		if (takes_pledges && profile.basis != LenderLimitBasis::AssetValue) return false;
 	}
 	/* Only the Crown Savings Bank is upstream's loan. */
 	return _lender_profiles[to_underlying(Lender::CrownSavings)].basis == LenderLimitBasis::UpstreamMaxLoan &&

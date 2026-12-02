@@ -20,6 +20,7 @@
 #include "climate_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
+#include "debt_func.h"
 #include "ledger_func.h"
 #include "stock_func.h"
 
@@ -35,9 +36,6 @@
 #include "../safeguards.h"
 
 CreditMarket _credit_market;
-
-/** Economy months per quarter, as upstream's timer manager counts them: quarters start in months 0, 3, 6 and 9. */
-static constexpr int BANK_MONTHS_PER_QUARTER = 3;
 
 /**
  * Check whether banking is on: the corporate layer and its banking setting are both on. Otherwise
@@ -69,12 +67,13 @@ static Money GetQuarterlyCosts(const Company *c)
 /**
  * Gather a company's figures for its balance sheet from its fundamentals (the stock exchange's
  * gather) and the game: cash, shareholdings and retained earnings, the corrected profits, the
- * running costs and upstream's loan.
+ * running costs and upstream's loan. The debt market's part (bonds, loans between companies,
+ * collateral) is not included: see GatherCompanyAccounts().
  * @param company The company; must exist.
  * @param fundamentals Its fundamentals (GatherCompanyFundamentals()); only the vehicles, the profits and the quarters are taken from them, cash is read afresh.
  * @return The figures.
  */
-CompanyAccounts GatherCompanyAccounts(CompanyID company, const CompanyFundamentals &fundamentals)
+CompanyAccounts GatherBaseCompanyAccounts(CompanyID company, const CompanyFundamentals &fundamentals)
 {
 	const Company *c = Company::Get(company);
 	CompanyAccounts accounts;
@@ -92,7 +91,32 @@ CompanyAccounts GatherCompanyAccounts(CompanyID company, const CompanyFundamenta
 }
 
 /**
- * Gather a company's figures for its balance sheet.
+ * Gather a company's figures for its balance sheet, without the debt market's part.
+ * @param company The company; must exist.
+ * @param basis Whether to walk the vehicles now or take their value at the last valuation.
+ * @return The figures.
+ */
+CompanyAccounts GatherBaseCompanyAccounts(CompanyID company, StockQueryBasis basis)
+{
+	return GatherBaseCompanyAccounts(company, GatherCompanyFundamentals(company, basis));
+}
+
+/**
+ * Gather a company's complete figures for its balance sheet: the game's, and the debt market's
+ * bonds, loans between companies and collateral pledged to the banks.
+ * @param company The company; must exist.
+ * @param fundamentals Its fundamentals (GatherCompanyFundamentals()).
+ * @return The figures.
+ */
+CompanyAccounts GatherCompanyAccounts(CompanyID company, const CompanyFundamentals &fundamentals)
+{
+	CompanyAccounts accounts = GatherBaseCompanyAccounts(company, fundamentals);
+	AddDebtInstrumentsToAccounts(company, accounts);
+	return accounts;
+}
+
+/**
+ * Gather a company's complete figures for its balance sheet.
  * @param company The company; must exist.
  * @param basis Whether to walk the vehicles now or take their value at the last valuation.
  * @return The figures.
@@ -100,6 +124,20 @@ CompanyAccounts GatherCompanyAccounts(CompanyID company, const CompanyFundamenta
 CompanyAccounts GatherCompanyAccounts(CompanyID company, StockQueryBasis basis)
 {
 	return GatherCompanyAccounts(company, GatherCompanyFundamentals(company, basis));
+}
+
+/**
+ * The calendar of the game for the models: the first day of the month a number of months after the
+ * month of a date. Economy months follow upstream's timekeeping setting.
+ * @param date The date.
+ * @param months Months ahead; zero for the first of the date's own month.
+ * @return The date.
+ */
+static TimerGameEconomy::Date GetGameMonthStart(TimerGameEconomy::Date date, uint months)
+{
+	const TimerGameEconomy::YearMonthDay ymd = TimerGameEconomy::ConvertDateToYMD(date);
+	const uint month = ymd.month + months;
+	return TimerGameEconomy::ConvertYMDToDate(ymd.year + static_cast<int32_t>(month / 12), static_cast<TimerGameEconomy::Month>(month % 12), 1);
 }
 
 /**
@@ -114,6 +152,7 @@ CreditContext GetCreditContext()
 	context.interest_setting = _settings_game.difficulty.initial_interest;
 	context.today = TimerGameEconomy::date;
 	context.days_in_month = static_cast<uint>((GetBankMonthStart(1) - GetBankMonthStart(0)).base());
+	context.month_start = GetGameMonthStart;
 	return context;
 }
 
@@ -230,8 +269,8 @@ static std::string DumpCompanyCredit(CompanyID company)
 	const CreditRecord &r = credit.record;
 	std::string components;
 	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) components += fmt::format(" {}:{}", r.values[i], r.points[i]);
-	return fmt::format("Bank loaded: company {} facilities{} overdraft {} interest{} rating {} score {} components{} reviewed {} arrears {}/{}/{}",
-			company, facilities, credit.overdraft_balance_days, interest, to_underlying(r.grade), r.score, components, r.reviewed, r.months_since_arrears, r.arrears_months, r.arrears_since);
+	return fmt::format("Bank loaded: company {} facilities{} overdraft {} interest{} rating {} score {} components{} reviewed {} arrears {}/{}/{}/{}",
+			company, facilities, credit.overdraft_balance_days, interest, to_underlying(r.grade), r.score, components, r.reviewed, r.months_since_arrears, r.arrears_months, r.arrears_since, r.in_arrears);
 }
 
 /**
@@ -322,7 +361,7 @@ static void InvalidateBankWindows()
  * credit events.
  * @param settlement The settlement.
  */
-static void ApplyBankSettlement(const BankSettlement &settlement)
+void ApplyBankSettlement(const BankSettlement &settlement)
 {
 	for (const BankCashFlow &flow : settlement.flows) {
 		if (flow.kind == BankFlowKind::Interest) {
@@ -449,6 +488,12 @@ static void AfterLoadBanks()
 		}
 		Debug(corporate, 1, "Bank: {} companies without credit data keep their loan as the Crown loan and are rated now", missing.size());
 	}
+	if (IsCorporateSaveVersionBefore(CSV_DEBT_INSTRUMENTS)) {
+		/* The record of arrears covers every creditor now; before, the banks were the only ones. */
+		for (const Company *c : Company::Iterate()) {
+			if (_credit_market.HasCompany(c->index)) _credit_market.companies.Get(c->index).record.in_arrears = _credit_market.IsInArrears(c->index);
+		}
+	}
 	CheckBankConsistency("after load");
 
 	if (_debug_corporate_level < 2) return;
@@ -468,24 +513,11 @@ static void BanksEconomyDay()
 	}
 }
 
-/**
- * Monthly, after the climate has moved: charge the month's interest, collect what is due, set the new
- * month's rates and review the lines whose year is up, for every company in company order.
+/*
+ * Monthly: the banks' monthly work (interest, dues, arrears, rates, line reviews) is part of every
+ * company's debt service, which the debt market runs over all its creditors in order of seniority
+ * (debt.cpp, the next subsystem).
  */
-static void BanksEconomyMonth()
-{
-	if (!IsBankingEnabled()) return;
-	const bool new_quarter = TimerGameEconomy::month % BANK_MONTHS_PER_QUARTER == 0;
-	const uint days = TimerGameEconomy::days_since_last_month;
-	const CreditContext context = GetCreditContext();
-	const CompanyFundamentalsTable fundamentals = GatherAllCompanyFundamentals();
-	for (const Company *c : Company::Iterate()) {
-		if (!_credit_market.HasCompany(c->index)) continue;
-		ApplyBankSettlement(_credit_market.RunMonth(c->index, GatherCompanyAccounts(c->index, fundamentals[c->index]), context, days, new_quarter));
-	}
-	InvalidateBankWindows();
-	CheckBankConsistency("after the month");
-}
 
 /** Quarterly, after the dividends: review every company's rating and the covenants it carries. */
 static void BanksEconomyQuarter()
@@ -518,7 +550,6 @@ extern const CorporateSubsystem _bank_subsystem{
 	.company_removed = RemoveBankCompany,
 	.after_load = AfterLoadBanks,
 	.economy_day = BanksEconomyDay,
-	.economy_month = BanksEconomyMonth,
 	.economy_quarter = BanksEconomyQuarter,
 	.economy_year = BanksEconomyYear,
 	.dump = DumpBanks,

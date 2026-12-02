@@ -81,10 +81,11 @@ void AnnounceCreditEvent(const CreditEvent &event)
 	const bool local = event.company == _local_company;
 	switch (event.kind) {
 		case CreditEventKind::ArrearsStarted:
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), event.amount), NewsType::Economy, NewsStyle::Normal, {});
+			/* What is overdue to every creditor (banks, bondholders, companies), not only the banks. */
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company)), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case CreditEventKind::Default:
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), event.amount, CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company), CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case CreditEventKind::ArrearsCured:
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS_CURED, GetCreditNewsCompanyName(event.company)), NewsType::Economy, NewsStyle::Normal, {});

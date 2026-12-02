@@ -379,6 +379,9 @@ enum Commands : uint8_t {
 	CMD_STOCK_TRADE,                  ///< MAGNATE: trade in another company's shares (corporate/stock_cmd.h)
 	CMD_STOCK_CONTROL,                ///< MAGNATE: merger and other control actions (corporate/stock_cmd.h)
 	CMD_BANK_FACILITY,                ///< MAGNATE: draw on or repay a bank facility (corporate/bank_cmd.h)
+	CMD_BOND,                         ///< MAGNATE: issue or redeem a bond (corporate/debt_cmd.h)
+	CMD_COMPANY_LOAN,                 ///< MAGNATE: offer, ask for, answer or repay a loan between companies (corporate/debt_cmd.h)
+	CMD_COLLATERAL,                   ///< MAGNATE: pledge or release collateral, bid in an auction (corporate/debt_cmd.h)
 
 	CMD_END,                          ///< Must ALWAYS be on the end of this list!! (period)
 };
