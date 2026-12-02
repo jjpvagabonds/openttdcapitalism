@@ -61,7 +61,9 @@ static std::string DescribeWhy(const DirectorAction &action, const DirectorSnaps
 		case DirectorReason::DividendRaise: return fmt::format("earnings {} allow {} payout, retained earnings {}, spare cash {}", FormatLogMoney(own.annual_earnings), detail, FormatLogMoney(own.retained_earnings), spare);
 		case DirectorReason::DividendTrim: return fmt::format("earnings {} no longer cover the dividend", FormatLogMoney(own.annual_earnings));
 		case DirectorReason::DividendCutCashTight: return fmt::format("cash tight: spare cash {}", spare);
-		case DirectorReason::DividendCutProfits: return fmt::format("retained earnings {} no longer cover a quarter of it", FormatLogMoney(own.retained_earnings));
+		case DirectorReason::DividendCutProfits:
+			if (own.arrears > 0) return fmt::format("in arrears with the banks ({} overdue): no dividends", FormatLogMoney(own.arrears));
+			return fmt::format("retained earnings {} no longer cover a quarter of it", FormatLogMoney(own.retained_earnings));
 		case DirectorReason::DividendDefence: return fmt::format("defence: company {} holds {}", action.other, detail);
 		case DirectorReason::BuybackDefence: return fmt::format("defence: company {} holds {}, founder {}", action.other, detail, founder);
 		case DirectorReason::InjectDefence: return fmt::format("defence: company {} holds {}, founder {}", action.other, detail, founder);

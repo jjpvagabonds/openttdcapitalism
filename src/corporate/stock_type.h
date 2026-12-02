@@ -88,6 +88,7 @@ enum class StockRefusal : uint8_t {
 	VehicleLimit, ///< The merged company would exceed the vehicle limits.
 	DividendTooHigh, ///< The dividend per share exceeds the highest share price the exchange knows.
 	DividendNotCovered, ///< One quarter of the dividend exceeds the retained earnings: dividends are paid out of profits only.
+	InArrears, ///< The company is in arrears with a bank: it pays no dividends.
 
 	End, ///< End marker.
 };
@@ -226,20 +227,22 @@ struct StockOrderPreview {
 	Money founder_income = 0; ///< Dividends: what the founder's shares receive per quarter, into the fortune; mergers: the founder's payout.
 	BasisPoints dividend_yield{0}; ///< Dividends: the annual yield at the current price.
 	Money inherited_cash = 0; ///< Mergers: the target's cash, which passes to the acquirer; may be negative.
-	Money inherited_loan = 0; ///< Mergers: the target's loan, which the acquirer takes over.
+	Money inherited_loan = 0; ///< Mergers: the target's total debt (every bank's loan), which the acquirer takes over.
 	std::vector<StakeChange> stake_changes{}; ///< Threshold crossings the action causes.
 };
 
 /**
  * What the stock exchange needs to know about a company from the game to value it. Gathered by
- * the shell (an O(vehicles) pass), so it is refreshed monthly and for every capital action.
+ * the shell (an O(vehicles) pass), so it is refreshed monthly and for every capital action. The
+ * banks' balance sheet (credit_type.h) is built on the same gather.
  */
 struct CompanyFundamentals {
 	Money vehicle_value = 0; ///< What the company's vehicles would fetch if sold.
 	Money cash = 0; ///< Cash at hand; may be negative.
-	Money loan = 0; ///< Outstanding loan.
+	Money debt = 0; ///< Total debt: every bank's loan, upstream's (the Crown Savings Bank's) included (GetCompanyTotalDebt()).
 	std::array<Money, STOCK_PROFIT_QUARTERS> quarterly_profit{}; ///< Profit (income + expenses) of the last complete quarters; [0] is the most recent.
 	uint8_t quarters = 0; ///< Number of complete quarters of accounts (may exceed #STOCK_PROFIT_QUARTERS).
+	BasisPoints credit_adjustment{0}; ///< Adjustment of the earnings multiple for the company's credit rating (GetCompanyCreditValuationAdjustment()); 0 is neutral.
 };
 
 /**
@@ -322,7 +325,7 @@ enum class SentimentLevel : uint8_t {
 
 /** The exchange's valuation of a company. */
 struct Valuation {
-	Money book_value = 0; ///< Vehicles at sale value + cash - loan + shareholdings at fair value; may be negative.
+	Money book_value = 0; ///< Vehicles at sale value + cash - total debt + shareholdings at fair value (the balance sheet's net assets); may be negative.
 	Money annual_earnings = 0; ///< Trailing year of profit the valuation uses (corrected by the exchange's profit adjustments); may be negative.
 	BasisPoints multiple{0}; ///< Price/earnings multiple applied to the earnings, after all adjustments.
 	Money fair_equity = 0; ///< Fair value of all shares together; never negative.

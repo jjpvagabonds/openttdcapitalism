@@ -189,10 +189,11 @@ Valuation StockMarket::Value(CompanyID company, const CompanyFundamentals &funda
 {
 	const StockIssuer &issuer = this->Get(company);
 	ValuationInputs inputs;
-	inputs.book_value = fundamentals.vehicle_value + fundamentals.cash - fundamentals.loan + this->GetHoldingsFairValue(company);
+	inputs.book_value = fundamentals.vehicle_value + fundamentals.cash - fundamentals.debt + this->GetHoldingsFairValue(company);
 	inputs.earnings = GetValuationEarnings(fundamentals, issuer.profit_adjustments);
 	inputs.market_multiple = market_multiple;
 	inputs.dividend_record = issuer.dividend_record;
+	inputs.credit_adjustment = fundamentals.credit_adjustment;
 	inputs.shares = issuer.total_shares;
 	return ValueCompany(inputs);
 }
@@ -419,8 +420,9 @@ StockQuote StockMarket::QuoteInjection(const StockCapitalRequest &request) const
 /**
  * Quote a change of the declared dividend. Dividends are paid out of profits: one quarter of the
  * dividend must not exceed the retained earnings, so neither borrowed money nor capital raised by
- * an issue or an injection can ever be paid out. Whether the cash pays for it is decided every
- * quarter; a dividend the cash or the profits no longer cover then is missed.
+ * an issue or an injection can ever be paid out. A company in arrears with a bank may only stop its
+ * dividend. Whether the cash pays for it is decided every quarter; a dividend the cash or the
+ * profits no longer cover then is missed.
  * @param request The action; the amount is the dividend per share in #SharePrice units.
  * @return The quote; StockQuote::value is one quarter's payout at the current number of shares.
  */
@@ -437,6 +439,7 @@ StockQuote StockMarket::QuoteDividendChange(const StockCapitalRequest &request) 
 	quote.value = GetDividendPayout(issuer.total_shares, dividend);
 	quote.price_after = issuer.GetSettledPrice();
 	if (quote.value > std::max<Money>(issuer.retained_earnings, 0)) quote.refusal = StockRefusal::DividendNotCovered;
+	if (dividend > 0 && request.in_arrears) quote.refusal = StockRefusal::InArrears;
 	return quote;
 }
 
@@ -584,6 +587,7 @@ StockRange StockMarket::GetCapitalActionRange(const StockCapitalRequest &request
 		}
 
 		case StockCapitalAction::SetDividend:
+			if (request.in_arrears) return {0, 0};
 			return {0, GetLargestDividendCovered(issuer.retained_earnings, issuer.total_shares).base()};
 
 		default:
@@ -910,7 +914,7 @@ StockOrderPreview StockMarket::PreviewMerger(const StockMergerRequest &request) 
 	}
 	preview.fortune_after = this->Get(request.target).fortune + preview.founder_income;
 	preview.inherited_cash = request.target_fundamentals.cash;
-	preview.inherited_loan = request.target_fundamentals.loan;
+	preview.inherited_loan = request.target_fundamentals.debt;
 	return preview;
 }
 
@@ -998,13 +1002,15 @@ void StockMarket::RetainQuarterProfit(CompanyID company, Money profit)
 /**
  * Pay a company's quarterly dividend to every share: the founder's part into the fortune, the
  * public's part out of the economy, other companies' part as their operating income. A dividend is
- * paid only when both the cash and the retained earnings cover it; otherwise it is missed. A listed
- * company's market reacts to the dividend (GetDividendNews()), and the record counts it.
+ * paid only when both the cash and the retained earnings cover it and the company is not in arrears
+ * with a bank; otherwise it is missed. A listed company's market reacts to the dividend
+ * (GetDividendNews()), and the record counts it.
  * @param company The company; must be registered.
  * @param available_cash Cash the company may spend.
+ * @param in_arrears Whether the company is in arrears with a bank: a company that does not pay its lenders pays no dividend.
  * @return What the dividend came to.
  */
-DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash)
+DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash, bool in_arrears)
 {
 	StockIssuer &issuer = this->GetMutable(company);
 	const SharePrice dividend = issuer.dividend_per_share;
@@ -1015,7 +1021,8 @@ DividendResult StockMarket::PayDividend(CompanyID company, Money available_cash)
 	if (result.declared) {
 		for (const Payout &payout : this->GetPayouts(company, CompanyID::Invalid(), dividend, Rounding::Down)) result.total += payout.amount;
 		result.covered_by_profits = issuer.retained_earnings >= result.total;
-		result.paid = result.covered_by_profits && available_cash >= result.total;
+		result.in_arrears = in_arrears;
+		result.paid = result.covered_by_profits && !in_arrears && available_cash >= result.total;
 	}
 
 	const bool covered = IsDividendCoveredByEarnings(dividend, issuer.total_shares, issuer.valuation.annual_earnings);

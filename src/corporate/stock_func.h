@@ -27,6 +27,7 @@
 #ifndef STOCK_FUNC_H
 #define STOCK_FUNC_H
 
+#include "../core/convertible_through_base.hpp"
 #include "stock_type.h"
 
 bool IsStockExchangeEnabled();
@@ -91,6 +92,11 @@ struct StockPosition {
 	Money market_value = 0; ///< Value at the market price.
 };
 
+CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
+/** Fundamentals of every company, by company. */
+using CompanyFundamentalsTable = TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID>;
+CompanyFundamentalsTable GatherAllCompanyFundamentals();
+
 StockQuoteInfo GetStockQuote(CompanyID company);
 std::span<const SentimentNews> GetStockSentimentNews(CompanyID company);
 StockDividendCoverage GetStockDividendCoverage(CompanyID company);
@@ -139,6 +145,8 @@ Money GetFounderFortune(CompanyID company);
 Money GetFounderNetWorth(CompanyID company);
 Money GetFounderStakeValue(CompanyID company);
 Money GetStockHoldingsMarketValue(CompanyID holder);
+Money GetStockHoldingsFairValue(CompanyID holder);
+std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals);
 std::span<const RetiredFounder> GetRetiredFounders();
 std::string GetRetiredFounderName(const RetiredFounder &founder);
 std::string GetRetiredCompanyName(const RetiredFounder &founder);

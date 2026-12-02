@@ -16,6 +16,25 @@
 static constexpr size_t TRAILING_QUARTERS = STOCK_PROFIT_QUARTERS / 2;
 
 /**
+ * Get the profit of every complete quarter as the exchange counts it: upstream's profit corrected by
+ * the exchange's profit adjustment of that quarter (see GetValuationEarnings()). The banks' balance
+ * sheet counts the same profits.
+ * @param fundamentals The company's fundamentals.
+ * @param profit_adjustments Adjustments per quarter: [0] the current quarter, [1] the last complete quarter, and so on.
+ * @return The corrected profits, [0] the most recent quarter; zero for quarters without accounts.
+ */
+std::array<Money, STOCK_PROFIT_QUARTERS> GetCorrectedQuarterlyProfits(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments)
+{
+	std::array<Money, STOCK_PROFIT_QUARTERS> profits{};
+	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
+	for (size_t quarter = 0; quarter < known; quarter++) {
+		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
+		profits[quarter] = fundamentals.quarterly_profit[quarter] + adjustment;
+	}
+	return profits;
+}
+
+/**
  * Get the earnings a valuation is based on: the profit of the trailing four quarters and of the
  * four quarters before, each corrected by the exchange's profit adjustment of that quarter. The
  * adjustments take out the operating flows the exchange itself booked (dividends received, broker
@@ -31,10 +50,8 @@ static constexpr size_t TRAILING_QUARTERS = STOCK_PROFIT_QUARTERS / 2;
 ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments)
 {
 	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
-	auto adjusted = [&](size_t quarter) -> Money {
-		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
-		return fundamentals.quarterly_profit[quarter] + adjustment;
-	};
+	const std::array<Money, STOCK_PROFIT_QUARTERS> profits = GetCorrectedQuarterlyProfits(fundamentals, profit_adjustments);
+	auto adjusted = [&](size_t quarter) -> Money { return profits[quarter]; };
 
 	ValuationEarnings earnings;
 	const size_t recent = std::min(known, TRAILING_QUARTERS);

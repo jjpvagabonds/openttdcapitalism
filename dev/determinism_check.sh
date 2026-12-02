@@ -9,10 +9,12 @@
 #
 # The state compared is what every corporate subsystem prints at debug level 2 when a game is
 # loaded (share registry, prices, valuations, dividend records, volumes, profit adjustments,
-# fortunes, price histories, retired founders, directors, the climate, the ledgers), plus every
+# fortunes, price histories, retired founders, directors, the climate, the ledgers, the banks'
+# facilities, interest records and ratings), plus every
 # company's money, loan and value from the console command "companies". The finance directors
 # trade throughout, so their decisions, the commands they execute in the game loop, the daily
-# prices and the quarterly dividends are all covered.
+# prices and the quarterly dividends are all covered; the banks charge every loan's interest daily
+# accrued and review every rating quarterly.
 #
 # Script AIs start from scratch after a load and so would make the continuity runs differ for a
 # reason that has nothing to do with the game: those runs use a copy of the game without any AI
@@ -59,14 +61,14 @@ run() {
 	"$2" -vnull:ticks="$4" -snull -mnull -g $LOAD -G "$SEED" -x -c "$WORK/openttd.cfg" 2> "runs/$1.log" || fail "run $1 exited with an error"
 	[ -f save/autosave/exit.sav ] || fail "run $1 wrote no save"
 	cp save/autosave/exit.sav "runs/$1.sav"
-	! grep -a "inconsistent market\|failed after its quote" "runs/$1.log" || fail "run $1 broke an invariant or a director's command failed"
+	! grep -a "inconsistent market\|inconsistent credit market\|failed after its quote\|upstream's loan command failed" "runs/$1.log" || fail "run $1 broke an invariant or a command failed after its quote"
 }
 
 # dump <name> <save>: load the save without AIs and keep what the corporate layer and the console report.
 dump() {
 	run "$1" "$WORK/rt/openttd.exe" "$2" 1 2
 	{
-		grep -a "Stock loaded\|Director loaded\|Climate after load\|Ledger: company" "runs/$1.log" | sed 's/^\[[^]]*\] //'
+		grep -a "Stock loaded\|Director loaded\|Bank loaded\|Climate after load\|Ledger: company" "runs/$1.log" | sed 's/^\[[^]]*\] //'
 		grep -a "Money:" "runs/$1.console.log" || true
 	} > "runs/$1.txt"
 	[ -s "runs/$1.txt" ] || fail "dump $1 is empty"

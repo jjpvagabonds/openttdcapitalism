@@ -8,6 +8,7 @@
 /** @file corporate_hooks.cpp Dispatch of upstream lifecycle events and economy timers to the corporate subsystems. */
 
 #include "../stdafx.h"
+#include "bank_base.h"
 #include "climate_base.h"
 #include "climate_func.h"
 #include "corporate_gui.h"
@@ -24,8 +25,11 @@
 #include "../network/network.h"
 #include "../openttd.h"
 #include "../settings_type.h"
+#include "../strings_func.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_economy.h"
+
+#include "../table/strings.h"
 
 #include "../safeguards.h"
 
@@ -38,6 +42,7 @@ static const CorporateSubsystem *const _corporate_subsystems[] = {
 	&_ledger_subsystem,
 	&_climate_subsystem,
 	&_stock_subsystem,
+	&_bank_subsystem,
 	&_finance_director_subsystem,
 };
 
@@ -105,6 +110,21 @@ Money CorporateGetShareholdingsValue(CompanyID company)
 	return GetStockHoldingsMarketValue(company);
 }
 
+Money CorporateGetBankDebt(CompanyID company)
+{
+	return GetCompanyBankDebt(company);
+}
+
+bool CorporateOwnsLoanInterest()
+{
+	return IsBankingEnabled();
+}
+
+std::string CorporateGetLoanInterestRateText(CompanyID company)
+{
+	return GetString(STR_BANK_FINANCES_INTEREST_RATE, GetBankRateCharged(company, Lender::CrownSavings).base(), 2);
+}
+
 bool CorporateBlocksHostileTakeover()
 {
 	return IsStockExchangeEnabled();
@@ -113,6 +133,7 @@ bool CorporateBlocksHostileTakeover()
 void CorporateRegisterConsoleCommands()
 {
 	RegisterStockConsoleCommands();
+	RegisterBankConsoleCommands();
 	RegisterCorporateGuiConsoleCommands();
 }
 

@@ -18,10 +18,11 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `src/corporate/climate_*.h`, `climate.cpp`, `climate_calc.cpp` | Economic climate: business cycle, base rate, sentiment, demand (see "Climate") |
 | `src/corporate/stock_*.h`, `stock*.cpp` | Stock exchange (see "Stock exchange") |
 | `src/corporate/finance_director*.h/.cpp` | Finance directors of the AI companies (see "Finance director") |
+| `src/corporate/bank_*`, `credit_*`, `bank.cpp`, `credit_market.*` | Banks, credit ratings and the balance sheet (see "Banking and credit") |
 | `src/corporate/corporate_text.h/.cpp` | Plain-text numbers for logs and the console (`FormatLogPrice/Money/Percent/Multiple`) and `ParseDecimal()` (console and order dialog) |
 | `src/corporate/corporate_gui*.h/.cpp`, `*_gui.cpp` | Windows of the corporate layer and the Corporate menu (see "GUI recipes") |
 | `src/widgets/stock_widget.h`, `climate_widget.h` | Widget enums of the fork's windows |
-| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors) |
+| `src/saveload/corporate_sl.cpp` | Chunks `CPHD` (header), `CPLG` (ledger), `CPCL` (climate), `CPSM` (stock market), `CPSF` (retired founders), `CPFD` (finance directors), `CPBK` (banks and ratings) |
 | `src/table/settings/corporate_settings.ini` | Setting descriptions |
 
 ## Upstream touchpoints (`git grep -n "MAGNATE:"`)
@@ -38,11 +39,16 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `genworld.cpp` `_GenerateWorld()` after `StartupDisasters()` | `CorporateOnNewGame()` (+ include) | Every generated world (new game, scenario editor, title screen); never for savegames. The RNG was seeded from the generation seed at the start of `_GenerateWorld()`, so draws are reproducible; being after the map, they do not change the world a seed gives. `StartupEconomy()` would be too early (before the map). |
 | `economy.cpp` `HandleEconomyFluctuations()` first line | `if (CorporateOwnsEconomyFluctuations()) return;` | While the business cycle runs, upstream neither starts nor ends recessions nor posts its recession news; the climate sets `_economy.fluct` instead. |
 | `economy.cpp` `CalculateCompanyValue()` | `value += CorporateGetShareholdingsValue(c->index);` | Shares a company holds count at market value in upstream's company value, hence in the bankruptcy sale price and the value history. Stored prices: no recursion through cross-holdings. |
+| `economy.cpp` `CalculateCompanyValue()` | `if (including_loan) value -= CorporateGetBankDebt(c->index);` | The company value counts the corporate banks' debt besides upstream's (Crown) loan; the bankruptcy sale price (`including_loan` false) leaves every debt out, as upstream leaves its loan out. |
+| `economy.cpp` `CalculateHostileTakeoverValue()` | `value += CorporateGetBankDebt(c->index);` | Upstream's buyer pays the loan off; the other banks' debt too. |
+| `economy.cpp` `UpdateCompanyRatingAndValue()` | `_score_part[owner][SCORE_LOAN] -= CorporateGetBankDebt(owner).base();` | The performance rating's loan part sees the total debt. |
+| `economy.cpp` `CompaniesPayInterest()` | `if (CorporateOwnsLoanInterest()) yearly_fee = 0;` | While banking is on, the Crown Savings Bank (`bank.cpp`) charges the loan's and the overdraft's interest at its variable rate, daily accrued, as `EXPENSES_LOAN_INTEREST` (`BookCorporateLoanInterest()`); upstream's own charge is zeroed after it computed the overdraft part, so the station property fee on the next line stays. |
+| `company_gui.cpp` `GetWidgetString()` (+ include) | `if (CorporateOwnsLoanInterest()) return CorporateGetLoanInterestRateText(...)` | The finance window's "Loan Interest" line shows this month's Crown rate ("2.25% (variable)") instead of the fixed setting. |
 | `economy.cpp` `DoAcquireCompany()` | `static` removed | The stock exchange's merger reuses upstream's acquisition (news, script events, transfer of vehicles, stations, tiles, town ratings, `delete c`). Declared in `stock.cpp`. |
 | `economy.cpp` `CmdBuyCompany()` | `if (hostile_takeover && CorporateBlocksHostileTakeover()) return …;` | With the exchange open, upstream's hostile takeover (buy an AI outright) is refused: control is bought through shares. Bankruptcy sales still work. |
-| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL` | The three commands of the exchange. |
-| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
-| `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console command `stock`. |
+| `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY` | The three commands of the exchange; the banks' one. |
+| `command.cpp`, `network/network_command.cpp` | `#include "corporate/stock_cmd.h"`, `#include "corporate/bank_cmd.h"` | Both build tables over every `Commands` value from `CommandTraits`. |
+| `console_cmds.cpp` `IConsoleStdLibRegister()` end (+ include) | `CorporateRegisterConsoleCommands()` | Developer console commands `stock`, `bank` and `corporate`. |
 | `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. It also writes the daily digest of the corporate state at desync debug level ≥ 1 (see "Multiplayer check"). |
 | `network/network_server.cpp` `NetworkServer_Tick()` | the sync packet is sent **before** the frame packet | Upstream sent the frame first. A client that polls faster than the two packets arrive (the headless client of `dev/multiplayer_check.sh`, whose null video driver never sleeps) played the checked frame before it learnt of the check, missed every check ("Missed frame for sync-test" at `net` level 1), never sent its first ack and was dropped after `max_join_time` ("processing map took too long"). Only the order changed; a GUI client, which reads the network once per tick, gets both packets before it plays the frame either way. `dev/multiplayer_check.sh` is the regression check: without the change its client never joins. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
@@ -73,6 +79,9 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 
 * `economy_month` runs after `CompaniesGenStatistics()` + `CompaniesPayInterest()` (COMPANY), industries,
   stations, subsidies, towns.
+* A scheduled console script (`schedule on-next-calendar-month`) runs in the calendar MONTH timer,
+  which fires before every economy timer of the same tick (`StateGameLoop()`): an order it posts on
+  the first of a month is in place before that day's economy work (the bank scenario relies on it).
 * `economy_quarter` runs after all MONTH timers, i.e. after `cur_economy` was moved to `old_economy[0]`
   (the quarter that just ended) and the rating was updated. Flows booked now count for the new quarter.
 * `economy_year` runs after upstream shifted `yearly_expenses`. The ledger is first in the subsystem
@@ -100,7 +109,7 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
    Designated initialisers must follow member order; unused callbacks stay nullptr.
 3. Declare it in `<sys>_base.h`; add `&_foo_subsystem,` to `_corporate_subsystems[]` in
    `corporate_hooks.cpp` after every subsystem it depends on. Removal runs in reverse order.
-   Table today: ledger, climate, stock, finance director.
+   Table today: ledger, climate, stock, bank, finance director.
 4. `after_load` must cope with its chunk being absent (stock or older fork save): call
    `table.Reconcile([](CompanyID c) { return Company::IsValidID(c); })` and fill globals with defaults.
    It must change nothing for a complete savegame of the current version: a client joining a
@@ -127,6 +136,12 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
 
 * Only `BookCorporateCashFlow(company, category, amount)` or `TransferCorporateCash(payer, cat, payee, cat, amount)`
   (`ledger_func.h`). Positive amount = company receives. Never touch `Company::money` directly.
+* Interest on bank debt: `BookCorporateLoanInterest(company, interest)` books it as upstream's
+  `EXPENSES_LOAN_INTEREST` (the finance window's "Loan Interest" row; upstream adds it to the quarter's
+  expenses itself, so the ledger adds no earnings delta) and records `BankInterest`. The principal of
+  the Union and Meridian loans is `BankLoans` (Capital, shown as "Other" in the finance window, as an
+  IPO's proceeds are); the Crown principal is upstream's loan and moves through `CmdIncreaseLoan()` /
+  `CmdDecreaseLoan()`.
 * It books `EXPENSES_OTHER` through `SubtractMoneyFromCompany` (under a `_current_company` backup), so the
   finance window shows it under "Other", records the ledger, and for operating categories adds to
   `cur_economy.income` (OperatingIncome) or `.expenses` (OperatingExpense; negative = cost). Routing is
@@ -263,12 +278,13 @@ nothing jumps at a phase boundary.
 | `GetBaseInterestRate()` | per year, 525 = 5.25 % | 2–10 % | Multiples of 25 bp; moves ±25 bp or holds each month, so it lags: highest late in a boom |
 | `GetMarketPriceEarningsMultiple()` | P/E, 110'000 = 11× | 5×–18× | Fair price = `ApplyBasisPoints(annual_earnings, multiple, …)`. Targets 11/13/16/8/6× |
 | `GetDemandFactor()` | 10'000 = 100 % | 80–120 % | Averages ~99.5 % over a cycle |
+| `GetCreditAppetite()` | 10'000 = 100 % | 50–125 % | How freely banks lend (scales the Union and Meridian limits). Targets 115/110/85/75/70 %; lags (1/6 of the gap a month, at most 5 %), so it is still falling late in a boom and still low early in a recovery. Averages per phase: 105/110/92/78/72 % |
 
 * Values change only on the first economy day of a month, in the climate's `economy_month` (after all
   upstream monthly timers and after the ledger). A subsystem listed after the climate sees the new
   month's values in its own `economy_month`.
 * Off (either setting): every query returns `CLIMATE_NEUTRAL_STATE` — Expansion, 5 %, 12×, exactly 100 %
-  — and the climate does not advance. `corporate.business_cycle` is `NewgameOnly`: it cannot flip during a game.
+  demand and credit appetite — and the climate does not advance. `corporate.business_cycle` is `NewgameOnly`: it cannot flip during a game.
 * Upstream's recession: while simulated, `HandleEconomyFluctuations()` returns at once and the climate sets
   `_economy.fluct` every month, so `EconomyIsInRecession()` is true exactly in a Depression **if** upstream's
   "Recessions" setting (`difficulty.economy`, default off) is on. Recession does not count (see
@@ -279,7 +295,11 @@ nothing jumps at a phase boundary.
 * Phase news: `NewsType::Economy`; the Depression text says whether production is halved.
 * Debug level 1: the climate of a new game, after load, every phase change, and one line per year.
 * M4 (leading indicators, crises) can hook into `AdvanceClimate()` in `climate.cpp`; the pure step is
-  `AdvanceClimateMonth()` in `climate_calc.cpp`.
+  `AdvanceClimateMonth()` in `climate_calc.cpp`. A credit crunch overrides the credit appetite's
+  target there (or clamps `GetCreditAppetite()`); the banks read nothing else of the climate but the
+  base rate.
+* The appetite was added with `CSV_BANKING`: an older savegame starts it at its phase's target. Each
+  month draws five random numbers now (one more than M1), so a seed gives another game than in M1.
 
 ## Stock exchange (`stock_func.h`, `stock_cmd.h`)
 
@@ -309,15 +329,18 @@ profit), the cash it may spend (`GetAvailableMoney`: infinite money counts) and 
 multiple. `src/tests/corporate_stock_market.cpp` drives the model with a small test economy.
 
 **Valuation** (`ValueCompany`): book value = vehicles at sale value (not upstream's 1.5×) + cash −
-loan + shareholdings at the issuers' stored *fair values*; fair equity = book value + 60 % ×
+total debt (`CompanyFundamentals::debt` = `GetCompanyTotalDebt()`: every bank's loan, M2) +
+shareholdings at the issuers' stored *fair values* — the balance sheet's net assets; fair equity = book value + 60 % ×
 max(trailing earnings, 0) × multiple; per share at least one penny. A **private** (unlisted)
 company is worth the same less `STOCK_PRIVATE_COMPANY_DISCOUNT` (5 %) of the earnings value
 (`GetPrivateEquityValue()`; per share `GetPrivateValuePerShare()`, may be zero): the book value counts
 in full, so a dividend out of a private company or an injection into it leaves the founder's net
 worth unchanged, and a listing gains the founder at most the discount while its IPO discount and fee
 dilute: listing is a trade-off, not a jump of the score. The multiple is the climate's
-P/E adjusted by the profit trend (±20 %), the dividend record and `ValuationInputs::credit_adjustment` /
-`reputation_adjustment` (0 until M2/M5). The **dividend record** bonus is 8 % × min(streak, 12) / 12 ×
+P/E adjusted by the profit trend (±20 %), the dividend record, the credit rating
+(`ValuationInputs::credit_adjustment` = `CompanyFundamentals::credit_adjustment`, from
+`GetCompanyCreditValuationAdjustment()`: AAA +5 % … BBB 0 … CCC −12 % … D −35 %) and
+`reputation_adjustment` (0 until M5). The **dividend record** bonus is 8 % × min(streak, 12) / 12 ×
 min(average payout ratio, 50 %) / 50 % (`GetDividendRecordAdjustment()`): three years of paying out
 half the earnings earn it in full; a token dividend (payout ≈ 0) earns ≈ 0. A cut or a miss ends the
 record (bonus gone) and is market news (below); there is no separate penalty any more, whose
@@ -391,7 +414,9 @@ no broken invariant.
   months apart. The volumes renew in the stock exchange's `economy_month`, before the finance
   directors trade.
 * Dividends: paid at the quarter in company order; founder → fortune, public → out, companies →
-  `DividendsReceived`; unaffordable → missed (record ends, −5 % sentiment). **Only out of profits**:
+  `DividendsReceived`; unaffordable → missed (record ends, −5 % sentiment). A company **in arrears**
+  with a bank pays none: the quarter misses a declared dividend (`DividendResult::in_arrears`, its own
+  advice) and a dividend above zero is refused (`StockRefusal::InArrears`; the dividend range is 0–0). **Only out of profits**:
   `StockIssuer::retained_earnings` = operating profit retained each quarter (upstream's quarterly
   profit with the exchange's profit adjustments, `RetainQuarterProfit()` at the start of the
   quarter month) − dividends paid; share issues, injections and loans never enter it. Setting a
@@ -533,6 +558,223 @@ false` in its `openttd.cfg`). Logs and saves are in `build/stock_scenario/runs/`
 company ids as in the company list; `max` takes the largest amount allowed now). An M1-A save prints
 `Stock: N companies without stock data start unlisted` at debug level 1.
 
+## Banking and credit (`bank_func.h`, `credit_func.h`, `bank_cmd.h`)
+
+| File | Role |
+|------|------|
+| `credit_type.h` | Grades AAA…D, the five score components, `Lender`, `DebtKind`/`DebtPosition`, `CompanyAccounts` (the game's figures), `CompanyBalanceSheet`, `CreditAssessment`, `CreditRecord` (the saved rating) |
+| `credit_balance.h` | Component weights and scales, grade thresholds, hysteresis, arrears grade and grace, spreads, valuation adjustments, newcomer seasoning |
+| `credit_calc.h/.cpp` | **Pure**: balance sheet totals (debt, net debt, net assets = book value, asset value, earnings before interest, interest cost), `AssessCredit()`, `ReviewCreditGrade()`, `CapCreditGradeForArrears()`, the levers (`GetCashForCreditUpgrade()`, `GetRepaymentForCreditUpgrade()`) |
+| `bank_type.h` | `BankAction`, `BankRefusal`, `BankFacility`, `CompanyCredit` (one company's state), `CreditContext`, `BankRequest`/`BankQuote`/`BankPreview`, `BankCashFlow`/`CreditEvent`/`BankSettlement`, the query structs `BankRate`, `BankLimit`, `BankCovenantStatus`, `BankFacilityTerms` |
+| `bank_balance.h` | **One `LenderProfile` per bank** (the banks differ only here), the Crown margin (`CROWN_REFERENCE_BASE_RATE`) |
+| `bank_calc.h/.cpp` | **Pure**: rate build-up, appetite and grade factors, ceilings, a month's interest from the daily balances, covenant status |
+| `credit_market.h/.cpp` | **The model** `CreditMarket`: every company's facilities, interest record and rating; balance sheet assembly; Quote/Execute/Preview of draws and repayments; daily accrual; the monthly and quarterly work; mergers and write-offs; `FindInconsistency()`. No game access |
+| `bank.cpp` + `bank_base.h` | **The shell**: gathers `CompanyAccounts` (on the stock exchange's gather of the fundamentals), the `CreditContext`; applies settlements (interest via `BookCorporateLoanInterest()`, Union/Meridian principal via the ledger, Crown principal via upstream's loan commands); lifecycle, timers, the log |
+| `bank_cmd.h/.cpp` | `CMD_BANK_FACILITY` |
+| `bank_query.cpp`, `credit_query.cpp` | Queries of `bank_func.h`, `credit_func.h` |
+| `bank_news.cpp` | The newspaper of credit: arrears, default, cure, a call (public); a line cut, a rating change (advice) |
+| `bank_console.cpp` | Developer console command `bank` |
+
+**Model.** Every company has one facility at each of the three banks. A facility holds the
+principal (`drawn`, unpaid interest included), the overdue part (`arrears` ⊆ `drawn`), a committed
+`line` with its `review_months`, a principal `due` within `due_months` (the excess over a cut line,
+or a called loan), `called`, the daily accrual `balance_days` and this month's `rate`. The Crown
+Savings Bank's principal is upstream's `Company::current_loan` (the model keeps only its accrual and
+rate). The rating (`CreditRecord`) and the interest paid per quarter (`interest_paid`, aligned with
+upstream's quarters) complete `CompanyCredit`. Draws and repayments are quote/execute pairs as on
+the exchange; `Execute()` applies the quote and reviews the rating (a draw with
+`CreditReviewKind::Borrowing`, which can only lower the grade, so repaying before a review and
+borrowing again after it gains nothing). The monthly work (`RunMonth()`, first day of a month, after
+the climate moved): charge the month's interest = the average daily balance × a twelfth of the
+month's rate, rounded up (a bank that charges into an overdraft — the Crown — takes it all, the
+others what the available cash covers; the rest is added to the principal and overdue), collect
+what is due (deadlines, then arrears) from the available cash, update the arrears (review on start,
+cure, default), set the new month's rates (`Reprice()`: base + margin + the spread of the current
+grade), review the lines whose year is up. The quarterly work (`RunQuarter()`, after the dividends):
+review every rating, then every bank's covenants. A merger of the stock exchange moves every facility
+to the acquirer (`TransferDebts()` from `AbsorbCompany()`, next to `current_loan`); a bankruptcy
+sale and a deletion write the debts off (`WriteOff()`), as upstream's loan is lost.
+
+**Balance sheet = stock fundamentals + breakdown.** One gather: the stock exchange's
+`GatherCompanyFundamentals()` (vehicles at sale value, cash, eight quarters of profit) is the base
+of `CompanyAccounts`; the bank shell adds the shareholdings at fair value, the retained earnings,
+the running costs and upstream's loan and limit; the model adds every bank's debt with its rate
+and arrears and the interest record. The stock exchange's `CompanyFundamentals::debt` is the total
+debt (`GetCompanyTotalDebt()`), so its book value is exactly the balance sheet's net assets (a shell
+test compares them). Earnings are the exchange's corrected profits (`GetStockCorrectedProfits()`:
+without its own flows, with absorbed companies) — so cross-dividends between colluding companies
+lift neither the rating nor the asset value — plus the interest of the same quarters for the
+earnings before interest. Bonds and loans between companies join as further `DebtPosition`s (a
+`DebtKind` each); `GetTotalDebt()` and the rating read the list.
+
+**Rating.** Score 0–1000 = Σ components, each its weight × where its measure lies between "worst"
+and "best" (linear): leverage 350 (net debt / asset value: full ≤ 5 %, none ≥ 60 %; asset value =
+vehicles + shareholdings + 4 years of earnings before interest; cash is set against the debt),
+interest cover 250 (EBIT / this month's interest cost a year: none ≤ 1×, full ≥ 8×), profit trend
+150 (EBIT year on year: none ≤ −30 %, full ≥ +20 %; losses earn nothing), liquidity 100 (months of
+running costs that cash and the banks' remaining lending cover: full ≥ 6), track record 150
+(quarters of accounts, full after 20; scaled by months since arrears / 36, nothing while in
+arrears). "Nothing to measure" (no debt, no interest, no running costs) scores in full. Until 8
+quarters of accounts every component but the track record is blended with a newcomer's fraction
+(60/60/50/50 %) in proportion to the quarters known, so every new company starts at 485 (BB) and
+moves smoothly to its real grade. Grades: AAA ≥ 850, AA ≥ 750, A ≥ 650, BBB ≥ 550, BB ≥ 450,
+B ≥ 350, CCC ≥ 250, CC ≥ 150, C below; **D only for a default**. Reviews (quarterly; and on every
+credit event: draw, repayment, arrears start/cure/default, a call) move the grade only when the
+score leaves the band by more than 20 points (hysteresis); a draw can only lower it. In arrears the
+grade is C at best, D once the arrears are 3 months old. The query (`GetCreditRating()`) returns the
+last review's components (they add up to its score), today's assessment with each measure's state
+and seasoning, the scores at which the next review upgrades or downgrades, the cash and the
+repayment that would earn the better grade now, the spread, the valuation adjustment, the arrears.
+`GetCreditComponentLeverString()` says in words what moves each component.
+
+*Borrowing never raises the score* (proved in `corporate_bank_market.cpp`, "a draw never raises the
+rating", over random companies): leverage counts net debt (borrowed cash offsets its debt),
+liquidity counts cash plus what the banks would still lend (`GetBorrowingCapacity()`: the Crown
+headroom plus the most the other banks lend together, filled in order of their ceilings — a draw
+lowers it by at least the amount), and the interest cover can only fall.
+
+**Banks** (`_lender_profiles`; plan §5.3, numbers §11):
+
+| | Crown Savings Bank | Union Commercial Bank | Meridian Capital |
+|-|--------------------|----------------------|------------------|
+| Limit | upstream's maximum loan, its own loan | total debt ≤ 40 % of asset value × appetite × grade factor; its own loan ≤ its committed line | total debt ≤ 60 % of asset value × appetite (×1.5 sensitivity) × grade factor |
+| Lends from | anyone, also in arrears | BB (75 %), BBB 90 %, A+ 100 % | CCC (75 %), B 90 %, BB+ 100 % |
+| Rate | base + (interest setting − 5.25 %), at least 0.5 % | base + 2 % + spread | base + 5 % + spread |
+| Line | — | opened by the first draw at the offer; reviewed every 12 months to the offer then; an excess is due in 6 months | none (offer only) |
+| Covenants | — | — | grade ≥ CCC, leverage ≤ 70 %; a breach calls the loan: all due in 3 months |
+| Shortfall | charged into the overdraft (as upstream; never arrears) | arrears | arrears |
+
+Spreads AAA 0 … CCC +8 % … D +15 %. The ceilings are on the **total** debt, so the banks cannot be
+stacked beyond the highest (Crown aside); cash is not in the asset value, so borrowed cash does not
+raise what may be borrowed. A Meridian draw after which the company's own review would break the
+grade covenant is refused (`BreachesCovenant`); a Crown or Union draw is not, but its preview says
+`loan_called`. A full repayment to Union or Meridian settles the interest accrued so far (so a loan
+repaid in full leaves nothing to fall into arrears); the Crown charges monthly, as upstream.
+
+**Crown = upstream's loan.** Same commands (`CmdIncreaseLoan`/`CmdDecreaseLoan`, scripts, the
+finance window's buttons) and the banks' command; same limit; the model's quote applies upstream's
+rules (steps of `LOAN_INTERVAL`, maximum loan; a shell test compares every amount with upstream's
+command). Interest: `CompaniesPayInterest()` charges none while banking is on (tagged hook); the
+bank accrues the loan **and the overdraft** daily and charges them monthly at Crown's rate as
+`EXPENSES_LOAN_INTEREST`: the finance window shows all bank interest in its "Loan Interest" row and
+its rate line shows the Crown rate ("x.xx% (variable)"); upstream counts it in the quarter's
+expenses once, the ledger records it (`BankInterest`) without a second earnings delta. The "Loan"
+line of the finance window stays upstream's loan (the Crown's). The margin: the base rate averages
+about 5.1 % over a cycle, so Crown = base − 3.25 % with the default 2 % setting (floor 0.5 %), which
+averages 2.07 % (2.9 % / 3.9 % for 3 % / 4 %; test "Crown rate averages upstream's"); it runs from
+0.5 % in a slump to 5.75 % late in a boom.
+
+**Arrears (first rung of the insolvency ladder).** Missed interest, an excess unpaid at its
+deadline, a called loan unpaid at the end of its notice: the shortfall is overdue (`arrears`), the
+record notes `arrears_since` and counts `arrears_months`; the grade falls to C (D after 3 months);
+the company borrows nothing but the Crown loan and pays no dividends; the newspaper reports it.
+Every month the banks collect overdue amounts from the available cash; any repayment pays them
+first. Cured when nothing is overdue: news, rating review, the track record restarts from zero.
+*With upstream's bankruptcy*: unchanged. `CompanyCheckBankrupt()` counts months in which
+`money − current_loan < −max_loan` (the Crown loan only); the fork banks never push cash below zero
+(they collect only available cash), so arrears alone never start upstream's countdown, and a
+company in arrears with positive cash is never bankrupt; the Crown interest (charged into the
+overdraft, as upstream) can. Upstream's sale at month 7 is priced without any debt
+(`CalculateCompanyValue(c, false)`); the buyer inherits no bank debt (written off with
+`WriteOff()`, logged), nor does a deletion's. M2-B replaces this: arrears beyond grace (D) →
+restructuring → liquidation.
+
+**Commands.** `CMD_BANK_FACILITY(BankAction action, Lender lender, Money amount)`: `Draw` or
+`Repay` at any bank; the quote (`QuoteBankAction()`, same in both runs) validates everything;
+returns zero cost (money moves through the ledger; the Crown principal through upstream's command,
+whose rules the quote applied). Errors: `GetBankRefusalMessage()`; the steps, the maximum loan, the
+cash and the limit carry their amount.
+
+**Queries.** `bank_func.h`: `IsBankingEnabled()`, `GetCompanyTotalDebt()`, `GetCompanyBankDebt()`
+(non-Crown), `GetCompanyArrears()`, `IsCompanyInArrears()`, `GetCompanyMonthlyInterest()`,
+`GetBankRateCharged()`, `GetBankFacilityTerms()` (eligibility and why not, `BankLimit` — asset value,
+advance, appetite and grade factors, ceiling, other debt, line, limit —, drawn, available, arrears,
+`BankRate` now — base, margin, spread, floor —, the rate charged this month, the monthly interest,
+`BankCovenantStatus` with headroom in grades and in net debt, review and due months and dates,
+called), `QuoteBankAction()`, `PreviewBankAction()` (after: drawn, total debt, available, monthly
+interest of every facility, grade and score of the review, arrears, a call it provokes),
+`GetBankActionRange()` (whole steps; empty with the reason), `GetBankRefusalReason()` (a sentence with
+the bank's own rules), `GetLenderNameString()`. `credit_func.h`: `GetCompanyBalanceSheet()`,
+`GetBalanceSheetSummary()`, `GetCreditRating()`, `GetCompanyCreditGrade()`,
+`GetCompanyCreditValuationAdjustment()`, `GetCreditComponentNameString()`,
+`GetCreditComponentLeverString()`. Valuing queries take a `StockQueryBasis` as the exchange's do.
+
+**Debt is debt everywhere** — every consumer of upstream's loan was found by `git grep current_loan`:
+upstream's company value, hostile takeover price and performance rating (tagged hooks), the stock
+exchange's book value, fair value and merger preview (`CompanyFundamentals::debt`), the finance
+directors' spare cash, short-of-capital test and merger cost (`GetCompanyTotalDebt()`), the rating.
+Left on upstream's loan on purpose: the bankruptcy check (see above), the finance window's "Loan"
+line and buttons, the script API (`ScriptCompany::GetLoanAmount()`: the Crown loan, which scripts
+manage), the admin port, the console's `companies`.
+
+**Off** (`corporate.banking`, new-game only, default on; or the corporate layer off): upstream's loan
+works as in stock OpenTTD (its own interest), every bank action is refused (`BankingDisabled`), the
+rating is the neutral BBB (no valuation adjustment), the debt is upstream's loan, no periodic work.
+
+**Saves**: `CPBK` (per company: facilities by bank, overdraft accrual, interest record, grade, score,
+components, reviewed, months since arrears, arrears months and start), `CSV_BANKING` (also the
+climate's appetite). A stock or older fork savegame keeps its loan as the Crown loan, has no other
+facilities, estimates the interest record from upstream's last two years of `EXPENSES_LOAN_INTEREST`,
+and is rated from the game state (deterministic, from saved state only); a complete savegame loads
+unchanged.
+
+**Diagnostics** (debug level 1): `Credit: company N first rated BB, score 485`; one line per credit
+event, `Bank: company N <bank>: draws|repays|line opened|line reviewed|line cut|loan called|payment
+missed <amount>; owes … at …, line … (review in … months), … due in … months, called, … overdue,
+total debt …, arrears …`, `Bank: company N: arrears|default|arrears cured …`, `Credit: company N
+rated BB (was BBB), score …`, `Bank: company N takes over the bank debt of company M`; once a year
+`Credit YYYY: company N <grade> score S (leverage p/350 (x%), interest cover …, profit trend …,
+liquidity …, track record …); debt crown … at …, union …, meridian …, total …; interest paid last 4
+quarters …; arrears …`. Level 2: every quarterly review, the loaded state (`Bank loaded: …`).
+`grep -a "Credit 19\|Credit 20" newgame.log` gives the yearly lines.
+
+**Finance directors (minimum change).** They see the total debt (spare cash, short of capital,
+merger cost) and the arrears (`DirectorOwnCompany::arrears`: a company in arrears *needs cash*, sells
+investments for at least the arrears, and its dividend is cut — the exchange's dividend range is
+0–0). The variable interest is in the operating costs that size the reserve. They never borrow from
+Union or Meridian (script AIs keep using the Crown loan through upstream's commands), so an AI company
+gets into arrears only by inheriting a borrower in a merger. *For director v2*: everything a borrowing
+rule needs is a query — `GetBankFacilityTerms()` (available, rate, covenant headroom, review date),
+`PreviewBankAction()` (the grade after and whether a bank calls), `GetBankActionRange()`,
+`GetCreditRating()` (`cash_for_upgrade`, `repayment_for_upgrade`), `GetCompanyMonthlyInterest()`;
+borrow through `CMD_BANK_FACILITY` like any other director action.
+
+*Soaks* (M2-A: 45 years, seeds 4242, 1234 and 777, an 8×8 map, four named AIs — WrightAI,
+CluelessPlus, NoNoCAB, CluelessPlus —, banking on and off; `Credit YYYY` lines). Every new company
+starts BB; in the first decade the grades spread from B to AAA as the AIs build (1950s: 81 AAA, 6
+AA, 3 A, 4 BBB, 9 BB, 5 B company-years over the three seeds); once seasoned, a script AI carries
+at most the Crown loan against earnings many times larger and is AAA (scores 890–1000, the profit
+trend moving them with the cycle within the grade); the exceptions are failing or newly founded
+AIs (B, CCC, CC: an AI in a freed slot that never earns sits at CC with its Crown loan). No AI uses
+Union or Meridian (the directors do not borrow yet), so none was ever in arrears: the spread of
+grades and the rungs of the ladder come with companies that lever up — players now, director v2
+next. The Crown rate in January of each year averaged 1.85 %, 2.27 % and 2.22 % (target 2 %): 0.5 %
+in a recovery, ~1.9 % in an expansion, ~4.2 % in a boom, ~3.3 % in a recession (the base rate lags)
+and ~1.1 % in a depression. Script AIs repay and re-borrow the Crown loan as before (between 0 and
+the maximum). Nobody went bankrupt with banking on (0/0/0; off: 0/1/0); the founders' final net
+worths are of the same order either way (the games diverge from the first month: the climate draws
+one more random number).
+
+**How to test.** `./build/openttd_test.exe "[corporate]"`: `corporate_credit.cpp` (the rating's pure
+formulas: totals, boundaries of every component, grades, explainability over random inputs,
+monotonicity, young companies, hysteresis and stability on noise, levers, the share valuation),
+`corporate_bank_market.cpp` (the model with a test economy: the Crown as upstream's loan, rate
+build-up, limits, interest on the daily balance and its settlement at payoff, review and line cut
+with the excess overdue, covenant breach and call into default and cure, missed interest, a draw
+never raising the rating, overflow, mergers, the Crown rate over 10,000 years of cycles, and a
+prudent and an over-leveraged company through a cycle; every month checks the interest charged
+against the test's own record of the daily balances: paid + capitalised = expected, exactly),
+`corporate_bank_shell.cpp` (the command against upstream's loan commands, interest as upstream's
+loan interest counted once, total debt in every consumer, the rating's effect on the multiple,
+arrears stopping dividends, banking off), `corporate_climate.cpp` (the appetite). In a real game:
+`sh dev/bank_scenario.sh` (BANK SCENARIO OK; needs WrightAI in `build/bank_scenario/ai`; about 10
+seconds): three years of AIs, then company 2 borrows all Union and Meridian lend and its cash is
+given away each month — missed interest, arrears, C, Meridian's call, default (D), the Union review
+cutting the line a year later —, company 3 borrows from and repays the Crown through the banks'
+command, then (infinite money standing in for a rich founder) company 2 repays everything and is
+cured; save → load → save gives an identical dump. By hand: `bank` in the console (`bank info`,
+`bank draw <company> crown|union|meridian <amount>|max`, `bank repay … <amount>|all|overdue`).
+
 ## Finance director (`finance_director_func.h`)
 
 Script AIs know nothing of the corporate layer; every AI company gets a built-in finance director
@@ -589,8 +831,9 @@ only when the retained earnings cover four quarters of it (`DIRECTOR_DIVIDEND_CO
 the yield is at least 1 % (a token dividend earns no record). Issues: not while the sentiment is more
 than 5 % below neutral (the issue would be priced off the cool settled price).
 
-**Spare cash** = cash − loan − reserve, the reserve being half the maximum loan or two quarters of
-operating costs, whichever is more. Borrowed money is never spare: script AIs sit on large loans
+**Spare cash** = cash − total debt (every bank's, `GetCompanyTotalDebt()`) − reserve, the reserve
+being half the (Crown) maximum loan or two quarters of operating costs (the variable interest
+included), whichever is more. Borrowed money is never spare: script AIs sit on large loans
 while they build. The review's budget starts at the spare cash less the next quarter's dividend;
 every purchase, buyback and merger (net of the target's cash and loan) comes out of it. A company
 is *short of capital* with negative spare cash and at least 75 % of its maximum loan used (it lists
@@ -798,20 +1041,21 @@ the long-name check renames the human company.
 dedicated server and a headless client on this machine play two network games.
 1. *directors*: a new game with four script AIs and their finance directors; the client founds a
    company of its own and, from a monthly console script, trades shares (`stock buy me …`), tries a
-   dividend (refused: no profits yet) and an injection, all through the network. 4 years
-   (`MP_YEARS`).
+   dividend (refused: no profits yet) and an injection, and borrows from and repays the Crown
+   Savings Bank (`bank draw me crown …`), all through the network. 4 years (`MP_YEARS`).
 2. *human*: the server loads `build/gui_scenario/gui.sav` (one made by an older build is migrated
    on the server's load, and the client gets the migrated map); the client joins as a spectator and the
    server moves it into the listed human company (`move 2 1`: upstream admits a client to a company
    only with its key on the company's allow list, and a single-player company's list is empty),
-   which then posts its capital actions and trades; the directors are switched on. 2 years.
+   which then posts its capital actions and trades and draws on and repays all three banks; the
+   directors are switched on. 2 years.
 
 **Verdict.** Both processes run at desync debug level 1 (upstream's `commands-out.log`, see
 `docs/debugging_desyncs.md`). Upstream's client disconnects on a random-state mismatch (`sync_err`).
 The corporate layer adds `msg: <date>; <fract>; corporate state <hash>`, written once per economy
 day by every process (`LogCorporateStateDigest()` in `CorporateOnStateGameLoopEnd()`): an FNV-1a
 hash of `DescribeCorporateState()`, the dump of every subsystem (`CorporateSubsystem::dump`:
-ledger, climate, stock market, directors). A difference that leaves the random generator alone (a
+ledger, climate, stock market, banks, directors). A difference that leaves the random generator alone (a
 trade on other terms, another valuation) shows there too. The check passes when the client played
 to the server's last day, without a sync error, with the same digest every day. `MP_DESYNC_LEVEL=2`
 also writes the full dump on the first day of every month (`corporate …` lines): diff them to find
@@ -878,11 +1122,21 @@ reload during the game.
 * Debug levels used: 0 = data damage (also a broken invariant of the stock market, a director's
   command failing after its quote was accepted), 1 = lifecycle (company founded/removed/merged,
   after load, a director's personality), the climate (phase changes, one line per year), the stock
-  exchange (every action, threshold crossing, missed dividend, one line per company per year) and
+  exchange (every action, threshold crossing, missed dividend, one line per company per year),
+  the banks (every credit event, a company's first rating, one line per company per year) and
   the finance directors (every action with its reason, a refused action, one line per company per
-  year), 2 = loaded ledger summary, full stock dump and director state per company, paid
-  dividends, 4 = every ledger flow, 5 = periodic dispatch, 6 = per subsystem.
+  year), 2 = loaded ledger summary, full stock dump, bank state and director state per company,
+  every quarterly rating review, paid dividends, 4 = every ledger flow, 5 = periodic dispatch, 6 = per subsystem.
 * With `-c <cfg>` the personal directory is the config file's directory (the smoke run relies on it).
+* The banks' interest accrues on the balance at the start of each economy day; the first day of a
+  month accrues into the month that ends (its economy DAY timer runs before the MONTH timer), and
+  `TimerGameEconomy::days_since_last_month` is that month's length when the month's work runs. A
+  draw made on the first of a month (before the day's timers, e.g. from a scheduled script) pays one
+  day of interest in the closing month.
+* Scripted test scenarios must not depend on an AI's wealth: any change to the economy (interest,
+  the climate's random draws) changes every AI's history. `corporate money <company> <amount>`
+  (upstream's money cheat) makes a company rich for a test; leaving `difficulty.infinite_money` on
+  lets the script AIs build without limit and run every company into the red.
 * `ResizeWindow()` with a delta that is not a multiple of the window's resize step asserts: resize
   by whole `w->resize.step_height` rows, as dragging the resize box does.
 * Scheduled console scripts (`schedule on-next-calendar-month`) run **inside the game loop**, where
@@ -939,6 +1193,7 @@ cd $W && /path/to/build/openttd.exe -vnull:ticks=810300 -snull -mnull -g -G 4242
 cmd.exe //c "dev\\smoke.cmd 25 4242"
 grep -a "Director\|Stock: stake of\|merges\|misses\|refused" build/smoke/newgame.log
 sh dev/stock_scenario.sh                               # STOCK SCENARIO OK; needs WrightAI in build/stock_scenario/ai
+sh dev/bank_scenario.sh                                # BANK SCENARIO OK; needs WrightAI in build/bank_scenario/ai
 sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~5 min): same seed twice, and play-through
                                                        # versus save -> load in the middle, must end in identical states
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK

@@ -12,9 +12,10 @@
  * Used by dev/gui_screens.sh (visual checks), dev/gui_scenario.sh and headless crash tests. "view"
  * switches the local company as upstream's "switch company" cheat does; "rename" and "give" post
  * upstream's real rename and give-money commands as a company (single player only, like the
- * "stock" command); "found" gives a spectator a new company, as loading a single-player game
- * without one does (dev/stock_scenario.sh needs it after the local player was taken over). Nothing
- * else touches game state.
+ * "stock" command), "money" upstream's money cheat (a rich raider for dev/stock_scenario.sh);
+ * "found" gives a spectator a new company, as loading a single-player game without one does
+ * (dev/stock_scenario.sh needs it after the local player was taken over). Nothing else touches
+ * game state.
  */
 
 #include "../stdafx.h"
@@ -26,11 +27,13 @@
 #include "../company_base.h"
 #include "../company_cmd.h"
 #include "../company_func.h"
+#include "../company_gui.h"
 #include "../console_func.h"
 #include "../console_internal.h"
 #include "../core/backup_type.hpp"
 #include "../core/string_consumer.hpp"
 #include "../gfx_func.h"
+#include "../misc_cmd.h"
 #include "../network/network.h"
 #include "../openttd.h"
 #include "../screenshot.h"
@@ -219,6 +222,8 @@ static std::vector<TourStep> BuildTour(const std::string &prefix)
 		for (StockOrder order : {StockOrder::Ipo, StockOrder::Issue, StockOrder::Buyback, StockOrder::Inject, StockOrder::Dividend}) {
 			add(fmt::format("order_{}", STOCK_ORDER_NAMES[to_underlying(order)]), [own, order] { ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, own), own, order); });
 		}
+		/* Upstream's finance window, whose loan interest line shows the Crown Savings Bank's variable rate. */
+		add("finances", [own] { ClearTourScreen(); ShowCompanyFinances(own); });
 	}
 	if (rival != CompanyID::Invalid()) {
 		add("shares_rival", [rival] { ClearTourScreen(); ShowCompanySharesWindow(rival); });
@@ -288,7 +293,8 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
 	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
-	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>    one company gives money to another, as players can (single player)");
+	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (single player); max: its cash beyond its loan");
+	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
 	IConsolePrint(CC_HELP, "  corporate speed <percent>                     game speed, as fast forward sets it (also on a network server; 0 = as fast as it goes)");
 }
@@ -426,12 +432,33 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		if (!Command<CMD_RENAME_COMPANY>::Post(STR_ERROR_CAN_T_CHANGE_COMPANY_NAME, std::string{argv[3]})) IConsolePrint(CC_ERROR, "Command failed (names have at most 31 characters).");
 		return true;
 	}
+	if (verb == "money" && argv.size() >= 4) {
+		/* Upstream's money cheat, as the cheat window posts it: a sandbox for test scenarios that need a rich company. */
+		const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[2]);
+		const std::optional<int64_t> money = ParseInteger<int64_t>(argv[3]);
+		if (!company.has_value() || !money.has_value() || _networking) {
+			IConsolePrint(CC_ERROR, "Usage: corporate money <company> <money> (single player).");
+			return true;
+		}
+		AutoRestoreBackup cur_company(_current_company, *company);
+		if (!Command<CMD_MONEY_CHEAT>::Post(Money{*money})) IConsolePrint(CC_ERROR, "Command failed.");
+		return true;
+	}
 	if (verb == "give" && argv.size() >= 5) {
 		const std::optional<CompanyID> from = ParseCorporateConsoleCompany(argv[2]);
 		const std::optional<CompanyID> to = ParseCorporateConsoleCompany(argv[3]);
-		const std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
+		std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
+		/* "max": the most upstream lets a company give, its cash beyond its loan (CmdGiveMoney()). */
+		if (argv[4] == "max" && from.has_value()) {
+			const Company *c = Company::Get(*from);
+			money = static_cast<int64_t>(c->money - c->current_loan);
+			if (*money <= 0) {
+				IConsolePrint(CC_INFO, "Company {} has nothing to give.", from->base() + 1);
+				return true;
+			}
+		}
 		if (!from.has_value() || !to.has_value() || !money.has_value()) {
-			IConsolePrint(CC_ERROR, "Usage: corporate give <company> <company> <money>.");
+			IConsolePrint(CC_ERROR, "Usage: corporate give <company> <company> <money>|max.");
 			return true;
 		}
 		AutoRestoreBackup cur_company(_current_company, *from);

@@ -72,6 +72,32 @@ void CorporateOnAfterLoad();
 Money CorporateGetShareholdingsValue(CompanyID company);
 
 /**
+ * Get what a company owes the corporate banks besides upstream's loan (Company::current_loan, the
+ * Crown Savings Bank's loan). Called from CalculateCompanyValue(), CalculateHostileTakeoverValue()
+ * and UpdateCompanyRatingAndValue(), so upstream's company value, takeover price and performance
+ * rating see the company's total debt.
+ * @param company The company.
+ * @return The debt; zero while banking is off.
+ */
+Money CorporateGetBankDebt(CompanyID company);
+
+/**
+ * Check whether the corporate banks charge the interest of upstream's loan (and of an overdraft).
+ * Called from CompaniesPayInterest(), which then charges none: the Crown Savings Bank charges it at
+ * its variable rate, through upstream's "Loan Interest" expenses.
+ * @return True while banking is on.
+ */
+bool CorporateOwnsLoanInterest();
+
+/**
+ * Get the text of the interest rate line of upstream's finance window while the banks charge the
+ * loan's interest: the Crown Savings Bank's rate this month, which varies.
+ * @param company The company the window shows.
+ * @return The text.
+ */
+std::string CorporateGetLoanInterestRateText(CompanyID company);
+
+/**
  * Check whether upstream's hostile takeover (buying an AI company outright) is blocked. Called from
  * CmdBuyCompany(); bankruptcy sales stay possible.
  * @return True while the stock exchange is open: control is then bought through shares.

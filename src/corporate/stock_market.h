@@ -104,6 +104,7 @@ struct StockCapitalRequest {
 	CompanyFundamentals fundamentals{}; ///< The company's fundamentals now.
 	Money available_cash = 0; ///< Cash the company may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	bool in_arrears = false; ///< Whether the company is in arrears with a bank: it may then declare no dividend.
 };
 
 /** A trade of a company in another company's shares. */
@@ -128,7 +129,8 @@ struct StockMergerRequest {
 struct DividendResult {
 	bool declared = false; ///< Whether the company declared a dividend.
 	bool paid = false; ///< Whether it was paid; false for a missed dividend.
-	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash.
+	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash or for arrears.
+	bool in_arrears = false; ///< Whether the company was in arrears with a bank, which stops every dividend.
 	Money total = 0; ///< Total payout, paid or not.
 	StockSettlement settlement{}; ///< The payments, when paid.
 };
@@ -170,7 +172,7 @@ public:
 	void AdvanceMonth();
 	void ShiftQuarter();
 	void RetainQuarterProfit(CompanyID company, Money profit);
-	DividendResult PayDividend(CompanyID company, Money available_cash);
+	DividendResult PayDividend(CompanyID company, Money available_cash, bool in_arrears);
 	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();
 

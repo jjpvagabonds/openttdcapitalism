@@ -22,9 +22,9 @@
 /** A company's cash position as its director sees it. */
 struct DirectorFinances {
 	Money reserve = 0; ///< Cash the transport business keeps at hand.
-	Money spare = 0; ///< Cash beyond the loan and the reserve, which the director may commit; negative when there is none.
+	Money spare = 0; ///< Cash beyond the total debt and the reserve, which the director may commit; negative when there is none.
 	bool short_of_capital = false; ///< No spare cash, and most of the maximum loan is used: listing or an issue would help.
-	bool needs_cash = false; ///< Short of capital, or less cash at hand than the reserve: investments are sold.
+	bool needs_cash = false; ///< Short of capital, less cash at hand than the reserve, or in arrears: investments are sold.
 	Money shortfall = 0; ///< Cash missing to have no need; zero when there is no need.
 };
 

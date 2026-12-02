@@ -1,4 +1,16 @@
 add_files(
+    bank.cpp
+    bank_balance.h
+    bank_base.h
+    bank_calc.cpp
+    bank_calc.h
+    bank_cmd.cpp
+    bank_cmd.h
+    bank_console.cpp
+    bank_func.h
+    bank_news.cpp
+    bank_query.cpp
+    bank_type.h
     climate.cpp
     climate_balance.h
     climate_base.h
@@ -23,6 +35,14 @@ add_files(
     corporate_text.h
     corporate_toolbar_gui.cpp
     corporate_type.h
+    credit_balance.h
+    credit_calc.cpp
+    credit_calc.h
+    credit_func.h
+    credit_market.cpp
+    credit_market.h
+    credit_query.cpp
+    credit_type.h
     finance_director.cpp
     finance_director_balance.h
     finance_director_base.h

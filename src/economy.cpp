@@ -155,6 +155,7 @@ Money CalculateCompanyValue(const Company *c, bool including_loan)
 
 	/* Add real money value */
 	if (including_loan) value -= c->current_loan;
+	if (including_loan) value -= CorporateGetBankDebt(c->index); // MAGNATE: debt owed to the corporate banks besides upstream's (Crown) loan
 	value += c->money;
 
 	return std::max<Money>(value, 1);
@@ -181,6 +182,7 @@ Money CalculateHostileTakeoverValue(const Company *c)
 	Money value = CalculateCompanyAssetValue(c);
 
 	value += c->current_loan;
+	value += CorporateGetBankDebt(c->index); // MAGNATE: the corporate banks want their money back too
 	/* Negative balance is basically a loan. */
 	if (c->money < 0) {
 		value += -c->money;
@@ -284,6 +286,7 @@ int UpdateCompanyRatingAndValue(Company *c, bool update)
 	/* Generate score for loan */
 	{
 		_score_part[owner][SCORE_LOAN] = _score_info[SCORE_LOAN].needed - c->current_loan;
+		_score_part[owner][SCORE_LOAN] -= CorporateGetBankDebt(owner).base(); // MAGNATE: the performance rating counts the company's total debt
 	}
 
 	/* Now we calculate the score for each item.. */
@@ -833,6 +836,7 @@ static void CompaniesPayInterest()
 		if (available_money < 0) {
 			yearly_fee += -available_money * _economy.interest_rate / 100;
 		}
+		if (CorporateOwnsLoanInterest()) yearly_fee = 0; // MAGNATE: the Crown Savings Bank (corporate/bank.cpp) charges the loan's and the overdraft's interest at its variable rate
 		Money up_to_previous_month = yearly_fee * TimerGameEconomy::month / 12;
 		Money up_to_this_month = yearly_fee * (TimerGameEconomy::month + 1) / 12;
 

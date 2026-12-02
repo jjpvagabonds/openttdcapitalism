@@ -57,6 +57,7 @@
 #include "water_cmd.h"
 #include "waypoint_cmd.h"
 #include "corporate/stock_cmd.h" // MAGNATE: command traits of the stock exchange
+#include "corporate/bank_cmd.h" // MAGNATE: command traits of the banks
 #include "misc/endian_buffer.hpp"
 #include "string_func.h"
 

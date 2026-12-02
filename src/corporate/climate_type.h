@@ -11,7 +11,8 @@
  * All indices are #BasisPoints (1/10000):
  * - base interest rate: per year, 525 = 5.25 %;
  * - market sentiment: the price/earnings multiple, 110'000 = 11 times annual earnings;
- * - demand factor: 10'000 = 100 % = normal demand.
+ * - demand factor: 10'000 = 100 % = normal demand;
+ * - credit appetite: 10'000 = 100 % = banks lend their normal share of a company's assets.
  */
 
 #ifndef CLIMATE_TYPE_H
@@ -49,6 +50,7 @@ struct ClimateState {
 	BasisPoints base_rate; ///< Base interest rate per year (525 = 5.25 %); a multiple of #CLIMATE_BASE_RATE_STEP.
 	BasisPoints price_earnings; ///< Market sentiment: the price/earnings multiple shares should trade at (110'000 = 11 times annual earnings).
 	BasisPoints demand; ///< Demand factor (10'000 = 100 % = normal demand).
+	BasisPoints credit_appetite; ///< How freely banks lend (10'000 = 100 % = their normal share of a company's assets); scales the limits of the asset-based lenders.
 
 	/**
 	 * Compare two climate states field by field.
@@ -64,6 +66,7 @@ struct ClimateMonthRandom {
 	uint32_t base_rate; ///< Decides whether the central bank holds the base rate this month.
 	uint32_t price_earnings; ///< Noise of the market sentiment.
 	uint32_t demand; ///< Noise of the demand factor.
+	uint32_t credit_appetite; ///< Noise of the credit appetite.
 };
 
 #endif /* CLIMATE_TYPE_H */

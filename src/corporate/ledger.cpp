@@ -79,6 +79,31 @@ void TransferCorporateCash(CompanyID payer, LedgerCategory payer_category, Compa
 }
 
 /**
+ * Book interest a company pays on its bank debt (all lenders, the Crown loan and the overdraft
+ * included). It goes through upstream's money path as #EXPENSES_LOAN_INTEREST, exactly as upstream
+ * charged its loan interest: the finance window shows it in its "Loan Interest" row, and upstream
+ * itself adds it to the quarter's expenses, so it lowers the quarterly profit exactly once. The
+ * ledger records it under LedgerCategory::BankInterest. Like upstream's interest it is charged even
+ * when the cash does not cover it; the banks decide beforehand what is paid and what goes into arrears.
+ * @param company The company; must exist.
+ * @param interest The interest paid; not negative.
+ */
+void BookCorporateLoanInterest(CompanyID company, Money interest)
+{
+	assert(Company::IsValidID(company));
+	assert(interest >= 0);
+	if (interest == 0) return;
+
+	{
+		AutoRestoreBackup cur_company(_current_company, company);
+		SubtractMoneyFromCompany(CommandCost(EXPENSES_LOAN_INTEREST, interest));
+	}
+	RecordLedgerFlow(_corporate_ledgers.Get(company), LedgerCategory::BankInterest, -interest);
+
+	Debug(corporate, 4, "Ledger: company {} {} {} (loan interest)", company, GetLedgerCategoryInfo(LedgerCategory::BankInterest).save_key, -interest);
+}
+
+/**
  * Get the corporate ledger of a company.
  * @param company The company; must exist.
  * @return The ledger.

@@ -99,7 +99,7 @@ public:
 		CompanyFundamentals fundamentals;
 		fundamentals.vehicle_value = this->vehicles[company];
 		fundamentals.cash = this->cash[company];
-		fundamentals.loan = this->loans[company];
+		fundamentals.debt = this->loans[company];
 		fundamentals.quarterly_profit = this->profit_history[company];
 		fundamentals.quarters = ACCOUNT_QUARTERS;
 		return fundamentals;
@@ -261,7 +261,7 @@ public:
 	 */
 	DividendResult Dividend(CompanyID company)
 	{
-		const DividendResult result = this->market.PayDividend(company, this->cash[company]);
+		const DividendResult result = this->market.PayDividend(company, this->cash[company], false);
 		if (result.paid) this->Apply(result.settlement);
 		return result;
 	}
@@ -375,7 +375,7 @@ TEST_CASE("Stock market - IPO eligibility and terms", "[corporate]")
 	CHECK(economy.market.QuoteCapitalAction(young).refusal == StockRefusal::AccountsTooShort);
 
 	StockCapitalRequest broke = economy.CapitalRequest(ALPHA, StockCapitalAction::Ipo, 1'000);
-	broke.fundamentals.loan = 2'000'000;
+	broke.fundamentals.debt = 2'000'000;
 	CHECK(economy.market.QuoteCapitalAction(broke).refusal == StockRefusal::BookValueNotPositive);
 
 	CHECK(economy.Capital(ALPHA, StockCapitalAction::Ipo, 526).refusal == StockRefusal::IpoSizeOutOfRange);

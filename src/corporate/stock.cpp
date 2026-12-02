@@ -15,7 +15,9 @@
  */
 
 #include "../stdafx.h"
+#include "bank_func.h"
 #include "climate_func.h"
+#include "credit_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "ledger_func.h"
@@ -77,7 +79,8 @@ static bool IsValuedVehicle(const Vehicle *v)
 }
 
 /**
- * Read a company's accounts: cash, loan and quarterly profits. Vehicles are counted separately.
+ * Read a company's accounts: cash, total debt, quarterly profits and the credit rating's adjustment
+ * of the multiple. Vehicles are counted separately.
  * @param c The company.
  * @return The fundamentals without the vehicle value.
  */
@@ -85,7 +88,8 @@ static CompanyFundamentals GatherAccounts(const Company *c)
 {
 	CompanyFundamentals fundamentals;
 	fundamentals.cash = c->money;
-	fundamentals.loan = c->current_loan;
+	fundamentals.debt = GetCompanyTotalDebt(c->index);
+	fundamentals.credit_adjustment = GetCompanyCreditValuationAdjustment(c->index);
 	fundamentals.quarters = c->num_valid_stat_ent;
 	const size_t known = std::min<size_t>(c->num_valid_stat_ent, STOCK_PROFIT_QUARTERS);
 	for (size_t quarter = 0; quarter < known; quarter++) {
@@ -151,15 +155,15 @@ static void RevalueCompany(CompanyID company)
 }
 
 /**
- * Gather the fundamentals of every company the exchange knows, with a single walk over the vehicles.
- * @return The fundamentals by company; only those of registered companies are filled in.
+ * Gather the fundamentals of every company, with a single walk over the vehicles. Also refreshes the
+ * vehicle values the windows' quotes use (display data).
+ * @return The fundamentals by company.
  */
-static TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID> GatherAllFundamentals()
+CompanyFundamentalsTable GatherAllCompanyFundamentals()
 {
 	const CompanyVehicleValues vehicle_values = GatherAllVehicleValues();
-	TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID> all{};
+	CompanyFundamentalsTable all{};
 	for (const Company *c : Company::Iterate()) {
-		if (!_stock_market.HasCompany(c->index)) continue;
 		all[c->index] = GatherAccounts(c);
 		all[c->index].vehicle_value = vehicle_values[c->index];
 	}
@@ -169,9 +173,9 @@ static TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, Compa
 
 /**
  * Value every company, with a single walk over the vehicles.
- * @param fundamentals Every company's fundamentals (GatherAllFundamentals()).
+ * @param fundamentals Every company's fundamentals (GatherAllCompanyFundamentals()).
  */
-static void RevalueAllCompanies(const TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID> &fundamentals)
+static void RevalueAllCompanies(const CompanyFundamentalsTable &fundamentals)
 {
 	for (const Company *c : Company::Iterate()) {
 		if (_stock_market.HasCompany(c->index)) _stock_market.Revalue(c->index, fundamentals[c->index], GetMarketPriceEarningsMultiple());
@@ -207,6 +211,7 @@ StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalActio
 	if (Company::IsValidID(company)) {
 		request.fundamentals = GatherCompanyFundamentals(company, basis);
 		request.available_cash = GetAvailableMoney(company);
+		request.in_arrears = IsCompanyInArrears(company);
 	}
 	return request;
 }
@@ -262,7 +267,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 		"accounts too short", "book value not positive", "IPO size out of range", "issue allowance exceeded", "cooling-off",
 		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
-		"dividend not covered by profits",
+		"dividend not covered by profits", "in arrears",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }
@@ -494,8 +499,8 @@ void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issu
 
 /**
  * Absorb a target into the acquirer once the shareholders are bought out: the acquirer takes over
- * the target's cash (which may be negative) and its loan, then upstream's acquisition moves
- * everything else and deletes the target.
+ * the target's cash (which may be negative) and all its debts (upstream's loan and the other banks'
+ * facilities), then upstream's acquisition moves everything else and deletes the target.
  * @param acquirer The acquirer.
  * @param target The target.
  */
@@ -510,6 +515,7 @@ static void AbsorbCompany(CompanyID acquirer, CompanyID target)
 	/* Debt changes hands; no money moves. Both loans are multiples of LOAN_INTERVAL, so their sum is too. */
 	a->current_loan += t->current_loan;
 	t->current_loan = 0;
+	TransferCompanyDebts(target, acquirer);
 
 	/* Upstream's acquisition works on behalf of the current company. */
 	AutoRestoreBackup cur_company(_current_company, acquirer);
@@ -818,7 +824,7 @@ static void StockEconomyMonth()
 		RetainQuarterProfits();
 	}
 	_stock_market.AdvanceMonth();
-	if (!IsFirstMonthOfQuarter()) RevalueAllCompanies(GatherAllFundamentals());
+	if (!IsFirstMonthOfQuarter()) RevalueAllCompanies(GatherAllCompanyFundamentals());
 	AdviseStockListing();
 	InvalidateStockWindows();
 }
@@ -828,13 +834,13 @@ static void PayAllDividends()
 {
 	for (const Company *c : Company::Iterate()) {
 		if (!_stock_market.HasCompany(c->index)) continue;
-		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index));
+		const DividendResult result = _stock_market.PayDividend(c->index, GetAvailableMoney(c->index), IsCompanyInArrears(c->index));
 		if (!result.declared) continue;
 		BookStockCashFlows(result.settlement);
 		const SharePrice dividend = _stock_market.Get(c->index).dividend_per_share;
-		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total{}", c->index, result.paid ? "pays" : "misses", FormatLogPrice(dividend), result.total,
-				result.paid ? "" : (result.covered_by_profits ? " (not enough cash)" : " (not covered by its retained earnings)"));
-		if (!result.paid) AdviseMissedDividend(c->index, result.total, dividend, result.covered_by_profits);
+		const std::string_view why = result.paid ? "" : (!result.covered_by_profits ? " (not covered by its retained earnings)" : (result.in_arrears ? " (in arrears with a bank)" : " (not enough cash)"));
+		Debug(corporate, result.paid ? 2 : 1, "Stock: company {} {} a dividend of {} per share, {} in total{}", c->index, result.paid ? "pays" : "misses", FormatLogPrice(dividend), result.total, why);
+		if (!result.paid) AdviseMissedDividend(c->index, result.total, dividend, result.covered_by_profits, result.in_arrears);
 	}
 }
 
@@ -842,7 +848,7 @@ static void PayAllDividends()
 static void StockEconomyQuarter()
 {
 	if (IsStockExchangeEnabled()) PayAllDividends();
-	const auto fundamentals = GatherAllFundamentals();
+	const auto fundamentals = GatherAllCompanyFundamentals();
 	RevalueAllCompanies(fundamentals);
 	InvalidateStockWindows();
 	if (!IsStockExchangeEnabled()) return;

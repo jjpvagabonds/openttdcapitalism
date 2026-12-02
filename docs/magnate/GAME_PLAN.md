@@ -264,13 +264,27 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
 
   | Bank | Character | Limit | Rate | Behaviour |
   |------|-----------|-------|------|-----------|
-  | Crown Savings Bank | conservative | the vanilla max loan | base + 1 % | Available to everyone from day one; never calls the loan. *This is the vanilla loan and the safety net.* |
-  | Union Commercial Bank | relationship lender | up to 40 % of asset value, rating ≥ BB | base + 2 % + rating spread | Annual review; reduces the line when the rating falls |
-  | Meridian Capital | aggressive | up to 80 % of asset value against liens, rating ≥ CCC | base + 5 % + rating spread | Calls loans on covenant breach; seizes collateral quickly |
+  | Crown Savings Bank | conservative | the vanilla max loan | base + (vanilla interest setting − 5.25 %), at least 0.5 % | Available to everyone from day one, also in arrears; never calls the loan. *This is the vanilla loan and the safety net.* |
+  | Union Commercial Bank | relationship lender | total debt up to 40 % of asset value, rating ≥ BB | base + 2 % + rating spread | Committed line, annual review; reduces the line when the rating falls; an excess is due within six months |
+  | Meridian Capital | aggressive | total debt up to 60 % of asset value (80 % against liens, M2-B), rating ≥ CCC | base + 5 % + rating spread | Covenants (rating ≥ CCC, leverage ≤ 70 %); calls the loan on a breach with three months' notice; seizes collateral quickly (M2-B) |
 
-* **Credit rating** (AAA … D), reviewed quarterly and on default events. Score components:
-  leverage 35 %, interest cover 25 %, profit trend 15 %, liquidity 10 %, track record 15 %.
-  The rating window shows each component and what would move it.
+  *As built (M2-A):* the Crown's margin is set so that its rate averages the vanilla interest
+  setting over a cycle (the base rate averages about 5 %, so base − 3.25 % for the default 2 %: from
+  0.5 % in a slump to about 5.75 % late in a boom); the plan's "base + 1 %" would have doubled the
+  vanilla cost of every script AI's loan. Asset value = vehicles at sale value + shareholdings +
+  four years of earnings before interest; the limits apply to the **total** debt (so the banks
+  cannot be stacked) and scale with the climate's credit appetite (Meridian half again as strongly);
+  cash is not an asset to lend against (borrowed cash must not raise what can be borrowed). Rates are
+  re-priced monthly; interest accrues on the daily balance and is charged monthly.
+
+* **Credit rating** (AAA … D), reviewed quarterly and on credit events (draw, repayment, arrears,
+  cure, call). Score components: leverage 35 %, interest cover 25 %, profit trend 15 %, liquidity
+  10 %, track record 15 %. The rating window shows each component and what would move it.
+  *As built (M2-A):* leverage = net debt / asset value; liquidity = months of running costs that cash
+  and what the banks would still lend cover, so borrowing never improves the rating; a new company
+  starts at BB and grows into its measures over two years; grades move only when the score leaves
+  their band by 20 points (no flapping); D is given only for a default (arrears beyond the grace
+  period). A weak rating also lowers the share valuation's multiple (AAA +5 % … D −35 %).
 * **Bonds**: listed companies rated BB or better issue fixed-coupon bonds (5 / 10 / 20 years,
   coupon = base + rating spread + term premium, semi-annual coupons, bullet repayment). Cheap,
   long and not callable — but the principal falls due on a fixed date, possibly in the middle of a
@@ -282,7 +296,10 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   the lender the collateral or a claim convertible into shares. Lending to a weak rival is a
   legitimate takeover strategy.
 * **Insolvency ladder** (replaces vanilla's silent three-quarter countdown):
-  1. **Arrears** — a missed payment starts a three-month grace period; rating drops to C; news.
+  1. **Arrears** — a missed payment starts a three-month grace period; rating drops to C (D once the
+     grace period has passed); news; no dividends and no new credit but the Crown's until paid. The
+     banks collect overdue amounts from the cash as it comes in. *(Built in M2-A; upstream's
+     bankruptcy still works as in vanilla meanwhile, on the Crown loan only.)*
   2. **Restructuring** — chosen by the player or forced. Creditors take a 30–50 % haircut, part of
      the debt converts into new shares for creditors (dilution; can cost the founder control),
      the rest is termed out. For three years: no dividends, buybacks or acquisitions. Reputation
@@ -712,7 +729,16 @@ there is something worth fighting over.
 | Stock | Gap between an issue and a buyback | 12 months |
 | Climate | Phase length | 1–5 years (boom and depression shorter) |
 | Climate | Base rate range | 2 – 10 %, 0.25 % monthly steps |
-| Credit | Rating spread | AAA +0 % … CCC +8 % |
+| Credit | Rating spread | AAA +0 % · AA +0.25 % · A +0.5 % · BBB +1 % · BB +2 % · B +4 % · CCC +8 % · CC +10 % · C +12 % · D +15 % |
+| Credit | Score (0–1000) and grades | components 350/250/150/100/150; AAA ≥ 850, AA ≥ 750, A ≥ 650, BBB ≥ 550, BB ≥ 450, B ≥ 350, CCC ≥ 250, CC ≥ 150, C below, D for a default; hysteresis 20 points |
+| Credit | Component scales | leverage 5 % (full) – 60 % (none); interest cover 1× – 8×; profit trend −30 % – +20 %; liquidity 0 – 6 months; track record 5 years, recovering over 3 years after arrears |
+| Credit | Share valuation by grade | AAA +5 % · AA +3 % · A +1 % · BBB 0 · BB −3 % · B −7 % · CCC −12 % · CC −18 % · C −25 % · D −35 % of the multiple |
+| Credit | Arrears | grade C at once, D after 3 months |
+| Banks | Crown / Union / Meridian margin over base | interest setting − 5.25 % (floor 0.5 %) / +2 % / +5 % |
+| Banks | Limits (total debt, share of asset value) | — (vanilla max loan) / 40 % / 60 % (80 % with liens later) |
+| Banks | Union line review / excess period | 12 months / 6 months |
+| Banks | Meridian covenants / notice | rating ≥ CCC, leverage ≤ 70 % / 3 months |
+| Climate | Credit appetite targets | Recovery 115 % · Expansion 110 % · Boom 85 % · Recession 75 % · Depression 70 % (50–125 %) |
 | Credit | Bond terms | 5 / 10 / 20 years, term premium +0.5 % per step |
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
 | Industry | Purchase premium / resale discount | +10 % / −15 % |

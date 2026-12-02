@@ -5988,6 +5988,8 @@ STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE                     :Business cycle:
 STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy go through recovery, expansion, boom, recession and depression, which move interest rates, share prices and demand. While it is on, the cycle decides when recessions happen; the "Recessions" setting still decides whether production drops during a depression. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, every company stays private and a founder's net worth is the company's private value. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_BANKING                            :Banking and credit: {STRING2}
+STR_CORPORATE_CONFIG_SETTING_BANKING_HELPTEXT                   :Three banks lend at variable rates that follow the business cycle: the Crown Savings Bank (the loan of the finance window, which lends to anyone up to the maximum loan), the Union Commercial Bank and Meridian Capital, which lend more against a company's assets, priced and limited by its credit rating. A company that cannot pay what is due falls into arrears. When off, the loan works as in stock OpenTTD at the fixed interest rate. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR                   :Finance directors for AI companies: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR_HELPTEXT          :AI scripts know nothing of the stock exchange. When on, a built-in finance director runs the corporate finances of every AI company: it lists the company, pays dividends, issues and buys back shares, invests in rivals, takes over vulnerable companies and defends against raiders, through the same orders a player gives. Each director has a personality: conservative, opportunist or raider
 STR_CORPORATE_CONFIG_SETTING_AI_FINANCE_AGGRESSION              :Aggression of AI finance directors: {STRING2}
@@ -6270,7 +6272,7 @@ STR_STOCK_ORDER_TERM_BUYOUT_PRICE                               :Buy-out price p
 STR_STOCK_ORDER_TERM_SHARES_BOUGHT_OUT                          :Shares bought out
 STR_STOCK_ORDER_TERM_TO_FOUNDER                                 :Of which to its founder
 STR_STOCK_ORDER_TERM_CASH_TAKEN_OVER                            :Its cash, which you take over
-STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER                            :Its loan, which you take over
+STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER                            :Its debts (every bank loan), which you take over
 STR_STOCK_ORDER_COVERED_YES                                     :Yes
 STR_STOCK_ORDER_COVERED_NO                                      :No
 STR_STOCK_ORDER_STAKE_WITH_LEVEL                                :{RAW_STRING} ({STRING})
@@ -6338,4 +6340,73 @@ STR_STOCK_ADVICE_RIVAL_CONTROL_LOST                             :{BIG_FONT}{BLAC
 STR_STOCK_ADVICE_MAY_LIST                                       :{BIG_FONT}{BLACK}Your Company Can Go Public!{}{}{NORMAL_FONT}{BLACK}After {NUM} years of accounts {RAW_STRING} may list on the stock exchange: sell {NUM}% to {NUM}% of the company in new shares to the public, at its fair value less {NUM}% and a {NUM}% fee, for cash to grow. The price: the public shares the dividends, and whoever gathers more than {NUM}% of the shares can take your company over. See Corporate, Stock exchange.
 STR_STOCK_ADVICE_DIVIDEND_MISSED                                :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not have the {CURRENCY_LONG} to pay its dividend of {RAW_STRING} per share. The market punishes a missed dividend harder than a cut, and the dividend record starts again: lower the dividend or keep more cash.
 STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED                           :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} could not pay its dividend of {CURRENCY_LONG} ({RAW_STRING} per share): dividends are paid out of retained profits only, and losses or earlier dividends have used them up. The market punishes a missed dividend harder than a cut: lower the dividend.
+
+# Banks and credit
+STR_BANK_NAME_CROWN_SAVINGS                                     :Crown Savings Bank
+STR_BANK_NAME_UNION_COMMERCIAL                                  :Union Commercial Bank
+STR_BANK_NAME_MERIDIAN_CAPITAL                                  :Meridian Capital
+STR_BANK_FINANCES_INTEREST_RATE                                 :{WHITE}Loan Interest: {BLACK}{DECIMAL}% (variable)
+STR_CREDIT_COMPONENT_LEVERAGE                                   :Leverage
+STR_CREDIT_COMPONENT_INTEREST_COVER                             :Interest cover
+STR_CREDIT_COMPONENT_PROFIT_TREND                               :Profit trend
+STR_CREDIT_COMPONENT_LIQUIDITY                                  :Liquidity
+STR_CREDIT_COMPONENT_TRACK_RECORD                               :Track record
+STR_CREDIT_LEVER_LEVERAGE                                       :Net debt (debt less cash) against the asset value: vehicles, shareholdings and four years of earnings before interest. New cash from profits, a share issue or the founder lowers it, and so does a bigger business.
+STR_CREDIT_LEVER_INTEREST_COVER                                 :Earnings before interest against what the debt costs a year. Repaying the dearest debt or earning more raises it; rising interest rates lower it.
+STR_CREDIT_LEVER_PROFIT_TREND                                   :This year's earnings before interest against last year's. Growth raises it; losses earn nothing.
+STR_CREDIT_LEVER_LIQUIDITY                                      :Months of running costs that cash and what the banks would still lend cover. More cash, or room left at the banks, raises it.
+STR_CREDIT_LEVER_TRACK_RECORD                                   :Years of accounts, full after five, and the time since the company was last in arrears: arrears wipe it out, and it recovers over three years.
+
+# Bank errors
+STR_ERROR_BANK_ACTION_FAILED                                    :{WHITE}Bank order failed...
+STR_ERROR_BANK_DISABLED                                         :{WHITE}... banking is switched off in this game
+STR_ERROR_BANK_INVALID_COMPANY                                  :{WHITE}... no such company
+STR_ERROR_BANK_INVALID_LENDER                                   :{WHITE}... no such bank
+STR_ERROR_BANK_INVALID_ACTION                                   :{WHITE}... unknown bank order
+STR_ERROR_BANK_INVALID_AMOUNT                                   :{WHITE}... invalid amount
+STR_ERROR_BANK_LOAN_STEP                                        :{WHITE}... the Crown Savings Bank lends and is repaid in steps of {CURRENCY_LONG}
+STR_ERROR_BANK_GRADE_TOO_LOW                                    :{WHITE}... the bank does not lend at the company's credit rating
+STR_ERROR_BANK_IN_ARREARS                                       :{WHITE}... the company is in arrears: no new credit until they are paid
+STR_ERROR_BANK_LOAN_CALLED                                      :{WHITE}... the bank has called its loan
+STR_ERROR_BANK_NO_ASSET_VALUE                                   :{WHITE}... the bank lends against assets, and the company has none
+STR_ERROR_BANK_ABOVE_LIMIT                                      :{WHITE}... the bank lends at most {CURRENCY_LONG} more now
+STR_ERROR_BANK_BREACHES_COVENANT                                :{WHITE}... the bank's covenants would be broken, and it would call the loan
+STR_ERROR_BANK_NOTHING_TO_REPAY                                 :{WHITE}... nothing is owed to this bank
+STR_ERROR_BANK_REPAY_TOO_MUCH                                   :{WHITE}... the company owes the bank less
+STR_ERROR_BANK_TOO_MUCH_CASH                                    :{WHITE}... the company's cash would overflow
+
+# Bank refusals, as sentences for windows and tooltips
+STR_BANK_REFUSAL_DISABLED                                       :Banking is switched off in this game: only the loan of the finance window exists.
+STR_BANK_REFUSAL_INVALID_COMPANY                                :There is no such company.
+STR_BANK_REFUSAL_INVALID_LENDER                                 :There is no such bank.
+STR_BANK_REFUSAL_INVALID_ACTION                                 :The bank does not know this order.
+STR_BANK_REFUSAL_INVALID_AMOUNT                                 :Choose an amount above zero.
+STR_BANK_REFUSAL_LOAN_STEP                                      :{STRING} lends and is repaid in steps of {CURRENCY_LONG}.
+STR_BANK_REFUSAL_MAXIMUM_LOAN                                   :The loan from {STRING} is at its maximum.
+STR_BANK_REFUSAL_GRADE_TOO_LOW                                  :{STRING} lends only to companies rated {RAW_STRING} or better.
+STR_BANK_REFUSAL_IN_ARREARS                                     :{STRING} lends nothing to a company in arrears. Pay what is overdue first; only the Crown Savings Bank lends to anyone.
+STR_BANK_REFUSAL_LOAN_CALLED                                    :{STRING} has called its loan and lends nothing until it is repaid.
+STR_BANK_REFUSAL_NO_ASSET_VALUE                                 :{STRING} lends against vehicles, shareholdings and earnings, and the company has none yet.
+STR_BANK_REFUSAL_ABOVE_LIMIT                                    :{STRING} lends no more now: the company's debt has reached what it accepts.
+STR_BANK_REFUSAL_BREACHES_COVENANT                              :After this loan the company's rating would fall below {RAW_STRING}, which the covenants of {STRING} forbid: it would call the loan at once.
+STR_BANK_REFUSAL_NOTHING_TO_REPAY                               :Nothing is owed to {STRING}.
+STR_BANK_REFUSAL_REPAY_TOO_MUCH                                 :The company owes {STRING} less than that.
+STR_BANK_REFUSAL_NOT_ENOUGH_CASH                                :Not enough cash.
+STR_BANK_REFUSAL_TOO_MUCH_CASH                                  :The company's cash would overflow.
+
+# Bank news
+STR_BANK_NEWS_ARREARS                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Arrears!{}{}It could not pay {CURRENCY_LONG} due to its banks. Until it does, it borrows nothing more and pays no dividends
+STR_BANK_NEWS_DEFAULT                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Default!{}{}{CURRENCY_LONG} has been overdue for {NUM} months: its credit rating is D
+STR_BANK_NEWS_ARREARS_CURED                                     :{BIG_FONT}{BLACK}{RAW_STRING} Settles Its Arrears{}{}Every overdue payment is made; its credit rating recovers with its record
+STR_BANK_NEWS_CALL                                              :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{RAW_STRING} broke its covenants: {CURRENCY_LONG} is due within {NUM} months
+
+# Bank advice: shown to the local company only
+STR_BANK_ADVICE_LINE_CUT                                        :{BIG_FONT}{BLACK}Credit Line Cut!{}{}{NORMAL_FONT}{BLACK}{STRING} reviewed your credit line and cut it to {CURRENCY_LONG}. Repay the {CURRENCY_LONG} you drew above it within {NUM} months, or it falls into arrears: your rating drops to C, and you can neither borrow from the other banks nor pay dividends.
+STR_BANK_ADVICE_RATING_DOWN                                     :{BIG_FONT}{BLACK}Credit Rating Cut to {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}Your company was rated {RAW_STRING} before. Banks that price by rating add {RAW_STRING} a year to their rates from next month, and the stock exchange values your earnings lower. Less debt, more cash and steady earnings raise the rating again.
+STR_BANK_ADVICE_RATING_UP                                       :{BIG_FONT}{BLACK}Credit Rating Raised to {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}Your company was rated {RAW_STRING} before. Banks that price by rating add only {RAW_STRING} a year to their rates from next month, and the stock exchange values your earnings higher.
+
+# Stock exchange and arrears
+STR_ERROR_STOCK_IN_ARREARS                                      :{WHITE}... a company in arrears with its banks pays no dividends
+STR_STOCK_REFUSAL_IN_ARREARS                                    :A company in arrears with its banks pays no dividends until it has paid what is overdue.
+STR_STOCK_ADVICE_DIVIDEND_ARREARS                               :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} could not pay its dividend of {CURRENCY_LONG} ({RAW_STRING} per share): a company in arrears with its banks pays no dividends. Pay what is overdue, and stop the dividend meanwhile: a missed dividend hurts the share price more than a cut.
 ##### MAGNATE END

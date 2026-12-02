@@ -49,7 +49,7 @@ public:
 	 */
 	ClimateMonthRandom NextMonth()
 	{
-		return {this->Next(), this->Next(), this->Next(), this->Next()};
+		return {this->Next(), this->Next(), this->Next(), this->Next(), this->Next()};
 	}
 
 private:
@@ -94,7 +94,7 @@ static std::vector<ClimateState> SimulateWithSeed(const ClimateState &start, int
  */
 static ClimateMonthRandom ConstantMonth(uint32_t value)
 {
-	return {value, value, value, value};
+	return {value, value, value, value, value};
 }
 
 /** A random number that gives exactly zero noise in StepClimateIndex() and makes the central bank move. */
@@ -177,8 +177,8 @@ TEST_CASE("Climate indices - each index moves towards its target", "[corporate]"
 
 TEST_CASE("Climate indices - bounds hold forever", "[corporate]")
 {
-	const ClimateState lowest{ClimatePhase::Depression, 0, 1, CLIMATE_BASE_RATE_MIN, CLIMATE_PRICE_EARNINGS_RULES.min, CLIMATE_DEMAND_RULES.min};
-	const ClimateState highest{ClimatePhase::Boom, 0, 1, CLIMATE_BASE_RATE_MAX, CLIMATE_PRICE_EARNINGS_RULES.max, CLIMATE_DEMAND_RULES.max};
+	const ClimateState lowest{ClimatePhase::Depression, 0, 1, CLIMATE_BASE_RATE_MIN, CLIMATE_PRICE_EARNINGS_RULES.min, CLIMATE_DEMAND_RULES.min, CLIMATE_CREDIT_APPETITE_RULES.min};
+	const ClimateState highest{ClimatePhase::Boom, 0, 1, CLIMATE_BASE_RATE_MAX, CLIMATE_PRICE_EARNINGS_RULES.max, CLIMATE_DEMAND_RULES.max, CLIMATE_CREDIT_APPETITE_RULES.max};
 	const std::array<ClimateState, 4> starts{MakeNewGameClimateState(0), CLIMATE_NEUTRAL_STATE, lowest, highest};
 
 	for (const ClimateState &start : starts) {
@@ -204,6 +204,7 @@ TEST_CASE("Climate indices - movement per month is bounded", "[corporate]")
 {
 	const int32_t max_price_earnings_move = CLIMATE_PRICE_EARNINGS_RULES.max_pull.base() + CLIMATE_PRICE_EARNINGS_RULES.noise.base();
 	const int32_t max_demand_move = CLIMATE_DEMAND_RULES.max_pull.base() + CLIMATE_DEMAND_RULES.noise.base();
+	const int32_t max_appetite_move = CLIMATE_CREDIT_APPETITE_RULES.max_pull.base() + CLIMATE_CREDIT_APPETITE_RULES.noise.base();
 
 	int phase_changes = 0;
 	for (uint64_t seed = 1; seed <= 5; seed++) {
@@ -217,6 +218,7 @@ TEST_CASE("Climate indices - movement per month is bounded", "[corporate]")
 			REQUIRE((rate_move == 0 || std::abs(rate_move) == CLIMATE_BASE_RATE_STEP.base()));
 			REQUIRE(std::abs(after.price_earnings.base() - before.price_earnings.base()) <= max_price_earnings_move);
 			REQUIRE(std::abs(after.demand.base() - before.demand.base()) <= max_demand_move);
+			REQUIRE(std::abs(after.credit_appetite.base() - before.credit_appetite.base()) <= max_appetite_move);
 		}
 	}
 	/* The bounds held across many phase boundaries, i.e. there are no jumps when a phase changes. */
@@ -230,7 +232,7 @@ TEST_CASE("Climate - identical inputs give identical outputs", "[corporate]")
 	CHECK(SimulateWithSeed(start, LONG_RUN_MONTHS, 7) == SimulateWithSeed(start, LONG_RUN_MONTHS, 7));
 	CHECK(SimulateWithSeed(start, LONG_RUN_MONTHS, 7) != SimulateWithSeed(start, LONG_RUN_MONTHS, 8));
 
-	const ClimateMonthRandom month{1, 2, 3, 4};
+	const ClimateMonthRandom month{1, 2, 3, 4, 5};
 	CHECK(AdvanceClimateMonth(start, month) == AdvanceClimateMonth(start, month));
 }
 
@@ -241,6 +243,7 @@ struct PhaseStatistics {
 	int64_t base_rate = 0; ///< Sum of the base rate over those months.
 	int64_t price_earnings = 0; ///< Sum of the price/earnings multiple over those months.
 	int64_t demand = 0; ///< Sum of the demand factor over those months.
+	int64_t credit_appetite = 0; ///< Sum of the credit appetite over those months.
 };
 
 TEST_CASE("Climate - a long run is plausible", "[corporate]")
@@ -257,6 +260,7 @@ TEST_CASE("Climate - a long run is plausible", "[corporate]")
 		phase.base_rate += state.base_rate.base();
 		phase.price_earnings += state.price_earnings.base();
 		phase.demand += state.demand.base();
+		phase.credit_appetite += state.credit_appetite.base();
 		demand_sum += state.demand.base();
 	}
 
@@ -291,6 +295,16 @@ TEST_CASE("Climate - a long run is plausible", "[corporate]")
 	CHECK(average(ClimatePhase::Boom, &PhaseStatistics::base_rate) > average(ClimatePhase::Expansion, &PhaseStatistics::base_rate));
 	CHECK(average(ClimatePhase::Expansion, &PhaseStatistics::base_rate) > average(ClimatePhase::Recovery, &PhaseStatistics::base_rate));
 	CHECK(average(ClimatePhase::Depression, &PhaseStatistics::base_rate) < average(ClimatePhase::Recession, &PhaseStatistics::base_rate));
+
+	/* Banks lend freely in a recovery and an expansion, tighten in the boom and are grudging in a recession and a depression. */
+	for (ClimatePhase freely : {ClimatePhase::Recovery, ClimatePhase::Expansion}) {
+		CHECK(average(freely, &PhaseStatistics::credit_appetite) > average(ClimatePhase::Boom, &PhaseStatistics::credit_appetite));
+		CHECK(average(freely, &PhaseStatistics::credit_appetite) > BASIS_POINTS_PER_UNIT);
+	}
+	for (ClimatePhase grudging : {ClimatePhase::Recession, ClimatePhase::Depression}) {
+		CHECK(average(ClimatePhase::Boom, &PhaseStatistics::credit_appetite) > average(grudging, &PhaseStatistics::credit_appetite));
+		CHECK(average(grudging, &PhaseStatistics::credit_appetite) < BASIS_POINTS_PER_UNIT);
+	}
 
 	/* Over the whole cycle demand averages close to normal. */
 	const int64_t demand_average = demand_sum / LONG_RUN_MONTHS;
@@ -342,14 +356,15 @@ TEST_CASE("Climate - derived from upstream and sanitised", "[corporate]")
 	/* A valid state is kept; an invalid one is brought within the rules. */
 	const ClimateState start = MakeNewGameClimateState(99);
 	CHECK(SanitiseClimateState(start) == start);
-	const ClimateState broken{ClimatePhase::Boom, 70, 0, BasisPoints{13}, BasisPoints{0}, BasisPoints{99'999}};
+	const ClimateState broken{ClimatePhase::Boom, 70, 0, BasisPoints{13}, BasisPoints{0}, BasisPoints{99'999}, BasisPoints{-5}};
 	const ClimateState fixed = SanitiseClimateState(broken);
 	CHECK(IsValidClimateState(fixed));
 	CHECK(fixed.phase == ClimatePhase::Boom);
 	CHECK(fixed.base_rate == CLIMATE_BASE_RATE_MIN);
 	CHECK(fixed.price_earnings == CLIMATE_PRICE_EARNINGS_RULES.min);
 	CHECK(fixed.demand == CLIMATE_DEMAND_RULES.max);
-	CHECK(SanitiseClimateState(ClimateState{ClimatePhase::End, 0, 1, BasisPoints{500}, BasisPoints{100'000}, BasisPoints{10'000}}) == CLIMATE_NEUTRAL_STATE);
+	CHECK(fixed.credit_appetite == CLIMATE_CREDIT_APPETITE_RULES.min);
+	CHECK(SanitiseClimateState(ClimateState{ClimatePhase::End, 0, 1, BasisPoints{500}, BasisPoints{100'000}, BasisPoints{10'000}, BasisPoints{10'000}}) == CLIMATE_NEUTRAL_STATE);
 }
 
 /** Saves and restores the game state the climate's lifecycle callbacks touch. */
@@ -396,6 +411,7 @@ TEST_CASE("Climate - frozen and neutral while the business cycle is off", "[corp
 		CHECK(GetBaseInterestRate() == CLIMATE_NEUTRAL_STATE.base_rate);
 		CHECK(GetMarketPriceEarningsMultiple() == CLIMATE_NEUTRAL_STATE.price_earnings);
 		CHECK(GetDemandFactor() == BASIS_POINTS_FULL);
+		CHECK(GetCreditAppetite() == BASIS_POINTS_FULL);
 	}
 }
 
@@ -433,6 +449,7 @@ TEST_CASE("Climate - owns upstream's recession while simulated", "[corporate]")
 	CHECK(GetBaseInterestRate() == _climate.base_rate);
 	CHECK(GetMarketPriceEarningsMultiple() == _climate.price_earnings);
 	CHECK(GetDemandFactor() == _climate.demand);
+	CHECK(GetCreditAppetite() == _climate.credit_appetite);
 }
 
 TEST_CASE("Climate - savegames without climate data", "[corporate]")
@@ -474,4 +491,12 @@ TEST_CASE("Climate - savegames without climate data", "[corporate]")
 	CHECK_FALSE(EconomyIsInRecession());
 	_climate_subsystem.economy_month();
 	CHECK(EconomyIsInRecession());
+
+	/* A savegame from before the credit appetite starts it at the target of its phase. */
+	_corporate_sl_version = CSV_MARKET_SENTIMENT;
+	_climate = MakeSettledClimateState(ClimatePhase::Boom, 3, 20);
+	_climate.credit_appetite = BASIS_POINTS_NONE;
+	_climate_subsystem.after_load();
+	CHECK(_climate.credit_appetite == GetClimatePhaseBalance(ClimatePhase::Boom).credit_appetite);
+	CHECK(IsValidClimateState(_climate));
 }

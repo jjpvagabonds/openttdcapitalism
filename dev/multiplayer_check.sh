@@ -6,13 +6,14 @@
 #   directors  a new game with four script AIs (CluelessPlus, NoNoCAB, WrightAI) whose finance
 #              directors run in the game loop of the server and of the client, while the AIs'
 #              construction commands come over the network; the client plays a company of its
-#              own, which buys and sells shares through the network from scheduled console scripts
-#              and tries a dividend the exchange refuses (it has no profits).
+#              own, which buys and sells shares through the network from scheduled console scripts,
+#              tries a dividend the exchange refuses (it has no profits), and borrows from and repays
+#              the Crown Savings Bank (upstream's loan) through the banks' command.
 #   human      the GUI scenario's savegame (a listed human company with a rival on its register);
 #              the client joins with the map the server loaded (made by an older build, the save is
 #              migrated on the server's load and the client gets the migrated state); the server
 #              moves the client into the listed company, which posts its capital actions (dividend,
-#              issue, buyback, injection) and trades.
+#              issue, buyback, injection), trades, and borrows from and repays all three banks.
 #
 # The verdict uses upstream's desync debugging (docs/debugging_desyncs.md): both processes run at
 # desync debug level 1 and write their commands-out.log. Upstream's client compares the random
@@ -245,7 +246,7 @@ echo "multiplayer check: seed $SEED, $YEARS years at speed ${SPEED}% (0: as fast
 # Phase 1: AI companies with finance directors, a client company trading through the network.
 BUYS=""
 for company in 1 2 3 4 5 6; do BUYS="${BUYS}stock buy me $company 300\r\nstock sell me $company 100\r\n"; done
-prepare_phase directors "stock info\r\nstock dividend me 0.10\r\nstock inject me 1000\r\n$BUYS" ""
+prepare_phase directors "stock info\r\nstock dividend me 0.10\r\nstock inject me 1000\r\n${BUYS}bank draw me crown 20000\r\nbank repay me crown 10000\r\n" ""
 write_config "$WORK/directors/server/openttd.cfg" "pause_on_newgame = true\r\n" "server_name = Magnate multiplayer check\r\n" "[difficulty]\r\nmax_no_competitors = 4\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[ai_players]\r\nWrightAI = \r\nCluelessPlus = \r\nNoNoCAB = \r\nWrightAI = \r\n"
 printf 'schedule on-next-calendar-month scripts/m1.scr\r\n' > "$WORK/directors/server/scripts/game_start.scr"
 # 254: join as a new company.
@@ -257,7 +258,9 @@ SENT=$(grep -a -c "Command sent to the server" "$WORK/directors/client/client_co
 [ "$DIRECTOR_ACTIONS" -gt 0 ] || fail "directors: the finance directors did nothing"
 [ "$LISTINGS" -gt 0 ] || fail "directors: nobody listed"
 grep -a -q "not covered\|Refused: dividend not covered" "$WORK/directors/client/client_console.log" || fail "directors: the client's dividend was not refused for want of profits"
-echo "directors: $DIRECTOR_ACTIONS director actions, $LISTINGS listings, $SENT commands of the client's company sent"
+BANK_DIRECTORS=$(grep -a -c "Bank: company [0-9]* Crown Savings Bank: draws" "$WORK/directors/client/client.log" || true)
+[ "$BANK_DIRECTORS" -gt 0 ] || fail "directors: the client's company did not borrow from the Crown Savings Bank through the network"
+echo "directors: $DIRECTOR_ACTIONS director actions, $LISTINGS listings, $SENT commands of the client's company sent, $BANK_DIRECTORS bank draws"
 
 # Phase 2: the client plays the GUI scenario's listed human company: capital actions through the network.
 YEARS_SAVED=$YEARS
@@ -266,7 +269,7 @@ YEARS=$(( YEARS > 2 ? 2 : YEARS ))
 # a company founded in single player has an empty list: the client joins as a spectator and the
 # server moves it into company 1 (the first client is client #2). The savegame's directors were off
 # (the GUI scenario's script acted for the companies): they are switched on once the client is in.
-prepare_phase human "stock info me\r\nstock dividend me 0.05\r\nstock issue me max\r\nstock buyback me max\r\nstock inject me 1000\r\nstock buy me 2 max\r\nstock sell me 2 100\r\n" "move 2 1\r\nsetting corporate.finance_director true\r\n"
+prepare_phase human "stock info me\r\nstock dividend me 0.05\r\nstock issue me max\r\nstock buyback me max\r\nstock inject me 1000\r\nstock buy me 2 max\r\nstock sell me 2 100\r\nbank draw me union 30000\r\nbank draw me meridian 20000\r\nbank repay me union 10000\r\nbank repay me meridian 10000\r\nbank draw me crown 10000\r\nbank repay me crown 10000\r\n" "move 2 1\r\nsetting corporate.finance_director true\r\n"
 YEARS=$YEARS_SAVED
 write_config "$WORK/human/server/openttd.cfg" "" "server_name = Magnate multiplayer check\r\n" ""
 # A loaded game runs at once: pause it until the client has joined.
@@ -278,7 +281,9 @@ SENT=$(grep -a -c "Command sent to the server" "$WORK/human/client/client_consol
 EXECUTED=$(grep -a -c "Stock: company 0 " "$WORK/human/client/client.log" || true)
 [ "$SENT" -gt 0 ] || fail "human: the client sent no stock command"
 [ "$EXECUTED" -gt 0 ] || fail "human: no stock command of the human company was executed"
-echo "human: $SENT commands of the listed human company sent, $EXECUTED executed by the exchange"
+BANK_HUMAN=$(grep -a -c "Bank: company 0 [A-Za-z ]*: draws\|Bank: company 0 [A-Za-z ]*: repays" "$WORK/human/client/client.log" || true)
+[ "$BANK_HUMAN" -gt 0 ] || fail "human: no bank command of the human company was executed"
+echo "human: $SENT commands of the listed human company sent, $EXECUTED executed by the exchange, $BANK_HUMAN by the banks"
 
 cleanup
 for i in $(seq 1 10); do

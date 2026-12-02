@@ -20,6 +20,7 @@
  */
 
 #include "../stdafx.h"
+#include "bank_func.h"
 #include "climate_func.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
@@ -127,8 +128,9 @@ static DirectorOwnCompany GatherOwnCompany(const Company *c, const StockCapitalQ
 	DirectorOwnCompany own;
 	own.id = id;
 	own.cash = c->money;
-	own.loan = c->current_loan;
+	own.loan = GetCompanyTotalDebt(id);
 	own.max_loan = c->GetMaxLoan();
+	own.arrears = GetCompanyArrears(id);
 	own.quarterly_costs = GetQuarterlyOperatingCosts(c);
 	own.quarters = c->num_valid_stat_ent;
 	own.annual_earnings = quote.annual_earnings;
@@ -182,7 +184,7 @@ static DirectorRival GatherRival(CompanyID self, const Company *c)
 	rival.annual_earnings = quote.annual_earnings;
 	rival.dividend_yield = quote.dividend_yield;
 	rival.cash = c->money;
-	rival.loan = c->current_loan;
+	rival.loan = GetCompanyTotalDebt(id);
 	if (!rival.listed) return rival;
 
 	rival.buy_max = GetRangeMax(GetStockTradeRange(self, StockTradeAction::Buy, id));
@@ -498,7 +500,7 @@ static void LogFinanceDirectors()
 		const DirectorOwnCompany own = GatherOwnCompany(c, StockCapitalQuotes(c->index));
 		const DirectorFinances finances = AssessDirectorFinances(own);
 		const BasisPoints founder = ToBasisPoints(own.founder_shares.base(), own.total_shares.base(), Rounding::Down);
-		Debug(corporate, 1, "Director {}: company {} ({}, {}): cash {}, loan {}, reserve {}, spare {}, {} founder {}.{:02}%, fortune {}, net worth {}, holdings {}, raid target {}",
+		Debug(corporate, 1, "Director {}: company {} ({}, {}): cash {}, debt {}, reserve {}, spare {}, {} founder {}.{:02}%, fortune {}, net worth {}, holdings {}, raid target {}",
 				TimerGameEconomy::year, c->index, GetDirectorPersonalityName(state.personality), GetScriptName(c), FormatLogMoney(own.cash), FormatLogMoney(own.loan),
 				FormatLogMoney(finances.reserve), FormatLogMoney(finances.spare), own.listed ? "listed" : "unlisted", founder.base() / BASIS_POINTS_PER_PERCENT,
 				founder.base() % BASIS_POINTS_PER_PERCENT, FormatLogMoney(own.fortune), FormatLogMoney(GetFounderNetWorth(c->index)),

@@ -21,6 +21,7 @@
 #include "saveload.h"
 
 #include "../company_type.h"
+#include "../corporate/bank_base.h"
 #include "../corporate/climate_base.h"
 #include "../corporate/climate_calc.h"
 #include "../corporate/corporate_save_version.h"
@@ -176,6 +177,7 @@ static const SaveLoad _corporate_climate_desc[] = {
 	SLE_VAR(ClimateState, base_rate, SLE_INT32),
 	SLE_VAR(ClimateState, price_earnings, SLE_INT32),
 	SLE_VAR(ClimateState, demand, SLE_INT32),
+	SLE_VAR(ClimateState, credit_appetite, SLE_INT32),
 };
 
 /** The economic climate: a single entry. Savegames before #CSV_CLIMATE lack it; the climate's after_load derives it. */
@@ -610,12 +612,183 @@ struct CPFDChunkHandler : ChunkHandler {
 	}
 };
 
+/** One bank facility of a company, while it is saved or loaded. */
+struct SlBankFacilityEntry {
+	uint8_t lender = UINT8_MAX; ///< The bank (#Lender).
+	BankFacility facility{}; ///< The facility.
+};
+
+/** The bank facility being saved or loaded. */
+static SlBankFacilityEntry _sl_bank_facility;
+
+/** A company's facilities, one entry per bank, named by the bank. */
+class SlBankFacilities : public DefaultSaveLoadHandler<SlBankFacilities, CompanyCredit> {
+public:
+	/** Fields of one facility. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("lender", _sl_bank_facility.lender, SLE_UINT8),
+		SLEG_VAR("drawn", _sl_bank_facility.facility.drawn, SLE_INT64),
+		SLEG_VAR("arrears", _sl_bank_facility.facility.arrears, SLE_INT64),
+		SLEG_VAR("line", _sl_bank_facility.facility.line, SLE_INT64),
+		SLEG_VAR("review_months", _sl_bank_facility.facility.review_months, SLE_UINT8),
+		SLEG_VAR("due", _sl_bank_facility.facility.due, SLE_INT64),
+		SLEG_VAR("due_months", _sl_bank_facility.facility.due_months, SLE_UINT8),
+		SLEG_VAR("called", _sl_bank_facility.facility.called, SLE_BOOL),
+		SLEG_VAR("balance_days", _sl_bank_facility.facility.balance_days, SLE_INT64),
+		SLEG_VAR("rate", _sl_bank_facility.facility.rate, SLE_INT32),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(CompanyCredit *credit) const override
+	{
+		SlSetStructListLength(credit->facilities.size());
+		for (size_t i = 0; i < credit->facilities.size(); i++) {
+			_sl_bank_facility = {static_cast<uint8_t>(i), credit->facilities[i]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(CompanyCredit *credit) const override
+	{
+		const size_t count = SlGetStructListLength(UINT8_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_bank_facility = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_bank_facility.lender >= LENDER_COUNT) SlErrorCorrupt("Invalid bank in CPBK");
+			credit->facilities[_sl_bank_facility.lender] = _sl_bank_facility.facility;
+		}
+	}
+};
+
+/** One quarter of a company's interest record, while it is saved or loaded. */
+static Money _sl_bank_interest;
+
+/** A company's interest per quarter, saved as a list so the number of quarters kept may change. */
+class SlBankInterest : public DefaultSaveLoadHandler<SlBankInterest, CompanyCredit> {
+public:
+	/** Fields of one quarter. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("amount", _sl_bank_interest, SLE_INT64),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(CompanyCredit *credit) const override
+	{
+		SlSetStructListLength(credit->interest_paid.size());
+		for (Money amount : credit->interest_paid) {
+			_sl_bank_interest = amount;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(CompanyCredit *credit) const override
+	{
+		const size_t count = SlGetStructListLength(UINT8_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_bank_interest = 0;
+			SlObject(nullptr, this->GetLoadDescription());
+			/* Quarters beyond the history this build keeps are dropped. */
+			if (i < credit->interest_paid.size()) credit->interest_paid[i] = _sl_bank_interest;
+		}
+	}
+};
+
+/** One component of a company's last credit review, while it is saved or loaded. */
+struct SlCreditComponentEntry {
+	int64_t value = 0; ///< The measure.
+	int16_t points = 0; ///< The points.
+};
+
+/** The component being saved or loaded. */
+static SlCreditComponentEntry _sl_credit_component;
+
+/** The components of a company's last credit review, in #CreditComponent order. */
+class SlCreditComponents : public DefaultSaveLoadHandler<SlCreditComponents, CompanyCredit> {
+public:
+	/** Fields of one component. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("value", _sl_credit_component.value, SLE_INT64),
+		SLEG_VAR("points", _sl_credit_component.points, SLE_INT16),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(CompanyCredit *credit) const override
+	{
+		SlSetStructListLength(CREDIT_COMPONENT_COUNT);
+		for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) {
+			_sl_credit_component = {credit->record.values[i], credit->record.points[i]};
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(CompanyCredit *credit) const override
+	{
+		const size_t count = SlGetStructListLength(UINT8_MAX);
+		for (size_t i = 0; i < count; i++) {
+			_sl_credit_component = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (i >= CREDIT_COMPONENT_COUNT) continue;
+			credit->record.values[i] = _sl_credit_component.value;
+			credit->record.points[i] = _sl_credit_component.points;
+		}
+	}
+};
+
+/** Description of a company's credit: its facilities, interest record and rating. */
+static const SaveLoad _bank_company_desc[] = {
+	SLEG_STRUCTLIST("facilities", SlBankFacilities),
+	SLE_VAR(CompanyCredit, overdraft_balance_days, SLE_INT64),
+	SLEG_STRUCTLIST("interest_paid", SlBankInterest),
+	SLE_VARNAME(CompanyCredit, record.grade, "grade", SLE_UINT8),
+	SLE_VARNAME(CompanyCredit, record.score, "score", SLE_INT16),
+	SLEG_STRUCTLIST("components", SlCreditComponents),
+	SLE_VARNAME(CompanyCredit, record.reviewed, "reviewed", SLE_INT32),
+	SLE_VARNAME(CompanyCredit, record.months_since_arrears, "months_since_arrears", SLE_UINT8),
+	SLE_VARNAME(CompanyCredit, record.arrears_months, "arrears_months", SLE_UINT8),
+	SLE_VARNAME(CompanyCredit, record.arrears_since, "arrears_since", SLE_INT32),
+};
+
+/**
+ * The banks: one entry per company, indexed by #CompanyID. Savegames before #CSV_BANKING lack it;
+ * the banks' after_load keeps every company's loan as its Crown loan and rates it.
+ */
+struct CPBKChunkHandler : ChunkHandler {
+	CPBKChunkHandler() : ChunkHandler('CPBK', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_bank_company_desc);
+
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (!_credit_market.HasCompany(company)) continue;
+			SlSetArrayIndex(company.base());
+			SlObject(&_credit_market.companies.Get(company), _bank_company_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_bank_company_desc);
+
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			if (index >= MAX_COMPANIES) SlErrorCorrupt("Invalid company in CPBK");
+			const CompanyID company{static_cast<CompanyID::BaseType>(index)};
+			if (_credit_market.HasCompany(company)) SlErrorCorrupt("Duplicate company in CPBK");
+			CompanyCredit &credit = _credit_market.companies.Create(company);
+			SlObject(&credit, slt);
+			if (to_underlying(credit.record.grade) >= CREDIT_GRADE_COUNT) SlErrorCorrupt("Invalid credit grade in CPBK");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
 static const CPSMChunkHandler CPSM;
 static const CPSFChunkHandler CPSF;
 static const CPFDChunkHandler CPFD;
+static const CPBKChunkHandler CPBK;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
@@ -623,6 +796,7 @@ static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPSM,
 	CPSF,
 	CPFD,
+	CPBK,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

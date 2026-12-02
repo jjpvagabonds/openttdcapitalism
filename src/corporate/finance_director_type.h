@@ -98,7 +98,7 @@ enum class DirectorReason : uint8_t {
 	DividendRaise, ///< Dividend: earnings and cash allow a higher dividend.
 	DividendTrim, ///< Dividend: earnings no longer cover the dividend.
 	DividendCutCashTight, ///< Dividend: the payout would eat into the cash the business needs.
-	DividendCutProfits, ///< Dividend: the retained earnings no longer cover a quarter of it; cut before it is missed.
+	DividendCutProfits, ///< Dividend: the retained earnings no longer cover a quarter of it, or the company is in arrears with a bank; cut before it is missed.
 	DividendDefence, ///< Dividend: raised to make a threatening stake dearer to complete.
 	BuybackDefence, ///< Buyback: lifts the founder's stake against a threatening holder.
 	InjectDefence, ///< Injection: the founder's fortune buys back control against a threatening holder.
@@ -154,8 +154,9 @@ struct DirectorState {
 struct DirectorOwnCompany {
 	CompanyID id = CompanyID::Invalid(); ///< The company.
 	Money cash = 0; ///< Cash at hand (not counting infinite money).
-	Money loan = 0; ///< Outstanding loan.
-	Money max_loan = 0; ///< Most the company may borrow.
+	Money loan = 0; ///< Total debt: every bank's loan (GetCompanyTotalDebt()), upstream's included.
+	Money max_loan = 0; ///< Upstream's maximum loan (the Crown Savings Bank's limit), which sizes the reserve.
+	Money arrears = 0; ///< What is overdue to the banks; the banks collect it from the cash as it comes in.
 	Money quarterly_costs = 0; ///< Operating costs (running costs, property maintenance, interest) per quarter, averaged over the last year; positive.
 	uint8_t quarters = 0; ///< Complete quarters of accounts.
 	Money annual_earnings = 0; ///< Trailing earnings as the exchange values them; may be negative.
@@ -194,7 +195,7 @@ struct DirectorRival {
 	Money annual_earnings = 0; ///< Trailing earnings as the exchange values them.
 	BasisPoints dividend_yield{0}; ///< Annual dividend yield.
 	Money cash = 0; ///< Its cash, which a merger hands to the acquirer (even when negative).
-	Money loan = 0; ///< Its loan, which a merger hands to the acquirer.
+	Money loan = 0; ///< Its total debt, which a merger hands to the acquirer.
 	Money toehold_cost = 0; ///< What the shares missing to a toehold (#DIRECTOR_TOEHOLD_STAKE) cost, one monthly volume at a time, as the exchange estimates it; zero when held already.
 	int64_t buy_max = 0; ///< Most shares the director's company may buy now (float, monthly volume, cash); 0 when none.
 	int64_t sell_max = 0; ///< Most shares it may sell now (holding, monthly volume); 0 when none.

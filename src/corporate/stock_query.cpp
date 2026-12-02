@@ -423,6 +423,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::VehicleLimit: return STR_ERROR_TOO_MANY_VEHICLES_IN_GAME;
 		case StockRefusal::DividendTooHigh: return STR_ERROR_STOCK_DIVIDEND_TOO_HIGH;
 		case StockRefusal::DividendNotCovered: return STR_ERROR_STOCK_DIVIDEND_NOT_COVERED;
+		case StockRefusal::InArrears: return STR_ERROR_STOCK_IN_ARREARS;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -457,6 +458,7 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::VehicleLimit: return GetString(STR_STOCK_REFUSAL_VEHICLE_LIMIT);
 		case StockRefusal::DividendTooHigh: return GetString(STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH);
 		case StockRefusal::DividendNotCovered: return GetString(STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED);
+		case StockRefusal::InArrears: return GetString(STR_STOCK_REFUSAL_IN_ARREARS);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -500,6 +502,31 @@ Money GetFounderStakeValue(CompanyID company)
 Money GetStockHoldingsMarketValue(CompanyID holder)
 {
 	return _stock_market.HasCompany(holder) ? _stock_market.GetHoldingsMarketValue(holder) : Money{0};
+}
+
+/**
+ * Get the value of a company's shareholdings at the fair values of their issuers, as the book value
+ * (and with it the banks' balance sheet) counts them.
+ * @param holder The holding company.
+ * @return The value; zero for a company the exchange does not know.
+ */
+Money GetStockHoldingsFairValue(CompanyID holder)
+{
+	return _stock_market.HasCompany(holder) ? _stock_market.GetHoldingsFairValue(holder) : Money{0};
+}
+
+/**
+ * Get a company's profit of every complete quarter as the exchange counts it for valuations
+ * (upstream's profit, corrected for the exchange's own flows and absorbed companies), for the banks'
+ * balance sheet.
+ * @param company The company.
+ * @param fundamentals Its fundamentals (GatherCompanyFundamentals()).
+ * @return The corrected profits, [0] the most recent quarter; upstream's profits for a company the exchange does not know.
+ */
+std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals)
+{
+	if (!_stock_market.HasCompany(company)) return GetCorrectedQuarterlyProfits(fundamentals, {});
+	return GetCorrectedQuarterlyProfits(fundamentals, _stock_market.Get(company).profit_adjustments);
 }
 
 /**

@@ -24,6 +24,7 @@ enum CorporateSaveVersion : uint16_t {
 	CSV_STOCK_EXCHANGE, ///< 3  M1: stock exchange chunks (CPSM, CPSF); in older savegames every company starts unlisted with founder shares only.
 	CSV_FINANCE_DIRECTOR, ///< 4  M1: finance director chunk (CPFD); trading volume counted per month instead of per day. Older savegames derive each company's personality from its saved president name.
 	CSV_MARKET_SENTIMENT, ///< 5  M1-F: market sentiment, retained earnings, dividend record by payout ratio, price impact per trader, directors' holding periods. Older savegames estimate the retained earnings and start the sentiment neutral.
+	CSV_BANKING, ///< 6  M2-A: banking chunk (CPBK: facilities, ratings, arrears, interest record) and the climate's credit appetite. Older savegames keep their loan as the Crown loan, have no other facilities, are rated from the game state, and start the appetite at the target of the current phase.
 
 	CSV_END, ///< Highest possible corporate save version + 1.
 	CSV_CURRENT = CSV_END - 1, ///< The version written by this build.

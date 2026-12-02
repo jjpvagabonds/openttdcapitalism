@@ -47,6 +47,7 @@
 #include "timer/timer.h"
 #include "timer/timer_window.h"
 #include "core/string_consumer.hpp"
+#include "corporate/corporate_hooks.h" // MAGNATE: the loan interest rate shown while the corporate banks charge it
 
 #include "widgets/company_widget.h"
 
@@ -374,6 +375,7 @@ struct CompanyFinancesWindow : Window {
 			}
 
 			case WID_CF_INTEREST_RATE:
+				if (CorporateOwnsLoanInterest()) return CorporateGetLoanInterestRateText(this->window_number); // MAGNATE: the loan's rate varies with the base rate
 				return GetString(STR_FINANCES_INTEREST_RATE, _settings_game.difficulty.initial_interest);
 
 			case WID_CF_MAXLOAN_VALUE: {

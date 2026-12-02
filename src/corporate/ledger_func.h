@@ -9,7 +9,8 @@
  * @file ledger_func.h Functions other corporate systems use to move money and to read the ledger.
  *
  * Every fork money movement of a company goes through BookCorporateCashFlow() (or
- * TransferCorporateCash(), which is built on it). Never change Company::money directly.
+ * TransferCorporateCash(), which is built on it), interest on bank debt through
+ * BookCorporateLoanInterest(). Never change Company::money directly.
  */
 
 #ifndef LEDGER_FUNC_H
@@ -20,6 +21,7 @@
 
 void BookCorporateCashFlow(CompanyID company, LedgerCategory category, Money amount);
 void TransferCorporateCash(CompanyID payer, LedgerCategory payer_category, CompanyID payee, LedgerCategory payee_category, Money amount);
+void BookCorporateLoanInterest(CompanyID company, Money interest);
 const LedgerBook &GetCompanyLedger(CompanyID company);
 
 #endif /* LEDGER_FUNC_H */

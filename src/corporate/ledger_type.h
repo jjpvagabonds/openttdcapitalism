@@ -32,7 +32,8 @@ enum class LedgerCategory : uint8_t {
 	UnderwritingFees, ///< Underwriting fees paid on share issues.
 	DividendsPaid, ///< Dividends paid to shareholders.
 	DividendsReceived, ///< Dividends received from shares held in other companies.
-	BankInterest, ///< Interest on bank loans.
+	BankInterest, ///< Interest on bank loans and overdrafts (booked as upstream's loan interest, see BookCorporateLoanInterest()).
+	BankLoans, ///< Principal of the corporate banks' loans: drawn (positive) and repaid (negative). The Crown loan is upstream's and not booked here.
 	BondCoupons, ///< Coupons paid on bonds.
 	BondPrincipal, ///< Bond principal: issue proceeds (positive) and repayment (negative).
 	Mergers, ///< Mergers: buying out a target's shareholders (negative), being bought out of a holding (positive), and the cash of an absorbed company.
@@ -66,6 +67,7 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::DividendsPaid,     LedgerFlowClass::Capital,          "dividends_paid"},
 	{LedgerCategory::DividendsReceived, LedgerFlowClass::OperatingIncome,  "dividends_received"},
 	{LedgerCategory::BankInterest,      LedgerFlowClass::OperatingExpense, "bank_interest"},
+	{LedgerCategory::BankLoans,         LedgerFlowClass::Capital,          "bank_loans"},
 	{LedgerCategory::BondCoupons,       LedgerFlowClass::OperatingExpense, "bond_coupons"},
 	{LedgerCategory::BondPrincipal,     LedgerFlowClass::Capital,          "bond_principal"},
 	{LedgerCategory::Mergers,           LedgerFlowClass::Capital,          "mergers"},

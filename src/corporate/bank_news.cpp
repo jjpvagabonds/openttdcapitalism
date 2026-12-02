@@ -1,0 +1,105 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file bank_news.cpp What the banks tell the players: the whole newspaper policy of credit.
+ *
+ * Public news (NewsType::Economy), for every player: a company goes into arrears, defaults, settles
+ * its arrears, or has its loan called. Advice (NewsType::Advice), only for the local company: its
+ * credit line was cut, its rating changed. Everything here is display: triggers are credit events
+ * of the game state, so every client reports the same, each worded for its own local company.
+ */
+
+#include "../stdafx.h"
+#include "bank_base.h"
+
+#include "../company_base.h"
+#include "../company_func.h"
+#include "../news_func.h"
+#include "../openttd.h"
+#include "../strings_func.h"
+
+#include "../table/strings.h"
+
+#include "../safeguards.h"
+
+/**
+ * Get a company's name for a newspaper item.
+ * @param company The company; must exist.
+ * @return The name in the local language.
+ */
+static std::string GetCreditNewsCompanyName(CompanyID company)
+{
+	return GetString(STR_COMPANY_NAME, company);
+}
+
+/**
+ * Format a rate for a newspaper text.
+ * @param rate The rate.
+ * @return E.g. "4.00%".
+ */
+static std::string GetCreditNewsPercent(BasisPoints rate)
+{
+	return GetString(STR_CORPORATE_PERCENT, rate.base(), 2);
+}
+
+/**
+ * Tell the local company that a bank cut its line below what it has drawn, and by when it must repay the excess.
+ * @param event The line cut.
+ */
+static void AdviseLineCut(const CreditEvent &event)
+{
+	if (!_credit_market.HasCompany(event.company)) return;
+	const BankFacility &facility = _credit_market.Get(event.company).facilities[to_underlying(event.lender)];
+	if (facility.due <= 0) return;
+	AddNewsItem(GetEncodedString(STR_BANK_ADVICE_LINE_CUT, GetLenderNameString(event.lender), event.amount, facility.due, facility.due_months), NewsType::Advice, NewsStyle::Normal, {});
+}
+
+/**
+ * Tell the local company that its credit rating changed.
+ * @param event The rating change.
+ */
+static void AdviseRatingChanged(const CreditEvent &event)
+{
+	const bool better = to_underlying(event.after) < to_underlying(event.before);
+	const StringID text = better ? STR_BANK_ADVICE_RATING_UP : STR_BANK_ADVICE_RATING_DOWN;
+	AddNewsItem(GetEncodedString(text, std::string{GetCreditGradeName(event.after)}, std::string{GetCreditGradeName(event.before)}, GetCreditNewsPercent(GetCreditSpread(event.after))),
+			NewsType::Advice, NewsStyle::Normal, {});
+}
+
+/**
+ * Put a credit event in the newspaper, if it is news.
+ * @param event The event.
+ */
+void AnnounceCreditEvent(const CreditEvent &event)
+{
+	if (_game_mode == GM_MENU || !Company::IsValidID(event.company)) return;
+	const bool local = event.company == _local_company;
+	switch (event.kind) {
+		case CreditEventKind::ArrearsStarted:
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), event.amount), NewsType::Economy, NewsStyle::Normal, {});
+			break;
+		case CreditEventKind::Default:
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), event.amount, CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});
+			break;
+		case CreditEventKind::ArrearsCured:
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS_CURED, GetCreditNewsCompanyName(event.company)), NewsType::Economy, NewsStyle::Normal, {});
+			break;
+		case CreditEventKind::Call:
+			AddNewsItem(GetEncodedString(STR_BANK_NEWS_CALL, GetLenderNameString(event.lender), GetCreditNewsCompanyName(event.company), event.amount, GetLenderProfile(event.lender).call_notice_months),
+					NewsType::Economy, NewsStyle::Normal, {});
+			break;
+		case CreditEventKind::LineCut:
+			if (local) AdviseLineCut(event);
+			break;
+		case CreditEventKind::RatingChanged:
+			if (local) AdviseRatingChanged(event);
+			break;
+		default:
+			break;
+	}
+}

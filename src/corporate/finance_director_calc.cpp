@@ -184,8 +184,10 @@ static int64_t GetSharesRaising(int64_t most, Money target, TProceeds &&proceeds
 
 /**
  * Work out how much cash a company can spare. The business keeps a reserve at hand: half its
- * maximum loan, or half a year of operating costs if that is more. Borrowed money is never spare:
- * script AIs often sit on a large loan to build, so only cash beyond the loan and the reserve is.
+ * maximum loan, or half a year of operating costs (the variable interest included) if that is more.
+ * Borrowed money is never spare: script AIs often sit on a large loan to build, so only cash beyond
+ * the total debt (every bank's) and the reserve is. A company in arrears needs cash until the banks
+ * have collected them: it sells investments, and its dividend is stopped by the exchange.
  * @param own The company.
  * @return Its cash position.
  */
@@ -197,9 +199,9 @@ DirectorFinances AssessDirectorFinances(const DirectorOwnCompany &own)
 	finances.reserve = std::max(base_reserve, cost_reserve);
 	finances.spare = own.cash - own.loan - finances.reserve;
 	finances.short_of_capital = finances.spare < 0 && own.loan >= ApplyBasisPoints(own.max_loan, DIRECTOR_SHORT_OF_CAPITAL_LOAN_SHARE, Rounding::Up);
-	finances.needs_cash = finances.short_of_capital || own.cash < finances.reserve;
-	/* Cash below the reserve means negative spare cash: the shortfall is what brings it back to zero. */
-	finances.shortfall = finances.needs_cash ? std::max<Money>(-finances.spare, 0) : Money{0};
+	finances.needs_cash = finances.short_of_capital || own.cash < finances.reserve || own.arrears > 0;
+	/* Cash below the reserve means negative spare cash: the shortfall is what brings it back to zero, and at least the arrears. */
+	finances.shortfall = finances.needs_cash ? std::max<Money>(std::max<Money>(-finances.spare, 0), own.arrears) : Money{0};
 	return finances;
 }
 
@@ -577,7 +579,8 @@ private:
 	 * Rule 1, liquidity. A dividend whose quarterly payout would eat deep into the reserve
 	 * (#DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE) would be paid out of the money the business needs, or
 	 * missed, which hurts more than a cut; a dividend the retained earnings no longer cover (after
-	 * losses) would be missed for certain: either is cut to what the cash and the profits afford. A
+	 * losses) or the exchange refuses (the company is in arrears with a bank, see the dividend range)
+ * would be missed for certain: either is cut to what the cash and the profits afford. A
 	 * business that needs cash gets it from the investments (never from a raid stake), whatever
 	 * their holding period. Then the next dividend is committed out of the budget.
 	 */

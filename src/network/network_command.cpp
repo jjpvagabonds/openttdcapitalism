@@ -52,6 +52,7 @@
 #include "../waypoint_cmd.h"
 #include "../script/script_cmd.h"
 #include "../corporate/stock_cmd.h" // MAGNATE: command traits of the stock exchange
+#include "../corporate/bank_cmd.h" // MAGNATE: command traits of the banks
 
 #include "../safeguards.h"
 

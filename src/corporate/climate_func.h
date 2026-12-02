@@ -11,7 +11,8 @@
  * Never read the climate state directly. The indices change only on the first day of an economy
  * month (after all upstream monthly timers), so they are constant within a month. While the
  * business cycle is not simulated (setting off, or the corporate layer off) every query returns
- * the constant #CLIMATE_NEUTRAL_STATE: Expansion, 5 % base rate, 12x earnings, 100 % demand.
+ * the constant #CLIMATE_NEUTRAL_STATE: Expansion, 5 % base rate, 12x earnings, 100 % demand,
+ * 100 % credit appetite.
  */
 
 #ifndef CLIMATE_FUNC_H
@@ -25,5 +26,6 @@ uint GetMonthsInClimatePhase();
 BasisPoints GetBaseInterestRate();
 BasisPoints GetMarketPriceEarningsMultiple();
 BasisPoints GetDemandFactor();
+BasisPoints GetCreditAppetite();
 
 #endif /* CLIMATE_FUNC_H */
