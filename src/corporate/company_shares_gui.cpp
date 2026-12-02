@@ -17,6 +17,7 @@
  */
 
 #include "../stdafx.h"
+#include "bank_func.h"
 #include "corporate_gui.h"
 #include "corporate_gui_common.h"
 #include "stock_func.h"
@@ -285,6 +286,7 @@ struct CompanySharesWindow : Window {
 		}
 		this->SetWidgetLoweredState(WID_CS_CHART_DAILY, this->period == StockHistoryPeriod::Daily);
 		this->SetWidgetLoweredState(WID_CS_CHART_MONTHLY, this->period == StockHistoryPeriod::Monthly);
+		this->SetWidgetDisabledState(WID_CS_BANKING, !IsBankingEnabled());
 	}
 
 	/**
@@ -439,6 +441,10 @@ struct CompanySharesWindow : Window {
 				this->InvalidateData();
 				break;
 
+			case WID_CS_BANKING:
+				if (!this->IsWidgetDisabled(widget)) ShowBankingWindow(this->GetCompany());
+				break;
+
 			default:
 				if (!IsInsideMM(widget, WID_CS_IPO, WID_CS_MERGE + 1) || this->IsWidgetDisabled(widget)) break;
 				ShowStockOrderWindow(this, this->GetCompany(), static_cast<StockOrder>(widget - WID_CS_IPO));
@@ -500,6 +506,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_company_shares_widge
 						NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_CS_CHART_DAILY), SetStringTip(STR_COMPANY_SHARES_CHART_DAILY, STR_COMPANY_SHARES_CHART_DAILY_TOOLTIP),
 						NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_CS_CHART_MONTHLY), SetStringTip(STR_COMPANY_SHARES_CHART_MONTHLY, STR_COMPANY_SHARES_CHART_MONTHLY_TOOLTIP),
 						NWidget(WWT_TEXT, INVALID_COLOUR, WID_CS_CHART_LEGEND), SetFill(1, 1), SetResize(1, 0), SetAlignment(SA_RIGHT | SA_VERT_CENTER), SetStringTip(STR_COMPANY_SHARES_CHART_LEGEND), SetTextStyle(TC_BLACK, FS_SMALL),
+						NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CS_BANKING), SetStringTip(STR_COMPANY_SHARES_BANKING, STR_COMPANY_SHARES_BANKING_TOOLTIP),
 					EndContainer(),
 					NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CS_CHART), SetFill(1, 1), SetResize(1, 1), SetToolTip(STR_COMPANY_SHARES_CHART_TOOLTIP),
 				EndContainer(),

@@ -14,6 +14,7 @@
 #include "stock_base.h"
 
 #include "../company_base.h"
+#include "../company_func.h"
 #include "../strings_func.h"
 #include "../timer/timer_game_economy.h"
 
@@ -111,6 +112,18 @@ InsolvencyStatus GetInsolvencyStatus(CompanyID company, StockQueryBasis basis)
 		default: break;
 	}
 	status.months_to_deadline = GetMonthsUntil(context.today, status.deadline);
+	if (record.stage == InsolvencyStage::Probation) {
+		/* The ceiling rises with a clean record, step by step, while the probation lasts. */
+		const uint clean = GetProbationCleanMonths(GetMonthsUntil(record.restructured, context.today), credit.months_since_arrears);
+		const std::optional<uint> rise = GetProbationCeilingMonthsToRise(clean);
+		if (rise.has_value()) {
+			const TimerGameEconomy::Date when = context.month_start(context.today, *rise);
+			if (when < record.probation_until) {
+				status.next_grade_ceiling = GetProbationCeiling(clean + *rise);
+				status.grade_ceiling_rises = when;
+			}
+		}
+	}
 	status.dividends_barred = in_arrears || status.court != CourtRestriction::None;
 	status.buybacks_barred = status.court != CourtRestriction::None;
 	status.mergers_barred = in_arrears || status.court != CourtRestriction::None;
@@ -118,6 +131,7 @@ InsolvencyStatus GetInsolvencyStatus(CompanyID company, StockQueryBasis basis)
 	status.trading_suspended = status.court == CourtRestriction::Proceedings;
 	status.file_refusal = _insolvency_court.CheckFiling(company, models, env, context);
 	status.due_soon = _insolvency_court.GetDueSoon(company, models, env, context);
+	status.in_distress = _insolvency_court.IsInDistress(company, models, env, context);
 	return status;
 }
 
@@ -211,6 +225,29 @@ std::vector<CompanyForSale> GetCompaniesForSale(CompanyID viewer)
 }
 
 /**
+ * Describe a restructured loan as a company sees it: what is owed, its share, the next installment.
+ * @param loan The loan.
+ * @param company The company that looks at it (its debtor or a creditor).
+ * @param context The date.
+ * @return The description.
+ */
+static RestructuredLoanInfo DescribeRestructuredLoan(const RestructuredLoan &loan, CompanyID company, const CreditContext &context)
+{
+	RestructuredLoanInfo info;
+	info.loan = loan;
+	info.owed = loan.GetPrincipal();
+	for (const RestructuredShare &share : loan.shares) {
+		if (share.creditor.kind == CreditorKind::Company && share.creditor.company == company) info.owed_to_viewer += share.principal;
+	}
+	info.next_payment = std::max(context.month_start(context.today, 1), loan.first_payment);
+	const uint left = GetRestructuredPaymentsLeft(info.next_payment, loan.maturity);
+	for (const RestructuredShare &share : loan.shares) {
+		info.next_installment += share.arrears + GetRestructuredInstallment(share.principal - share.arrears, left) + GetMonthlyInterest(share.principal, loan.rate);
+	}
+	return info;
+}
+
+/**
  * List the restructured loans a company owes or has a share in.
  * @param company The company.
  * @return The loans, in the order of their numbers.
@@ -220,23 +257,77 @@ std::vector<RestructuredLoanInfo> GetRestructuredLoans(CompanyID company)
 	std::vector<RestructuredLoanInfo> list;
 	if (!IsCourtCompany(company)) return list;
 	const CreditContext context = GetCreditContext();
-	const TimerGameEconomy::Date next_month = context.month_start(context.today, 1);
 	for (const RestructuredLoan &loan : _debt_market.restructured.loans) {
-		RestructuredLoanInfo info;
-		info.loan = loan;
-		info.owed = loan.GetPrincipal();
-		for (const RestructuredShare &share : loan.shares) {
-			if (share.creditor.kind == CreditorKind::Company && share.creditor.company == company) info.owed_to_viewer += share.principal;
-		}
+		RestructuredLoanInfo info = DescribeRestructuredLoan(loan, company, context);
 		if (loan.debtor != company && info.owed_to_viewer <= 0) continue;
-		info.next_payment = std::max(next_month, loan.first_payment);
-		const uint left = GetRestructuredPaymentsLeft(info.next_payment, loan.maturity);
-		for (const RestructuredShare &share : loan.shares) {
-			info.next_installment += share.arrears + GetRestructuredInstallment(share.principal - share.arrears, left) + GetMonthlyInterest(share.principal, loan.rate);
-		}
-		list.push_back(info);
+		list.push_back(std::move(info));
 	}
 	return list;
+}
+
+/**
+ * Get the amounts an early repayment of a restructured loan accepts now: from one pound to what is
+ * owed or what the cash covers, whichever is less.
+ * @param company The debtor.
+ * @param loan The loan.
+ * @return The range; empty, with the reason, when no amount is accepted.
+ */
+RestructuredRepaymentRange GetRestructuredRepaymentRange(CompanyID company, uint32_t loan)
+{
+	RestructuredRepaymentRange range;
+	auto refusal_of = [&](Money amount) {
+		const InsolvencyActionQuote quote = QuoteInsolvencyAction(company, InsolvencyAction::RepayRestructured, loan, amount);
+		if (quote.refusal == InsolvencyRefusal::BankingDisabled) return DebtRefusal::BankingDisabled;
+		if (quote.refusal == InsolvencyRefusal::InvalidCompany) return DebtRefusal::InvalidCompany;
+		return quote.repayment.refusal;
+	};
+	range.refusal = refusal_of(range.min);
+	if (range.refusal != DebtRefusal::None) return range;
+	/* The quote of the smallest amount tells what is owed; the cash bounds it too. */
+	const RestructuredLoanQuote smallest = QuoteInsolvencyAction(company, InsolvencyAction::RepayRestructured, loan, range.min).repayment;
+	const Money most = std::min(smallest.owed, GetAvailableMoney(company));
+	if (most < range.min || refusal_of(most) != DebtRefusal::None) {
+		range.refusal = DebtRefusal::NotEnoughCash;
+		return range;
+	}
+	range.max = most;
+	return range;
+}
+
+/**
+ * Preview an early repayment of a restructured loan: its quote and what it leaves behind, from an
+ * execution on copies of the debt market and the banks.
+ * @param company The debtor.
+ * @param loan The loan.
+ * @param amount What to repay.
+ * @return The preview; only the quote for a refused repayment.
+ */
+RestructuredRepaymentPreview PreviewRestructuredRepayment(CompanyID company, uint32_t loan, Money amount)
+{
+	RestructuredRepaymentPreview preview;
+	const InsolvencyActionQuote quote = QuoteInsolvencyAction(company, InsolvencyAction::RepayRestructured, loan, amount);
+	preview.quote = quote.repayment;
+	if (quote.refusal == InsolvencyRefusal::BankingDisabled) preview.quote.refusal = DebtRefusal::BankingDisabled;
+	if (quote.refusal == InsolvencyRefusal::InvalidCompany) preview.quote.refusal = DebtRefusal::InvalidCompany;
+	if (!quote.IsAllowed()) return preview;
+
+	DebtMarket debt = _debt_market;
+	CreditMarket banks = _credit_market;
+	const GameDebtEnvironment env(StockQueryBasis::LastValuation, debt, banks);
+	const CreditContext context = GetCreditContext();
+	const DebtSettlement settlement = debt.RepayRestructured(company, loan, amount, banks, env, context);
+	const RestructuredLoan *after = debt.restructured.Find(loan);
+	if (after != nullptr) {
+		const RestructuredLoanInfo info = DescribeRestructuredLoan(*after, company, context);
+		preview.owed_after = info.owed;
+		preview.next_installment_after = info.next_installment;
+	}
+	CompanyAccounts accounts = env.GetAccounts(company);
+	ApplyCashToCompanyAccounts(accounts, preview.quote.cash);
+	const CompanyBalanceSheet sheet = banks.GetBalanceSheet(company, accounts);
+	preview.total_debt_after = GetTotalDebt(sheet);
+	preview.arrears_after = GetTotalArrears(sheet);
+	return preview;
 }
 
 /**

@@ -56,6 +56,7 @@ void RegisterInsolvencyConsoleCommands();
 /* The newspaper (insolvency_news.cpp): local display, nothing of it is saved. */
 void AnnounceInsolvencyEvent(const InsolvencyEvent &event);
 void AdviseInsolvencyDeadline(CompanyID company);
+void AdviseInsolvencyDistress(CompanyID company);
 void ResetInsolvencyNews();
 
 #endif /* INSOLVENCY_BASE_H */

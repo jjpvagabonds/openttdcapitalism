@@ -21,6 +21,8 @@ RestructuringPlan PlanRestructuring(const RestructuringInputs &inputs);
 Money GetGoingConcernPrice(Money enterprise_value);
 bool IsCompanyInDistress(bool in_arrears, Money due_soon, Money cash, Money crown_headroom);
 CreditGrade GetProbationCeiling(uint clean_months);
+uint GetProbationCleanMonths(uint months_since_settlement, uint months_since_arrears);
+std::optional<uint> GetProbationCeilingMonthsToRise(uint clean_months);
 Money GetDividendClawback(Money fortune, Money recent_dividends, Money equity);
 Money GetProbationCrownLine(Money quarterly_costs);
 Money GetCashReserve(Money quarterly_costs);

@@ -296,6 +296,41 @@ StringID GetLenderNameString(Lender lender)
 }
 
 /**
+ * Get a bank's character in a sentence, with its own rules filled in: whom it lends to and how much,
+ * what it charges, what it watches and what it does when a company falls short.
+ * @param lender The bank.
+ * @return The sentence.
+ */
+std::string GetLenderCharacter(Lender lender)
+{
+	if (!IsValidLender(lender)) return {};
+	const LenderProfile &profile = GetLenderProfile(lender);
+	const std::string lowest{GetCreditGradeName(GetLenderMinimumGrade(lender))};
+	switch (lender) {
+		case Lender::CrownSavings: return GetString(STR_BANK_CHARACTER_CROWN);
+		case Lender::UnionCommercial:
+			return GetString(STR_BANK_CHARACTER_UNION, profile.advance.base() / BASIS_POINTS_PER_PERCENT, lowest, profile.review_months, profile.excess_months);
+		default:
+			return GetString(STR_BANK_CHARACTER_MERIDIAN, profile.advance.base() / BASIS_POINTS_PER_PERCENT, lowest, std::string{GetCreditGradeName(profile.covenant_min_grade)},
+					profile.covenant_max_leverage / BASIS_POINTS_PER_PERCENT, profile.call_notice_months);
+	}
+}
+
+/**
+ * Get what the banks would still lend a company now, all of them together: the Crown Savings Bank's
+ * headroom and the most the other banks lend (they share one ceiling on the total debt, so their
+ * figures do not add up). The liquidity of the rating counts it.
+ * @param company The company.
+ * @param basis Whether to walk the vehicles now or take their value at the last valuation.
+ * @return The amount; zero while banking is off.
+ */
+Money GetCompanyBorrowingCapacity(CompanyID company, StockQueryBasis basis)
+{
+	if (CheckBankActor(company) != BankRefusal::None) return 0;
+	return _credit_market.GetAssessmentInputs(company, GatherCompanyAccounts(company, basis), GetCreditContext()).borrowing_capacity;
+}
+
+/**
  * Get the name of a bank for the log and the console.
  * @param lender The bank.
  * @return The name.
@@ -339,7 +374,7 @@ StringID GetBankRefusalMessage(BankRefusal refusal)
  * @param lender The bank.
  * @return The worst grade with a positive grade factor.
  */
-static CreditGrade GetLowestGradeLentTo(Lender lender)
+CreditGrade GetLenderMinimumGrade(Lender lender)
 {
 	const LenderProfile &profile = GetLenderProfile(lender);
 	CreditGrade lowest = CreditGrade::AAA;
@@ -365,7 +400,7 @@ std::string GetBankRefusalReason(BankRefusal refusal, Lender lender)
 		case BankRefusal::InvalidAmount: return GetString(STR_BANK_REFUSAL_INVALID_AMOUNT);
 		case BankRefusal::LoanStep: return GetString(STR_BANK_REFUSAL_LOAN_STEP, bank, LOAN_INTERVAL);
 		case BankRefusal::MaximumLoan: return GetString(STR_BANK_REFUSAL_MAXIMUM_LOAN, bank);
-		case BankRefusal::GradeTooLow: return GetString(STR_BANK_REFUSAL_GRADE_TOO_LOW, bank, std::string{GetCreditGradeName(GetLowestGradeLentTo(lender))});
+		case BankRefusal::GradeTooLow: return GetString(STR_BANK_REFUSAL_GRADE_TOO_LOW, bank, std::string{GetCreditGradeName(GetLenderMinimumGrade(lender))});
 		case BankRefusal::InArrears: return GetString(STR_BANK_REFUSAL_IN_ARREARS, bank);
 		case BankRefusal::LoanCalled: return GetString(STR_BANK_REFUSAL_LOAN_CALLED, bank);
 		case BankRefusal::NoAssetValue: return GetString(STR_BANK_REFUSAL_NO_ASSET_VALUE, bank);

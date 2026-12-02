@@ -5,6 +5,7 @@ add_files(
     auction_house.cpp
     auction_house.h
     auction_type.h
+    balance_sheet_gui.cpp
     bank.cpp
     bank_balance.h
     bank_base.h
@@ -17,6 +18,12 @@ add_files(
     bank_news.cpp
     bank_query.cpp
     bank_type.h
+    banking_debt_gui.cpp
+    banking_distress_gui.cpp
+    banking_gui.cpp
+    banking_gui.h
+    banking_order_gui.cpp
+    banking_rating_gui.cpp
     bond_balance.h
     bond_book.cpp
     bond_book.h
@@ -45,6 +52,8 @@ add_files(
     corporate_gui_console.cpp
     corporate_hooks.cpp
     corporate_hooks.h
+    corporate_order_gui.cpp
+    corporate_order_gui.h
     corporate_save_version.h
     corporate_settings_gui.cpp
     corporate_settings_type.h
@@ -104,6 +113,7 @@ add_files(
     insolvency_court.h
     insolvency_func.h
     insolvency_news.cpp
+    insolvency_order_gui.cpp
     insolvency_query.cpp
     insolvency_type.h
     ledger.cpp

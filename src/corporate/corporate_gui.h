@@ -11,8 +11,11 @@
  *
  * The windows read game state through the systems' `*_func.h` queries only and change it only by
  * posting commands. They are told about changes by invalidation: the stock exchange invalidates
- * #WC_STOCK_EXCHANGE, #WC_COMPANY_SHARES, #WC_STOCK_ORDER and #WC_FOUNDERS_LEAGUE after every daily
- * price step and every change of holdings; the climate invalidates #WC_ECONOMIC_CLIMATE monthly.
+ * #WC_STOCK_EXCHANGE, #WC_COMPANY_SHARES, #WC_CORPORATE_ORDER and #WC_FOUNDERS_LEAGUE after every daily
+ * price step and every change of holdings; the climate invalidates #WC_ECONOMIC_CLIMATE monthly; the
+ * banks, the debt market and the court invalidate #WC_BANKING, #WC_BALANCE_SHEET and #WC_CORPORATE_ORDER
+ * after every operation and every day (InvalidateCreditWindows(), bank.cpp), and upstream's loan commands
+ * through a hook.
  */
 
 #ifndef CORPORATE_GUI_H
@@ -31,12 +34,23 @@ void AppendCorporateToolbarMenu(DropDownList &list);
 bool HandleCorporateToolbarMenu(int index);
 void ShowCorporateToolbarMenuDefault();
 
+/**
+ * What changed, as the systems tell the windows of the corporate layer (the data of an invalidation).
+ * A window may skip expensive queries for a mere day.
+ */
+enum CorporateInvalidation : int {
+	CI_CHANGED = 0, ///< Something changed (an operation, a month's work): query everything again.
+	CI_DAY = 1, ///< A day passed: cash and accrued interest moved; previews that walk the vehicles may wait.
+};
+
 /* The windows. */
 
 void ShowStockExchangeWindow();
 void ShowCompanySharesWindow(CompanyID company);
 void ShowEconomicClimateWindow();
 void ShowFoundersLeagueWindow();
+void ShowBankingWindow(CompanyID company);
+void ShowBalanceSheetWindow(CompanyID company);
 
 /** The orders an order dialog of the stock exchange places. The first five are a company's actions on its own shares. */
 enum class StockOrder : uint8_t {

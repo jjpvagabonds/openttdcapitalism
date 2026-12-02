@@ -425,7 +425,7 @@ static void InvalidateStockWindows()
 {
 	InvalidateWindowClassesData(WC_STOCK_EXCHANGE);
 	InvalidateWindowClassesData(WC_COMPANY_SHARES);
-	InvalidateWindowClassesData(WC_STOCK_ORDER);
+	InvalidateWindowClassesData(WC_CORPORATE_ORDER);
 	InvalidateWindowClassesData(WC_FOUNDERS_LEAGUE);
 }
 

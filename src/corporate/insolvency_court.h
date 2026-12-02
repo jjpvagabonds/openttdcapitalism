@@ -103,6 +103,7 @@ public:
 	/* Rules and forecasts. */
 	bool MayRestructure(CompanyID company, const CreditContext &context) const;
 	Money GetDueSoon(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const;
+	bool IsInDistress(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const;
 	InsolvencyRefusal CheckFiling(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const;
 	std::vector<CourtClaim> GatherClaims(CompanyID company, Money crown_loan, Money overdraft, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const;
 	RestructuringForecast Forecast(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const;

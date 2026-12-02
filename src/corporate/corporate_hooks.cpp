@@ -166,6 +166,22 @@ std::string CorporateGetLoanInterestRateText(CompanyID company)
 	return GetString(STR_BANK_FINANCES_INTEREST_RATE, GetBankRateCharged(company, Lender::CrownSavings).base(), 2);
 }
 
+bool CorporateHasBalanceSheet()
+{
+	return _settings_game.corporate.enabled;
+}
+
+void CorporateShowBalanceSheet(CompanyID company)
+{
+	if (CorporateHasBalanceSheet()) ShowBalanceSheetWindow(company);
+}
+
+void CorporateOnLoanChanged(CompanyID company)
+{
+	/* Display only: the windows query the loan again. */
+	if (Company::IsValidID(company)) InvalidateCreditWindows(CI_CHANGED);
+}
+
 bool CorporateBlocksHostileTakeover()
 {
 	return IsStockExchangeEnabled();

@@ -19,7 +19,10 @@
  */
 
 #include "../stdafx.h"
+#include "bank_base.h"
+#include "banking_gui.h"
 #include "corporate_gui.h"
+#include "debt_func.h"
 #include "stock_base.h"
 #include "stock_func.h"
 
@@ -44,6 +47,7 @@
 #include "../window_gui.h"
 #include "../zoom_func.h"
 
+#include "../widgets/banking_widget.h"
 #include "../widgets/stock_widget.h"
 #include "../widgets/toolbar_widget.h"
 
@@ -70,7 +74,7 @@ static constexpr uint TOUR_NEWS_WAITS = 8;
 static constexpr int TOUR_RESIZE_ROWS = 4;
 
 /** The window classes of the corporate layer. */
-static constexpr WindowClass CORPORATE_WINDOW_CLASSES[] = {WC_STOCK_ORDER, WC_COMPANY_SHARES, WC_STOCK_EXCHANGE, WC_ECONOMIC_CLIMATE, WC_FOUNDERS_LEAGUE};
+static constexpr WindowClass CORPORATE_WINDOW_CLASSES[] = {WC_CORPORATE_ORDER, WC_COMPANY_SHARES, WC_STOCK_EXCHANGE, WC_ECONOMIC_CLIMATE, WC_FOUNDERS_LEAGUE, WC_BANKING, WC_BALANCE_SHEET};
 
 /** Close every window of the corporate layer, the dropdown menus and the news. */
 static void CloseCorporateWindows()
@@ -183,6 +187,87 @@ static CompanyID FindListableCompany()
 	return CompanyID::Invalid();
 }
 
+/** Console names of the banks, in #Lender order. */
+static constexpr std::array<std::string_view, LENDER_COUNT> LENDER_CONSOLE_NAMES{"crown", "union", "meridian"};
+
+/**
+ * Parse the console name of a bank.
+ * @param arg The argument.
+ * @return The bank, if the name is known.
+ */
+static std::optional<Lender> ParseConsoleLender(std::string_view arg)
+{
+	for (size_t i = 0; i < LENDER_CONSOLE_NAMES.size(); i++) {
+		if (arg == LENDER_CONSOLE_NAMES[i]) return static_cast<Lender>(i);
+	}
+	return std::nullopt;
+}
+
+/**
+ * Open the banking window of a company on a tab.
+ * @param company The company.
+ * @param tab The tab's button.
+ */
+static void ShowBankingTab(CompanyID company, WidgetID tab)
+{
+	ShowBankingWindow(company);
+	ClickCorporateWidget(WC_BANKING, company, tab);
+}
+
+/**
+ * Add the steps of the banking windows to the screenshot tour: every tab and every order dialog of the
+ * local company, its balance sheet and upstream's finance window, the same company seen by a rival, and
+ * the advice items of credit.
+ * @param add Adds a step.
+ * @param own The local company.
+ * @param rival A rival, or invalid.
+ */
+static void AddBankingTourSteps(const std::function<void(std::string_view, std::function<void()>, uint)> &add, CompanyID own, CompanyID rival)
+{
+	if (!Company::IsValidID(own) || !IsBankingEnabled()) return;
+	static constexpr std::array<std::pair<std::string_view, WidgetID>, 5> TABS{{
+		{"banking_rating", WID_BK_TAB_RATING}, {"banking_banks", WID_BK_TAB_BANKS}, {"banking_bonds", WID_BK_TAB_BONDS},
+		{"banking_maturities", WID_BK_TAB_MATURITIES}, {"banking_distress", WID_BK_TAB_DISTRESS},
+	}};
+	for (const auto &[name, tab] : TABS) {
+		if (tab == WID_BK_TAB_DISTRESS && GetInsolvencyStatus(own).rung == InsolvencyRung::Solvent && !GetInsolvencyStatus(own).in_distress && GetInsolvencyStatus(own).restructured_debt <= 0) continue;
+		add(name, [own, tab] { ClearTourScreen(); ShowBankingTab(own, tab); }, 0);
+	}
+	auto banking = [own] { return FindWindowById(WC_BANKING, own); };
+	for (Lender lender : {Lender::CrownSavings, Lender::UnionCommercial, Lender::MeridianCapital}) {
+		for (BankAction action : {BankAction::Draw, BankAction::Repay}) {
+			add(fmt::format("order_{}_{}", action == BankAction::Draw ? "draw" : "repay", LENDER_CONSOLE_NAMES[to_underlying(lender)]),
+					[own, lender, action, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_BANKS); ShowBankOrderWindow(banking(), own, lender, action); }, 0);
+		}
+	}
+	add("order_issue_bond", [own, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_BONDS); ShowBondOrderWindow(banking(), own, BondAction::Issue, BOND_TERMS_YEARS[1]); }, 0);
+	const std::vector<BondInfo> bonds = GetCompanyBonds(own);
+	if (!bonds.empty()) {
+		const uint32_t bond = bonds.front().bond.id;
+		add("order_redeem_bond", [own, bond, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_BONDS); ShowBondOrderWindow(banking(), own, BondAction::Redeem, bond); }, 0);
+	}
+	const InsolvencyStatus status = GetInsolvencyStatus(own);
+	if (status.rung == InsolvencyRung::Solvent || status.rung == InsolvencyRung::Arrears) {
+		add("order_file", [own, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_DISTRESS); ShowInsolvencyOrderWindow(banking(), own, InsolvencyAction::File, 0); }, 0);
+	}
+	for (const RestructuredLoanInfo &info : GetRestructuredLoans(own)) {
+		if (info.loan.debtor != own) continue;
+		const uint32_t loan = info.loan.id;
+		add("order_repay_restructured", [own, loan, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_DISTRESS); ShowInsolvencyOrderWindow(banking(), own, InsolvencyAction::RepayRestructured, loan); }, 0);
+		break;
+	}
+	add("balance_sheet", [own] { ClearTourScreen(); ShowBalanceSheetWindow(own); }, 0);
+	add("finances_balance_button", [own] { ClearTourScreen(); ShowCompanyFinances(own); }, 0);
+	if (rival != CompanyID::Invalid()) {
+		add("banking_seen_by_rival", [own, rival] { ClearTourScreen(); SetLocalCompany(rival); ShowBankingTab(own, WID_BK_TAB_BANKS); }, 0);
+		add("banking_rival_rating", [own] { ClickCorporateWidget(WC_BANKING, own, WID_BK_TAB_RATING); }, 0);
+		add("banking_back_to_own", [own] { ClearTourScreen(); SetLocalCompany(own); ShowBankingTab(own, WID_BK_TAB_RATING); }, 0);
+	}
+	for (uint sample = 0; sample < CREDIT_NEWS_SAMPLES; sample++) {
+		add(fmt::format("credit_news_{}", sample), [sample] { ClearTourScreen(); PostCreditNewsSample(sample); }, TOUR_NEWS_WAITS);
+	}
+}
+
 /**
  * Build the steps of the screenshot tour: the Corporate menu, every window, every order dialog of
  * the local company and of a rival, the listing of a company that may list, sample news, and the
@@ -190,7 +275,7 @@ static CompanyID FindListableCompany()
  * @param prefix Prefix of the screenshot names.
  * @return The steps.
  */
-static std::vector<TourStep> BuildTour(const std::string &prefix)
+static std::vector<TourStep> BuildTour(const std::string &prefix, bool banking_only)
 {
 	const CompanyID own = _local_company;
 	const CompanyID rival = FindTourRival();
@@ -199,6 +284,11 @@ static std::vector<TourStep> BuildTour(const std::string &prefix)
 	auto add = [&](std::string_view name, std::function<void()> show, uint waits = 0) {
 		steps.push_back({fmt::format("{}{:02}_{}", prefix, steps.size() + 1, name), std::move(show), waits});
 	};
+	if (banking_only) {
+		add("toolbar_menu", [] { ClearTourScreen(); ClickCorporateWidget(WC_MAIN_TOOLBAR, 0, WID_TN_CORPORATE); });
+		AddBankingTourSteps(add, own, rival);
+		return steps;
+	}
 
 	add("toolbar_menu", [] { ClearTourScreen(); ClickCorporateWidget(WC_MAIN_TOOLBAR, 0, WID_TN_CORPORATE); });
 	add("exchange", [] { ClearTourScreen(); ShowStockExchangeWindow(); });
@@ -237,7 +327,7 @@ static std::vector<TourStep> BuildTour(const std::string &prefix)
 	if (Company::IsValidID(own) && listable != CompanyID::Invalid()) {
 		add("shares_listable", [listable] { ClearTourScreen(); SetLocalCompany(listable); ShowCompanySharesWindow(listable); });
 		add("order_ipo_possible", [listable] { ShowStockOrderWindow(FindWindowById(WC_COMPANY_SHARES, listable), listable, StockOrder::Ipo); });
-		add("shares_listable_spectated", [own, listable] { CloseWindowByClass(WC_STOCK_ORDER); SetLocalCompany(own); ShowCompanySharesWindow(listable); });
+		add("shares_listable_spectated", [own, listable] { CloseWindowByClass(WC_CORPORATE_ORDER); SetLocalCompany(own); ShowCompanySharesWindow(listable); });
 	}
 	add("economy", [] { ClearTourScreen(); ShowEconomicClimateWindow(); });
 	add("league", [] { ShowFoundersLeagueWindow(); });
@@ -252,6 +342,7 @@ static std::vector<TourStep> BuildTour(const std::string &prefix)
 		ShowStockExchangeWindow();
 	});
 	if (rival != CompanyID::Invalid()) add("spectator_shares", [rival] { ClearTourScreen(); ShowCompanySharesWindow(rival); });
+	if (rival != CompanyID::Invalid() && IsBankingEnabled()) add("spectator_banking", [rival] { ClearTourScreen(); ShowBankingWindow(rival); });
 	return steps;
 }
 
@@ -290,6 +381,11 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate open exchange|economy|league        open a window");
 	IConsolePrint(CC_HELP, "  corporate open shares <company>               open a company's shares window");
 	IConsolePrint(CC_HELP, "  corporate open order <company> <order>        order dialog of the local company: ipo, issue, buyback, inject, dividend, buy, sell, merge");
+	IConsolePrint(CC_HELP, "  corporate open banking <company> [<tab>]      a company's banking window: rating, banks, bonds, maturities, distress");
+	IConsolePrint(CC_HELP, "  corporate open balance <company>              a company's balance sheet");
+	IConsolePrint(CC_HELP, "  corporate open bank <company> crown|union|meridian draw|repay   a bank order of the local company");
+	IConsolePrint(CC_HELP, "  corporate open bond <company> issue <years>|redeem <bond>       a bond order of the local company");
+	IConsolePrint(CC_HELP, "  corporate open file|restructured <company>    file for restructuring, repay the restructured loan (local company)");
 	IConsolePrint(CC_HELP, "  corporate close                               close every corporate window");
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
 	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
@@ -297,7 +393,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (network: your own, 'me'); max: its cash beyond its loan");
 	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate drain <company>                    the money cheat takes all its cash (single player; a company that spends everything)");
-	IConsolePrint(CC_HELP, "  corporate tour [<prefix>]                     screenshot every window in turn into the screenshot folder, then quit");
+	IConsolePrint(CC_HELP, "  corporate tour [<prefix> [banking]]           screenshot every window (or the banking windows only) in turn into the screenshot folder, then quit");
 	IConsolePrint(CC_HELP, "  corporate speed <percent>                     game speed, as fast forward sets it (also on a network server; 0 = as fast as it goes)");
 }
 
@@ -321,6 +417,43 @@ static bool ConCorporateOpen(std::span<std::string_view> argv)
 	}
 	if (argv[0] == "shares") {
 		ShowCompanySharesWindow(*company);
+		return true;
+	}
+	if (argv[0] == "banking") {
+		static constexpr std::array<std::pair<std::string_view, WidgetID>, 5> TABS{{
+			{"rating", WID_BK_TAB_RATING}, {"banks", WID_BK_TAB_BANKS}, {"bonds", WID_BK_TAB_BONDS}, {"maturities", WID_BK_TAB_MATURITIES}, {"distress", WID_BK_TAB_DISTRESS},
+		}};
+		ShowBankingWindow(*company);
+		for (const auto &[name, tab] : TABS) {
+			if (argv.size() >= 3 && argv[2] == name) ClickCorporateWidget(WC_BANKING, *company, tab);
+		}
+		return true;
+	}
+	if (argv[0] == "balance") {
+		ShowBalanceSheetWindow(*company);
+		return true;
+	}
+	if (argv[0] == "bank" && argv.size() >= 4) {
+		const std::optional<Lender> lender = ParseConsoleLender(argv[2]);
+		if (!lender.has_value() || (argv[3] != "draw" && argv[3] != "repay")) return false;
+		ShowBankingTab(*company, WID_BK_TAB_BANKS);
+		ShowBankOrderWindow(FindWindowById(WC_BANKING, *company), *company, *lender, argv[3] == "draw" ? BankAction::Draw : BankAction::Repay);
+		return true;
+	}
+	if (argv[0] == "bond" && argv.size() >= 4) {
+		const std::optional<uint32_t> subject = ParseInteger<uint32_t>(argv[3]);
+		if (!subject.has_value() || (argv[2] != "issue" && argv[2] != "redeem")) return false;
+		ShowBankingTab(*company, WID_BK_TAB_BONDS);
+		ShowBondOrderWindow(FindWindowById(WC_BANKING, *company), *company, argv[2] == "issue" ? BondAction::Issue : BondAction::Redeem, *subject);
+		return true;
+	}
+	if (argv[0] == "file" || argv[0] == "restructured") {
+		ShowBankingWindow(*company);
+		uint32_t loan = 0;
+		for (const RestructuredLoanInfo &info : GetRestructuredLoans(*company)) {
+			if (info.loan.debtor == *company && loan == 0) loan = info.loan.id;
+		}
+		ShowInsolvencyOrderWindow(FindWindowById(WC_BANKING, *company), *company, argv[0] == "file" ? InsolvencyAction::File : InsolvencyAction::RepayRestructured, loan);
 		return true;
 	}
 	if (argv[0] == "order" && argv.size() >= 3) {
@@ -356,7 +489,7 @@ static bool ConCorporate(std::span<std::string_view> argv)
 	}
 	if (verb == "tour") {
 		_tour = {};
-		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"});
+		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"}, argv.size() >= 4 && argv[3] == "banking");
 		IConsolePrint(CC_INFO, "Screenshot tour of {} steps started; the game quits when it is done.", _tour.steps.size());
 		return true;
 	}

@@ -22,6 +22,7 @@
 #include "../stdafx.h"
 #include "bank_base.h"
 #include "climate_func.h"
+#include "corporate_gui.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "insolvency_base.h"
@@ -214,6 +215,7 @@ void ApplyInsolvencySettlement(const InsolvencySettlement &settlement)
 	for (const InsolvencyEvent &event : settlement.events) LogInsolvencyEvent(event);
 	for (const InsolvencyEvent &event : settlement.events) AnnounceInsolvencyEvent(event);
 	CheckInsolvencyConsistency("after an order");
+	InvalidateCreditWindows(CI_CHANGED);
 }
 
 /**
@@ -415,6 +417,7 @@ static void StepCompany(CompanyID company, const CreditContext &context)
 			}
 			if (last_month) WarnScriptsOfTrouble(company);
 			if (credit.in_arrears) AdviseInsolvencyDeadline(company);
+			if (!credit.in_arrears) AdviseInsolvencyDistress(company);
 			return;
 
 		case InsolvencyStage::Restructuring:
@@ -430,6 +433,7 @@ static void StepCompany(CompanyID company, const CreditContext &context)
 			ApplyInsolvencySettlement(_insolvency_court.ReviewProbation(company, models, env, context));
 			if (last_month) WarnScriptsOfTrouble(company);
 			if (credit.in_arrears) AdviseInsolvencyDeadline(company);
+			if (!credit.in_arrears && _insolvency_court.Get(company).stage == InsolvencyStage::Probation) AdviseInsolvencyDistress(company);
 			return;
 
 		case InsolvencyStage::Liquidation:

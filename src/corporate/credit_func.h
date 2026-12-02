@@ -69,5 +69,6 @@ BasisPoints GetCompanyCreditValuationAdjustment(CompanyID company);
 CourtRestriction GetCompanyCourtRestriction(CompanyID company);
 StringID GetCreditComponentNameString(CreditComponent component);
 StringID GetCreditComponentLeverString(CreditComponent component);
+std::string GetCreditComponentMeasureString(const CreditComponentScore &score);
 
 #endif /* CREDIT_FUNC_H */

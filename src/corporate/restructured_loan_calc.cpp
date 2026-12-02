@@ -79,3 +79,27 @@ Money GetRestructuredInstallment(Money principal, uint payments_left)
 	if (payments_left <= 1) return principal;
 	return MulDivSaturating(static_cast<int64_t>(principal), 1, static_cast<int64_t>(payments_left), Rounding::Up);
 }
+
+/**
+ * Spread the principal of a restructured loan over the years its installments fall due in: monthly
+ * installments from a first month on, each the principal left over the installments left (rounded up,
+ * GetRestructuredInstallment()), so the last one clears the loan. For the maturity ladder.
+ * @param principal The principal not yet overdue.
+ * @param first_year The year of the first installment.
+ * @param first_month Its month (0 = January).
+ * @param payments The installments left.
+ * @return The principal per year, from the first year on; years without principal are left out.
+ */
+std::vector<RestructuredYearDue> GetRestructuredPrincipalByYear(Money principal, TimerGameEconomy::Year first_year, uint8_t first_month, uint payments)
+{
+	std::vector<RestructuredYearDue> years;
+	Money left = principal;
+	for (uint i = 0; i < payments && left > 0; i++) {
+		const Money installment = GetRestructuredInstallment(left, payments - i);
+		left -= installment;
+		const TimerGameEconomy::Year year{first_year.base() + static_cast<int32_t>((first_month + i) / RESTRUCTURED_MONTHS_PER_YEAR)};
+		if (years.empty() || years.back().year != year) years.push_back({year, 0});
+		years.back().principal += installment;
+	}
+	return years;
+}

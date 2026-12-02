@@ -73,6 +73,7 @@ struct StockDividendCoverage {
 	Money retained_earnings = 0; ///< Profits since founding less dividends paid; dividends are paid out of them only.
 	SharePrice by_profits{0}; ///< Largest dividend per share the retained earnings pay for one quarter: the largest the exchange accepts.
 	SharePrice by_cash{0}; ///< Largest dividend per share today's cash pays for one quarter; a dividend above it is missed unless the cash grows.
+	Money distributable = 0; ///< The most the retained earnings pay out in one quarter's dividend (#by_profits on every share); a company in arrears or under a court order pays none at all.
 };
 
 /** Who holds a company's shares. */

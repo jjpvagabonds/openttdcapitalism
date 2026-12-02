@@ -102,6 +102,7 @@ StockDividendCoverage GetStockDividendCoverage(CompanyID company)
 	coverage.retained_earnings = issuer.retained_earnings;
 	coverage.by_profits = GetLargestDividendCovered(issuer.retained_earnings, issuer.total_shares);
 	coverage.by_cash = GetLargestDividendCovered(GetAvailableMoney(company), issuer.total_shares);
+	coverage.distributable = GetDividendPayout(issuer.total_shares, coverage.by_profits);
 	return coverage;
 }
 

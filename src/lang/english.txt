@@ -6043,7 +6043,7 @@ STR_ERROR_STOCK_DIVIDEND_TOO_HIGH                               :{WHITE}... divi
 STR_ERROR_STOCK_DIVIDEND_NOT_COVERED                            :{WHITE}... dividends are paid out of retained profits, and these do not cover one quarter of it
 
 # Corporate menu and shared formats
-STR_CORPORATE_TOOLBAR_TOOLTIP                                   :{BLACK}Corporate: stock exchange, economy and founders' league. Ctrl+E opens the stock exchange
+STR_CORPORATE_TOOLBAR_TOOLTIP                                   :{BLACK}Corporate: stock exchange, economy, founders' league and banking. Ctrl+E opens the stock exchange
 STR_CORPORATE_MENU_STOCK_EXCHANGE                               :Stock exchange
 STR_CORPORATE_MENU_ECONOMY                                      :Economy
 STR_CORPORATE_MENU_FOUNDERS_LEAGUE                              :Founders' league
@@ -6636,4 +6636,352 @@ STR_TENDER_NEWS_WITHDRAWN                                       :{BIG_FONT}{BLAC
 STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {NUM} shares{RAW_STRING}, closing in {NUM} month{P "" s}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the bid lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes.
 STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {NUM} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes in {NUM} month{P "" s}. Until then nobody trades {RAW_STRING}'s shares.
 STR_TENDER_ADVICE_REMINDER                                      :{BIG_FONT}{BLACK}Offer Closes Next Month{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer of {RAW_STRING} a share for {RAW_STRING} closes on the first of next month. You hold {NUM} shares and have tendered {NUM}.
+# Order dialog of every system
+STR_CORPORATE_ORDER_AMOUNT_OSKTITLE                             :Enter the amount
+STR_CORPORATE_ORDER_AMOUNT_TOOLTIP                              :{BLACK}Type the amount, or choose it with the slider below
+STR_CORPORATE_ORDER_SLIDER_TOOLTIP                              :{BLACK}Choose the amount within what is accepted now
+STR_CORPORATE_ORDER_RANGE_COUNT                                 :Allowed now: {COMMA} to {COMMA}
+STR_CORPORATE_ORDER_RANGE_MONEY                                 :Allowed now: {CURRENCY_LONG} to {CURRENCY_LONG}
+STR_CORPORATE_ORDER_RANGE_NONE                                  :Allowed now: none
+STR_CORPORATE_ORDER_TERMS_TOOLTIP                               :{BLACK}The live quote: it follows prices, your cash and your debts until you confirm
+STR_CORPORATE_ORDER_CANCEL_TOOLTIP                              :{BLACK}Close without placing the order
+STR_CORPORATE_ORDER_CONFIRM_TOOLTIP                             :{BLACK}Place the order at the terms shown
+STR_CORPORATE_ORDER_VERDICT_TYPE_NUMBER                         :Type a whole number.
+STR_CORPORATE_ORDER_VERDICT_TYPE_PRICE                          :Type an amount such as 0.25.
+STR_CORPORATE_ORDER_VERDICT_REFUSED                             :Not possible: {RAW_STRING}
+STR_CORPORATE_ORDER_VERDICT_READY                               :Confirm to place the order at these terms.
+
+# Banking: menu, shares window, measures of the rating, the banks' characters
+STR_CORPORATE_MENU_BANKING                                      :Banking
+STR_COMPANY_SHARES_BANKING                                      :{BLACK}Banking
+STR_COMPANY_SHARES_BANKING_TOOLTIP                              :{BLACK}Open this company's banking: its credit rating, its banks, bonds and debts, and where it stands with its creditors
+STR_CREDIT_MEASURE_NOT_NEEDED                                   :not needed
+STR_CREDIT_MEASURE_UNKNOWN                                      :too young
+STR_CREDIT_MEASURE_UNBACKED                                     :no assets
+STR_CREDIT_MEASURE_MONTHS                                       :{DECIMAL} months
+STR_CREDIT_MEASURE_YEARS                                        :{DECIMAL} years
+STR_BANK_CHARACTER_CROWN                                        :Conservative. Lends to anyone up to the maximum loan, also in arrears, at a variable rate below the others'; never calls. Its loan is the finance window's.
+STR_BANK_CHARACTER_UNION                                        :Relationship lender. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better, on a committed line reviewed every {NUM} months; an excess over a cut line is due within {NUM} months.
+STR_BANK_CHARACTER_MERIDIAN                                     :Aggressive and dear. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better. Covenants: rating {RAW_STRING} or better, leverage at most {NUM}%; on a breach it calls the whole loan, due within {NUM} months.
+
+# Credit advice and news, added with the banking windows
+STR_BANK_ADVICE_CALL                                            :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{NORMAL_FONT}{BLACK}Your company broke the bank's covenants. The whole loan, {CURRENCY_LONG}, is due in {DATE_SHORT}; unpaid then, it is arrears. Repay it, refinance at another bank or with a bond, or raise equity: the Banking window shows your room.
+STR_BANK_ADVICE_ARREARS_CURED                                   :{BIG_FONT}{BLACK}Arrears Paid{}{}{NORMAL_FONT}{BLACK}Nothing is overdue any more: the court's deadline is lifted and the banks lend again. Your rating recovers with your track record, which starts again from nothing.
+STR_DEBT_ADVICE_BOND_MATURES                                    :{BIG_FONT}{BLACK}Bond Due in {NUM} Month{P "" s}!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} of bond #{NUM} falls due in {DATE_SHORT}, and your cash is {CURRENCY_LONG}. Save it up, issue a new bond, draw on the banks or raise equity in time: a principal unpaid at maturity is arrears.
+STR_INSOLVENCY_ADVICE_DISTRESS                                  :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. Raise cash, refinance or sell holdings now: unpaid, it becomes arrears. You may also file for restructuring; the Banking window shows its terms.
+STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION                        :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. On probation a default is liquidation: raise cash or sell holdings now.
+
+# Banking window
+STR_BANKING_CAPTION                                             :{WHITE}Banking of {COMPANY} {BLACK}{COMPANY_NUM}
+STR_BANKING_SUMMARY_TOOLTIP                                     :{BLACK}The position at a glance: the credit rating, every debt and what it costs a year at this month's rates, the cash, what the banks would still lend in all, and what falls due within three months
+STR_BANKING_SUMMARY_RATING                                      :Credit rating
+STR_BANKING_SUMMARY_TOTAL_DEBT                                  :Total debt
+STR_BANKING_SUMMARY_INTEREST                                    :Interest a year
+STR_BANKING_SUMMARY_CASH                                        :Cash
+STR_BANKING_SUMMARY_CAPACITY                                    :Banks would lend
+STR_BANKING_SUMMARY_OVERDUE                                     :Overdue
+STR_BANKING_SUMMARY_DUE_SOON                                    :Due soon
+STR_BANKING_GRADE_SCORE                                         :{RAW_STRING} (score {NUM})
+STR_BANKING_NOT_RATED                                           :not rated
+STR_BANKING_ALERT_TOOLTIP                                       :{BLACK}Where the company stands with its creditors; the Distress tab has the details
+STR_BANKING_ALERT_ARREARS_RESTRUCTURE                           :In arrears: {CURRENCY_LONG} overdue. Unless it is paid by {RAW_STRING}, the court restructures the company.
+STR_BANKING_ALERT_ARREARS_LIQUIDATE                             :In arrears: {CURRENCY_LONG} overdue. Unless it is paid by {RAW_STRING}, the company is liquidated: it may not be restructured again yet.
+STR_BANKING_ALERT_PROCEEDINGS                                   :Before the court: every claim is settled on {RAW_STRING}. Until then nothing is charged, collected or borrowed.
+STR_BANKING_ALERT_PROBATION                                     :On probation until {RAW_STRING}: no dividends, buybacks, mergers or new borrowing but the Crown's working line.
+STR_BANKING_ALERT_PROBATION_ARREARS                             :On probation and in arrears: pay {CURRENCY_LONG} by {RAW_STRING}, or the company is liquidated.
+STR_BANKING_ALERT_LIQUIDATION                                   :In liquidation: offered to the other companies for {CURRENCY_LONG} until {RAW_STRING}, then its assets are auctioned.
+STR_BANKING_ALERT_DISTRESS                                      :{CURRENCY_LONG} falls due within {NUM} months, more than the cash and the Crown's room: raise cash or refinance now.
+STR_BANKING_TAB_RATING                                          :{BLACK}Rating
+STR_BANKING_TAB_RATING_TOOLTIP                                  :{BLACK}The credit rating: each part of the score, what moves it, and what earns the next grade
+STR_BANKING_TAB_BANKS                                           :{BLACK}Banks
+STR_BANKING_TAB_BANKS_TOOLTIP                                   :{BLACK}The three banks: what each lends and why, at what rate, its covenants and dates; draw and repay
+STR_BANKING_TAB_BONDS                                           :{BLACK}Bonds
+STR_BANKING_TAB_BONDS_TOOLTIP                                   :{BLACK}Bonds: the terms on offer for each maturity and the bonds outstanding; issue and redeem
+STR_BANKING_TAB_MATURITIES                                      :{BLACK}Maturities
+STR_BANKING_TAB_MATURITIES_TOOLTIP                              :{BLACK}What falls due when, across every debt, years ahead
+STR_BANKING_TAB_DISTRESS                                        :{WHITE}Distress
+STR_BANKING_TAB_DISTRESS_TOOLTIP                                :{BLACK}Arrears, the court and the probation: what happens next and when, and what the company can still do
+STR_BANKING_BALANCE_SHEET                                       :{BLACK}Balance sheet
+STR_BANKING_BALANCE_SHEET_TOOLTIP                               :{BLACK}Every asset and every debt in one place
+STR_BANKING_FOOTER_OFF                                          :Banking is switched off in this game: only the loan of the finance window exists.
+STR_BANKING_FOOTER_OWN                                          :Your company. Every order shows its terms and what it does to your rating before you confirm; a greyed button says why when you point at it.
+STR_BANKING_FOOTER_RIVAL                                        :{COMPANY}'s finances, as anyone may see them.
+STR_BANKING_FOOTER_SPECTATOR                                    :Watching as a spectator.
+STR_BANKING_TOOLTIP                                             :{BLACK}{RAW_STRING}
+STR_BANKING_TOOLTIP_REFUSED                                     :{BLACK}{RAW_STRING}{}Not possible now: {RAW_STRING}
+STR_BANKING_CHANGE                                              :{RAW_STRING} {RIGHT_ARROW} {RAW_STRING}
+STR_BANKING_JOIN                                                :{RAW_STRING} {RAW_STRING}
+STR_BANKING_DATED_AMOUNT                                        :{CURRENCY_LONG} in {RAW_STRING}
+
+# Banking window: the credit rating
+STR_BANKING_RATING_TOOLTIP                                      :{BLACK}Why the company has its rating: each component's measure and points at the last review and today
+STR_BANKING_RATING_NEUTRAL                                      :Banking is switched off in this game: every company has the neutral rating {RAW_STRING}.
+STR_BANKING_RATING_HEADER                                       :Rated {RAW_STRING}: a score of {NUM} of {NUM} at the review of {RAW_STRING}.
+STR_BANKING_RATING_COLUMN_COMPONENT                             :Component
+STR_BANKING_RATING_COLUMN_MEASURE                               :At review
+STR_BANKING_RATING_COLUMN_POINTS                                :Points
+STR_BANKING_RATING_COLUMN_TODAY                                 :Today
+STR_BANKING_RATING_COLUMN_POINTS_TODAY                          :Points
+STR_BANKING_POINTS                                              :{NUM} / {NUM}
+STR_BANKING_RATING_SCORE                                        :Score
+STR_BANKING_RATING_ARREARS                                      :In arrears: the grade is {RAW_STRING} at best, and D once the arrears are {NUM} months old. Paying what is overdue lifts the cap; the track record then starts again.
+STR_BANKING_RATING_DEFAULT                                      :In default: the grade stays D until everything overdue is paid, then it is {RAW_STRING} at best until the next review (the arrears lasted over {NUM} months).
+STR_BANKING_RATING_NEXT                                         :The next review is on {RAW_STRING}: a score of {NUM} or more raises the grade to {RAW_STRING}, below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
+STR_BANKING_RATING_NEXT_BEST                                    :The next review is on {RAW_STRING}. AAA is the best grade; below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
+STR_BANKING_RATING_EARN_BOTH                                    :New cash of {CURRENCY_LONG} (profits, new shares, the founder), or repaying {CURRENCY_LONG} of debt from cash, would earn {RAW_STRING} now.
+STR_BANKING_RATING_EARN_CASH                                    :New cash of {CURRENCY_LONG} (profits, new shares, the founder) would earn {RAW_STRING} now.
+STR_BANKING_RATING_EARN_REPAYMENT                               :Repaying {CURRENCY_LONG} of debt from cash would earn {RAW_STRING} now.
+STR_BANKING_RATING_EARN_NONE                                    :No cash or repayment alone earns {RAW_STRING} now: it takes earnings.
+STR_BANKING_RATING_CEILING                                      :On probation the court caps the grade at {RAW_STRING}.
+STR_BANKING_RATING_EFFECT                                       :{RAW_STRING} adds {RAW_STRING} a year to the rates of the banks that price by rating and to bond coupons, and moves the share valuation's earnings multiple by {RAW_STRING}.
+STR_BANKING_RATING_SEASONING                                    :A young company: its measures count {RAW_STRING} so far, the rest is a newcomer's assumption, until it has two years of accounts.
+STR_BANKING_RATING_LEVER                                        :{STRING}: {STRING}
+
+# Banking window: the banks
+STR_BANKING_BANKS_TOOLTIP                                       :{BLACK}Each bank's limit and how it is arrived at, the debt, the rate and its build-up, the covenants and the dates. The limits apply to the total debt, so the banks cannot be stacked
+STR_BANKING_BANK_NOTE                                           :{STRING}: {RAW_STRING}
+STR_BANKING_BANK_LENDS_TO                                       :Lends to
+STR_BANKING_BANK_ANY_GRADE                                      :any grade
+STR_BANKING_BANK_GRADE_OR_BETTER                                :{RAW_STRING} or better
+STR_BANKING_BANK_ASSET_VALUE                                    :Asset value
+STR_BANKING_BANK_ADVANCE                                        :Lends against
+STR_BANKING_BANK_APPETITE                                       :Credit appetite
+STR_BANKING_BANK_GRADE_FACTOR                                   :Grade factor
+STR_BANKING_BANK_SECURED                                        :Collateral adds
+STR_BANKING_BANK_CEILING                                        :Ceiling, total debt
+STR_BANKING_BANK_OTHER_DEBT                                     :Owed elsewhere
+STR_BANKING_BANK_LINE                                           :Committed line
+STR_BANKING_BANK_LIMIT                                          :Limit of its loan
+STR_BANKING_BANK_DRAWN                                          :Drawn
+STR_BANKING_BANK_OVERDUE                                        :Overdue
+STR_BANKING_BANK_AVAILABLE                                      :Available now
+STR_BANKING_BANK_BASE_RATE                                      :Base rate
+STR_BANKING_BANK_MARGIN                                         :Bank's margin
+STR_BANKING_BANK_SPREAD                                         :Rating spread
+STR_BANKING_BANK_FLOOR                                          :Floor top-up
+STR_BANKING_BANK_RATE_NEXT                                      :Rate next month
+STR_BANKING_BANK_RATE_NOW                                       :Rate this month
+STR_BANKING_BANK_INTEREST                                       :Interest this month
+STR_BANKING_BANK_COVENANT_GRADE                                 :Covenant: rating
+STR_BANKING_BANK_COVENANT_LEVERAGE                              :Covenant: leverage
+STR_BANKING_BANK_REVIEW                                         :Line review
+STR_BANKING_BANK_NOTICE                                         :Due by notice
+STR_BANKING_COVENANT_GRADE                                      :{RAW_STRING} ({NUM} to spare)
+STR_BANKING_COVENANT_BROKEN                                     :{RAW_STRING}: broken
+STR_BANKING_COVENANT_LEVERAGE                                   :{RAW_STRING} ({RAW_STRING} room)
+STR_BANKING_NOTICE_CALLED                                       :called: {RAW_STRING} by {RAW_STRING}
+STR_BANKING_NOTICE_DUE                                          :{RAW_STRING} by {RAW_STRING}
+STR_BANKING_DRAW                                                :{BLACK}Draw
+STR_BANKING_REPAY                                               :{BLACK}Repay
+STR_BANKING_DRAW_DESCRIPTION                                    :Borrow from {STRING}: choose the amount and see the terms and what it does to the rating first.
+STR_BANKING_REPAY_DESCRIPTION                                   :Repay {STRING}: choose the amount and see the terms first.
+
+# Banking window: bonds and maturities
+STR_BANKING_BOND_OFFERS_TOOLTIP                                 :{BLACK}What a bond of each term would cost the company today: the coupon is fixed for the whole term
+STR_BANKING_BONDS_TOOLTIP                                       :{BLACK}The bonds outstanding; click one to select it for an early redemption
+STR_BANKING_BONDS_COLUMN_TERM                                   :Term
+STR_BANKING_BONDS_COLUMN_BASE                                   :Base rate
+STR_BANKING_BONDS_COLUMN_SPREAD                                 :Spread
+STR_BANKING_BONDS_COLUMN_PREMIUM                                :Term premium
+STR_BANKING_BONDS_COLUMN_COUPON                                 :Coupon
+STR_BANKING_BONDS_COLUMN_LARGEST                                :Largest issue
+STR_BANKING_BONDS_COLUMN_MATURITY                               :Due
+STR_BANKING_BONDS_COLUMN_BOND                                   :Bond
+STR_BANKING_BONDS_COLUMN_FACE                                   :Face value
+STR_BANKING_BONDS_COLUMN_NEXT_COUPON                            :Next coupon
+STR_BANKING_BONDS_COLUMN_OVERDUE                                :Overdue
+STR_BANKING_BONDS_COLUMN_REDEEM                                 :Redeem now
+STR_BANKING_BONDS_TERM                                          :{NUM} years
+STR_BANKING_BONDS_ID                                            :#{NUM}, {NUM} years
+STR_BANKING_BONDS_NOT_AVAILABLE                                 :Not available now: {RAW_STRING}
+STR_BANKING_BONDS_RULES                                         :Coupons every six months and the whole face value at maturity. The underwriters keep {RAW_STRING}; at least {CURRENCY_LONG} a bond; total debt after an issue at most {NUM}% of the asset value; at most {NUM} bonds.
+STR_BANKING_BONDS_NONE                                          :No bonds outstanding.
+STR_BANKING_ISSUE_BUTTON                                        :{BLACK}Issue {NUM}-year
+STR_BANKING_ISSUE_DESCRIPTION                                   :Sell a {NUM}-year bond to the public: choose the face value and see the coupon and its consequences first.
+STR_BANKING_REDEEM                                              :{BLACK}Redeem early
+STR_BANKING_REDEEM_DESCRIPTION                                  :Repay the selected bond before its maturity, at a premium.
+STR_BANKING_REDEEM_SELECT                                       :select a bond in the list first.
+STR_BANKING_LADDER_TOOLTIP                                      :{BLACK}When the principal of every debt falls due. A large year needs cash or new credit by then: that is the refinancing risk
+STR_BANKING_LADDER_COLUMN_WHEN                                  :Falls due
+STR_BANKING_LADDER_COLUMN_BANKS                                 :Banks
+STR_BANKING_LADDER_COLUMN_BONDS                                 :Bonds
+STR_BANKING_LADDER_COLUMN_LOANS                                 :Companies
+STR_BANKING_LADDER_COLUMN_RESTRUCTURED                          :Restructured
+STR_BANKING_LADDER_COLUMN_TOTAL                                 :Total
+STR_BANKING_LADDER_OVERDUE                                      :Overdue now
+STR_BANKING_LADDER_REVOLVING                                    :Bank debt without a date
+STR_BANKING_LADDER_TOTAL_DEBT                                   :Total debt
+STR_BANKING_LADDER_COVER                                        :Cash {CURRENCY_LONG}; the banks would lend {CURRENCY_LONG} more today.
+STR_BANKING_LADDER_NOTE                                         :Bank debt without a date is reviewed instead: the Union Commercial Bank reviews its line every year and may cut it, Meridian Capital calls its loan when a covenant breaks. Interest and coupons come on top.
+
+# Banking window: distress
+STR_BANKING_CREDITOR_BONDHOLDERS                                :Bondholders of bond #{NUM}
+STR_BANKING_CREDITOR_PUBLIC                                     :The public
+STR_BANKING_CREDITOR_COMPANY_LOAN                               :{COMPANY} (loan #{NUM})
+STR_BANKING_CREDITOR_FORMER                                     :A former company
+STR_BANKING_CREDITOR_RESTRUCTURED                               :{RAW_STRING}, restructured
+STR_BANKING_CREDITOR_OVERDRAFT                                  :Overdraft beyond the Crown's room
+STR_BANKING_DISTRESS_ARREARS_RESTRUCTURE                        :{CURRENCY_LONG} has been overdue for {NUM} month{P "" s}. Unless it is paid by {RAW_STRING}, the company defaults and the court restructures it: part of its debt becomes a term loan, part new shares for its creditors.
+STR_BANKING_DISTRESS_ARREARS_LIQUIDATE                          :{CURRENCY_LONG} has been overdue for {NUM} month{P "" s}. Unless it is paid by {RAW_STRING}, the company defaults and is liquidated: it was restructured too recently to be restructured again.
+STR_BANKING_DISTRESS_PROCEEDINGS                                :The company defaulted and is before the court. On {RAW_STRING} the court settles every claim at once, as shown below; until then nothing is charged, collected, accrued or borrowed, and its shares do not trade.
+STR_BANKING_DISTRESS_FILED                                      :The company filed for restructuring; the court settles on {RAW_STRING}.
+STR_BANKING_DISTRESS_PROBATION                                  :Restructured; on probation until {RAW_STRING}. Its restrictions end then; a default before is liquidation.
+STR_BANKING_DISTRESS_PROBATION_ARREARS                          :{CURRENCY_LONG} is overdue. On probation a default is liquidation: pay it by {RAW_STRING}.
+STR_BANKING_DISTRESS_LIQUIDATION_SALE                           :In liquidation. The whole company is offered to the other companies for {CURRENCY_LONG} until {RAW_STRING}; unsold, its holdings are auctioned and it is wound up. The price pays the creditors first.
+STR_BANKING_DISTRESS_LIQUIDATION_AUCTIONS                       :In liquidation. Its assets are at auction until {RAW_STRING}; then the estate pays the creditors by seniority and the company is wound up.
+STR_BANKING_DISTRESS_DUE                                        :{CURRENCY_LONG} falls due within {NUM} months, more than the cash and what the Crown Savings Bank still lends. Raise cash or refinance now; unpaid, it becomes arrears.
+STR_BANKING_DISTRESS_RESTRUCTURED_DEBT                          :The company still owes {CURRENCY_LONG} on the loan its restructuring left.
+STR_BANKING_DISTRESS_COLUMN_CREDITOR                            :Creditor
+STR_BANKING_DISTRESS_COLUMN_OVERDUE                             :Overdue
+STR_BANKING_DISTRESS_TO_CURE                                    :To pay to cure
+STR_BANKING_DISTRESS_CURE                                       :Paying {CURRENCY_LONG} cures the arrears. Repay the banks in the Banks tab (overdue amounts first); overdue coupons, loans from companies and restructured installments are collected from cash on the first of the month. Cash {CURRENCY_LONG}; the Crown Savings Bank lends {CURRENCY_LONG} more.
+STR_BANKING_DISTRESS_FILE_OK                                    :The company may file now: the court settles at once, on exactly these terms.
+STR_BANKING_DISTRESS_FILE_REFUSED                               :Filing: {RAW_STRING}
+STR_BANKING_DISTRESS_RESTRUCTURE_AGAIN                          :A company is restructured once a decade: the next restructuring is possible from {RAW_STRING}. A default before then is liquidation.
+STR_BANKING_PREVIEW_SETTLEMENT                                  :At the settlement on {RAW_STRING}, as things stand:
+STR_BANKING_PREVIEW_FILING                                      :Were the company to file today, the court would settle at once:
+STR_BANKING_PREVIEW_COLUMN_OWED                                 :Owed
+STR_BANKING_PREVIEW_COLUMN_CASH                                 :Cash
+STR_BANKING_PREVIEW_COLUMN_TERMED                               :Term loan
+STR_BANKING_PREVIEW_COLUMN_SHARES                               :New shares
+STR_BANKING_PREVIEW_COLUMN_LOST                                 :Written off
+STR_BANKING_PREVIEW_SHARES                                      :{RAW_STRING}: {COMMA} shares
+STR_BANKING_PREVIEW_TOTAL                                       :Total
+STR_BANKING_PREVIEW_NEW_SHARES                                  :New shares for creditors
+STR_BANKING_PREVIEW_NEW_SHARES_VALUE                            :{COMMA} ({RAW_STRING} of the company)
+STR_BANKING_PREVIEW_COLLATERAL                                  :Collateral expected to bring
+STR_BANKING_PROBATION_COLUMN_RESTRICTION                        :Restriction
+STR_BANKING_PROBATION_COLUMN_UNTIL                              :Until
+STR_BANKING_PROBATION_DIVIDENDS                                 :Dividends
+STR_BANKING_PROBATION_BUYBACKS                                  :Share buybacks
+STR_BANKING_PROBATION_MERGERS                                   :Mergers, buying companies
+STR_BANKING_PROBATION_BORROWING                                 :Borrowing beyond the Crown's working line
+STR_BANKING_PROBATION_RATING                                    :Rating ceiling
+STR_BANKING_PROBATION_LIFTED                                    :allowed
+STR_BANKING_PROBATION_CEILING_RISES                             :{RAW_STRING}, {RAW_STRING} from {RAW_STRING}
+STR_BANKING_PROBATION_CEILING                                   :{RAW_STRING} until {RAW_STRING}
+STR_BANKING_RESTRUCTURED_HEADING                                :The restructured loan:
+STR_BANKING_RESTRUCTURED_COLUMN_LOAN                            :Loan
+STR_BANKING_RESTRUCTURED_COLUMN_OWED                            :Owed
+STR_BANKING_RESTRUCTURED_COLUMN_RATE                            :Rate
+STR_BANKING_RESTRUCTURED_COLUMN_NEXT                            :Next installment
+STR_BANKING_RESTRUCTURED_COLUMN_MATURITY                        :Last
+STR_BANKING_RESTRUCTURED_COLUMN_OVERDUE                         :Overdue
+STR_BANKING_RESTRUCTURED_ID                                     :#{NUM}
+STR_BANKING_FILE                                                :{BLACK}File for restructuring
+STR_BANKING_FILE_DESCRIPTION                                    :File for restructuring: the court settles every claim at once, on the terms this panel shows.
+STR_BANKING_REPAY_RESTRUCTURED                                  :{BLACK}Repay restructured loan
+STR_BANKING_REPAY_RESTRUCTURED_DESCRIPTION                      :Repay the restructured loan ahead of its installments: choose the amount and see the terms first.
+STR_BANKING_NO_RESTRUCTURED_LOAN                                :the company has no restructured loan.
+
+# Banking orders
+STR_BANKING_ORDER_DRAW_CAPTION                                  :{WHITE}Draw on {STRING}
+STR_BANKING_ORDER_REPAY_CAPTION                                 :{WHITE}Repay {STRING}
+STR_BANKING_ORDER_DRAW_CONFIRM                                  :{BLACK}Draw
+STR_BANKING_ORDER_REPAY_CONFIRM                                 :{BLACK}Repay
+STR_BANKING_ORDER_AMOUNT                                        :Amount
+STR_BANKING_ORDER_DRAW_DESCRIPTION                              :{RAW_STRING}{}{}The money is paid into your cash at once. Interest accrues on the daily balance and is charged on the first of each month.
+STR_BANKING_ORDER_REPAY_DESCRIPTION                             :{RAW_STRING}{}{}Repay from your cash. Overdue amounts are repaid first; a repayment in full also settles the interest accrued this month, so nothing is left owing.
+STR_BANKING_ORDER_CROWN_NOTE                                    :It lends and is repaid in steps of {CURRENCY_LONG}.
+STR_BANKING_TERM_AMOUNT_DRAWN                                   :Drawn
+STR_BANKING_TERM_AMOUNT_REPAID                                  :Repaid
+STR_BANKING_TERM_OVERDUE_PAID                                   :Of which overdue
+STR_BANKING_TERM_INTEREST_SETTLED                               :Interest settled with it
+STR_BANKING_TERM_CASH_PAID                                      :Cash paid
+STR_BANKING_TERM_RATE                                           :Rate this month
+STR_BANKING_TERM_OWED_AFTER                                     :Owed afterwards
+STR_BANKING_TERM_AVAILABLE_AFTER                                :Still available afterwards
+STR_BANKING_TERM_TOTAL_DEBT                                     :Total debt
+STR_BANKING_TERM_MONTHLY_INTEREST                               :Interest a month, all banks
+STR_BANKING_TERM_ANNUAL_INTEREST                                :Interest a year, all debt
+STR_BANKING_TERM_GRADE                                          :Credit rating
+STR_BANKING_TERM_ARREARS                                        :Overdue afterwards
+STR_BANKING_TERM_OWED_NOW                                       :Owed now
+STR_BANKING_TERM_NEXT_INSTALLMENT                               :Next installment
+STR_BANKING_ORDER_VERDICT_CALL                                  :{STRING} would call its loan: afterwards the rating, {RAW_STRING}, breaks its covenants, and its whole loan falls due within {NUM} months.
+STR_BANKING_ORDER_VERDICT_DOWNGRADE                             :The rating falls to {RAW_STRING}: the banks that price by rating add {RAW_STRING} a year from next month, and new bonds cost as much more.
+STR_BANKING_ORDER_VERDICT_DRAW                                  :Confirm to draw at these terms.
+STR_BANKING_ORDER_VERDICT_REPAY                                 :Confirm to repay.
+STR_BANKING_ORDER_VERDICT_CASH                                  :Not enough cash: this needs {CURRENCY_LONG}.
+STR_BANKING_ORDER_ISSUE_CAPTION                                 :{WHITE}Issue a {NUM}-year bond
+STR_BANKING_ORDER_ISSUE_CONFIRM                                 :{BLACK}Issue
+STR_BANKING_ORDER_FACE_VALUE                                    :Face value
+STR_BANKING_ORDER_ISSUE_DESCRIPTION                             :Sell a bond to the public: a fixed coupon every six months for {NUM} years, then the whole face value at maturity, wherever rates and your rating stand then. The underwriters keep {RAW_STRING} of the face value. It may be redeemed early at a premium.
+STR_BANKING_TERM_BASE_RATE                                      :Base rate
+STR_BANKING_TERM_SPREAD                                         :Rating spread
+STR_BANKING_TERM_TERM_PREMIUM                                   :Term premium
+STR_BANKING_TERM_COUPON                                         :Coupon, fixed
+STR_BANKING_TERM_FEE                                            :Underwriting fee
+STR_BANKING_TERM_CASH_RECEIVED                                  :Cash received
+STR_BANKING_TERM_FIRST_COUPON                                   :First coupon
+STR_BANKING_TERM_MATURITY                                       :Face value due
+STR_BANKING_ORDER_VERDICT_ISSUE                                 :Confirm to issue. The coupon is fixed; on {RAW_STRING} {CURRENCY_LONG} falls due, whatever the banks lend then.
+STR_BANKING_ORDER_REDEEM_CAPTION                                :{WHITE}Redeem bond #{NUM}
+STR_BANKING_ORDER_REDEEM_CONFIRM                                :{BLACK}Redeem
+STR_BANKING_ORDER_REDEEM_DESCRIPTION                            :Repay the whole bond now instead of on {RAW_STRING}: its face value, a premium for the coupons the bondholders lose, the coupon accrued since the last coupon date and anything overdue.
+STR_BANKING_TERM_PREMIUM                                        :Premium
+STR_BANKING_TERM_ACCRUED                                        :Coupon accrued
+STR_BANKING_TERM_OVERDUE_COUPONS                                :Overdue coupons
+STR_BANKING_TERM_PRICE                                          :Price
+STR_BANKING_ORDER_VERDICT_REDEEM                                :Confirm to redeem the bond at this price.
+STR_BANKING_ORDER_FILE_CAPTION                                  :{WHITE}File for restructuring
+STR_BANKING_ORDER_FILE_CONFIRM                                  :{BLACK}File
+STR_BANKING_ORDER_FILE_DESCRIPTION                              :The court settles every claim at once, on exactly these terms: cash above a month's costs pays the senior creditors, part of the debt becomes one term loan, the rest is exchanged for new shares, and only what those cannot pay for is written off. Then {NUM} years of probation.
+STR_BANKING_TERM_OWED_CREDITORS                                 :Owed to all creditors
+STR_BANKING_TERM_SWEPT                                          :Paid from cash
+STR_BANKING_TERM_TERMED                                         :Restructured loan
+STR_BANKING_TERM_INSTALLMENTS                                   :Installments
+STR_BANKING_TERM_CONVERTED                                      :Exchanged for new shares
+STR_BANKING_TERM_WRITTEN_OFF                                    :Written off
+STR_BANKING_TERM_FOUNDER_SHARE                                  :Your founder's share
+STR_BANKING_TERM_CONTROL                                        :Control afterwards
+STR_BANKING_TERM_CLAWBACK                                       :Dividends taken back
+STR_BANKING_TERM_PROBATION                                      :Probation until
+STR_BANKING_LOAN_VALUE                                          :{CURRENCY_LONG} at {RAW_STRING}
+STR_BANKING_INSTALLMENTS_VALUE                                  :{NUM} of about {CURRENCY_LONG}, {RAW_STRING} to {RAW_STRING}
+STR_BANKING_SHARES_VALUE                                        :{CURRENCY_LONG} for {COMMA} shares
+STR_BANKING_CONTROL_FOUNDER                                     :You
+STR_BANKING_CONTROL_NOBODY                                      :Nobody holds half
+STR_BANKING_CONTROL_COMPANY                                     :{COMPANY}
+STR_BANKING_ORDER_VERDICT_FILE_CONTROL                          :You would lose control: afterwards your founder holds {RAW_STRING}, and whoever holds more than half may merge the company. This cannot be undone.
+STR_BANKING_ORDER_VERDICT_FILE                                  :This cannot be undone: until {RAW_STRING} no dividends, buybacks, mergers or new borrowing but the Crown's working line.
+STR_BANKING_ORDER_REPAY_RESTRUCTURED_CAPTION                    :{WHITE}Repay the restructured loan
+STR_BANKING_ORDER_REPAY_RESTRUCTURED_DESCRIPTION                :Repay part or all of the term loan the restructuring left, ahead of its installments. Overdue installments are repaid first; every creditor is repaid in proportion to its share, and the installments that follow are smaller.
+
+# Balance sheet
+STR_BALANCE_SHEET_CAPTION                                       :{WHITE}Balance sheet of {COMPANY} {BLACK}{COMPANY_NUM}
+STR_BALANCE_SHEET_TOOLTIP                                       :{BLACK}The one balance sheet the credit rating, the banks and the stock exchange read, at the last valuation
+STR_BALANCE_SHEET_ASSETS                                        :Assets
+STR_BALANCE_SHEET_COLUMN_VALUE                                  :Value
+STR_BALANCE_SHEET_CASH                                          :Cash
+STR_BALANCE_SHEET_OVERDRAFT                                     :Overdraft
+STR_BALANCE_SHEET_VEHICLES                                      :Vehicles, at sale value
+STR_BALANCE_SHEET_SHAREHOLDINGS                                 :Shares in other companies
+STR_BALANCE_SHEET_RECEIVABLES                                   :Loans to other companies
+STR_BALANCE_SHEET_TOTAL_ASSETS                                  :Total assets
+STR_BALANCE_SHEET_DEBTS                                         :Debts
+STR_BALANCE_SHEET_COLUMN_RATE                                   :Rate
+STR_BALANCE_SHEET_COLUMN_OVERDUE                                :Overdue
+STR_BALANCE_SHEET_COLUMN_OWED                                   :Owed
+STR_BALANCE_SHEET_CROWN_LOAN                                    :{STRING} (finance window's loan)
+STR_BALANCE_SHEET_BOND                                          :Bond #{NUM}
+STR_BALANCE_SHEET_LOAN_FROM                                     :Loan from {COMPANY} (#{NUM})
+STR_BALANCE_SHEET_LOAN_FORMER                                   :Loan #{NUM} from a former company
+STR_BALANCE_SHEET_RESTRUCTURED                                  :Restructured loan #{NUM}
+STR_BALANCE_SHEET_TOTAL_DEBT                                    :Total debt
+STR_BALANCE_SHEET_NET_ASSETS                                    :Net assets (book value)
+STR_BALANCE_SHEET_EBIT                                          :Earnings before interest, last year
+STR_BALANCE_SHEET_INTEREST_PAID                                 :Interest paid, last year
+STR_BALANCE_SHEET_PROFIT                                        :Profit after interest, last year
+STR_BALANCE_SHEET_INTEREST_COST                                 :Interest a year at this month's rates
+STR_BALANCE_SHEET_ASSET_VALUE                                   :Asset value lenders count
+STR_BALANCE_SHEET_LEVERAGE                                      :Leverage (net debt / asset value)
+STR_BALANCE_SHEET_RETAINED                                      :Retained earnings
+STR_BALANCE_SHEET_DISTRIBUTABLE                                 :Payable as dividends now
+STR_BALANCE_SHEET_DISTRIBUTABLE_BARRED                          :none: dividends barred
+STR_BALANCE_SHEET_NOTE                                          :Vehicles count at what they would fetch, shares at their issuers' fair value, loans to others at what the borrower's rating and collateral make them worth. Lenders count the asset value: vehicles, shareholdings and four years of earnings before interest.
+STR_BALANCE_SHEET_BANKING                                       :{BLACK}Banking
+STR_BALANCE_SHEET_BANKING_TOOLTIP                               :{BLACK}Open the banking window: the credit rating, the banks, bonds and maturities
+STR_BALANCE_SHEET_FINANCES_BUTTON                               :{BLACK}Balance sheet
+STR_BALANCE_SHEET_FINANCES_BUTTON_TOOLTIP                       :{BLACK}Every asset and every debt in one place: this window's loan is only the Crown Savings Bank's
 ##### MAGNATE END

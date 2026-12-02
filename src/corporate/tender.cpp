@@ -182,7 +182,7 @@ static void InvalidateTenderWindows()
 {
 	InvalidateWindowClassesData(WC_STOCK_EXCHANGE);
 	InvalidateWindowClassesData(WC_COMPANY_SHARES);
-	InvalidateWindowClassesData(WC_STOCK_ORDER);
+	InvalidateWindowClassesData(WC_CORPORATE_ORDER);
 }
 
 /**

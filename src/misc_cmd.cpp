@@ -22,6 +22,7 @@
 #include "texteff.hpp"
 #include "core/backup_type.hpp"
 #include "misc_cmd.h"
+#include "corporate/corporate_hooks.h" // MAGNATE: the banking windows follow the Crown Savings Bank's loan, which is this loan
 
 #include "table/strings.h"
 
@@ -68,6 +69,7 @@ CommandCost CmdIncreaseLoan(DoCommandFlags flags, LoanCommand cmd, Money amount)
 		c->money        += loan;
 		c->current_loan += loan;
 		InvalidateCompanyWindows(c);
+		CorporateOnLoanChanged(c->index); // MAGNATE: the banking windows show this loan as the Crown Savings Bank's
 	}
 
 	return CommandCost(EXPENSES_OTHER);
@@ -112,6 +114,7 @@ CommandCost CmdDecreaseLoan(DoCommandFlags flags, LoanCommand cmd, Money amount)
 		c->money        -= loan;
 		c->current_loan -= loan;
 		InvalidateCompanyWindows(c);
+		CorporateOnLoanChanged(c->index); // MAGNATE: the banking windows show this loan as the Crown Savings Bank's
 	}
 	return CommandCost();
 }

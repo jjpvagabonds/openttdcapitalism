@@ -72,6 +72,7 @@ enum CompanyFinancesWidgets : WidgetID {
 	WID_CF_INCREASE_LOAN,  ///< Increase loan.
 	WID_CF_REPAY_LOAN,     ///< Decrease loan..
 	WID_CF_INFRASTRUCTURE, ///< View company infrastructure.
+	WID_CF_BALANCE_SHEET, ///< MAGNATE: view the company's balance sheet (corporate/balance_sheet_gui.cpp).
 };
 
 

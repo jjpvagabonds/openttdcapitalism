@@ -8,10 +8,15 @@
 /**
  * @file bank_news.cpp What the banks tell the players: the whole newspaper policy of credit.
  *
- * Public news (NewsType::Economy), for every player: a company goes into arrears, defaults, settles
- * its arrears, or has its loan called. Advice (NewsType::Advice), only for the local company: its
- * credit line was cut, its rating changed. Everything here is display: triggers are credit events
- * of the game state, so every client reports the same, each worded for its own local company.
+ * What concerns the local company is advice (NewsType::Advice) with the deadline and the options: it
+ * falls into arrears (the court's deadline, insolvency_news.cpp), pays them, a bank calls its loan,
+ * cuts its line, or changes its rating. Other companies' credit is public news (NewsType::Economy)
+ * only where a rival would care: a company falls into arrears (an opportunity), settles them, or has
+ * its loan called. A default is not news of its own while the insolvency ladder runs: the court opens
+ * proceedings the same day, and its news says so (insolvency_news.cpp). Drawing and repaying, interest,
+ * line reviews that keep a line, missed payments after the first are no news. Everything here is
+ * display: triggers are credit events of the game state, so every client reports the same, each worded
+ * for its own local company.
  */
 
 #include "../stdafx.h"
@@ -73,6 +78,16 @@ static void AdviseRatingChanged(const CreditEvent &event)
 }
 
 /**
+ * Tell the local company that a bank called its loan: what is due, by when, and what it can do.
+ * @param event The call.
+ */
+static void AdviseLoanCalled(const CreditEvent &event)
+{
+	const BankFacilityTerms terms = GetBankFacilityTerms(event.company, event.lender, StockQueryBasis::LastValuation);
+	AddNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(event.lender), event.amount, terms.due_date.base()), NewsType::Advice, NewsStyle::Normal, {});
+}
+
+/**
  * Put a credit event in the newspaper, if it is news.
  * @param event The event.
  */
@@ -82,18 +97,31 @@ void AnnounceCreditEvent(const CreditEvent &event)
 	const bool local = event.company == _local_company;
 	switch (event.kind) {
 		case CreditEventKind::ArrearsStarted:
+			/* The court's deadline and what the company can still do. */
+			if (local) {
+				AdviseInsolvencyArrears(event.company);
+				break;
+			}
 			/* What is overdue to every creditor (banks, bondholders, companies), not only the banks. */
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company)), NewsType::Economy, NewsStyle::Normal, {});
-			/* The court's deadline and what the company can still do. */
-			if (local) AdviseInsolvencyArrears(event.company);
 			break;
 		case CreditEventKind::Default:
+			/* The court opens proceedings (or a liquidation) at once, and that is the news. */
+			if (local || IsInsolvencyLadderActive()) break;
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company), CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case CreditEventKind::ArrearsCured:
+			if (local) {
+				AddNewsItem(GetEncodedString(STR_BANK_ADVICE_ARREARS_CURED), NewsType::Advice, NewsStyle::Normal, {});
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS_CURED, GetCreditNewsCompanyName(event.company)), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case CreditEventKind::Call:
+			if (local) {
+				AdviseLoanCalled(event);
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_BANK_NEWS_CALL, GetLenderNameString(event.lender), GetCreditNewsCompanyName(event.company), event.amount, GetLenderProfile(event.lender).call_notice_months),
 					NewsType::Economy, NewsStyle::Normal, {});
 			break;
@@ -105,5 +133,21 @@ void AnnounceCreditEvent(const CreditEvent &event)
 			break;
 		default:
 			break;
+	}
+}
+
+/**
+ * Post a sample of the advice of credit, for layout checks (the screenshot tour). Display only.
+ * @param sample Which item, from 0 to #CREDIT_NEWS_SAMPLES - 1.
+ */
+void PostCreditNewsSample(uint sample)
+{
+	const TimerGameEconomy::Date soon = GetBankMonthStart(3);
+	switch (sample) {
+		case 0: AddNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(Lender::MeridianCapital), Money{1'234'567}, soon.base()), NewsType::Advice, NewsStyle::Normal, {}); break;
+		case 1: AddNewsItem(GetEncodedString(STR_BANK_ADVICE_ARREARS_CURED), NewsType::Advice, NewsStyle::Normal, {}); break;
+		case 2: AddNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, 12, Money{2'500'000}, 7, GetBankMonthStart(12).base(), Money{480'000}), NewsType::Advice, NewsStyle::Normal, {}); break;
+		case 3: AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_DISTRESS, Money{845'000}, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {}); break;
+		default: AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION, Money{845'000}, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {}); break;
 	}
 }

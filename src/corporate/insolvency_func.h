@@ -45,6 +45,7 @@ struct InsolvencyStatus {
 	TimerGameEconomy::Date restructure_again{}; ///< When a restructuring becomes possible again; zero when it is now.
 	InsolvencyRefusal file_refusal = InsolvencyRefusal::None; ///< Why the company may not file now; InsolvencyRefusal::None when it may.
 	Money due_soon = 0; ///< What falls due within #INSOLVENCY_DISTRESS_HORIZON_MONTHS.
+	bool in_distress = false; ///< In arrears, or owing more within #INSOLVENCY_DISTRESS_HORIZON_MONTHS than its cash and the Crown Savings Bank's headroom cover.
 	CourtRestriction court = CourtRestriction::None; ///< The court order in force.
 	bool dividends_barred = false; ///< No dividends (arrears, probation, proceedings).
 	bool buybacks_barred = false; ///< No buybacks (probation, proceedings).
@@ -52,6 +53,8 @@ struct InsolvencyStatus {
 	bool borrowing_barred = false; ///< No new unsecured borrowing (probation: the Crown's working line only; proceedings: nothing).
 	bool trading_suspended = false; ///< Its shares are not traded (proceedings).
 	CreditGrade grade_ceiling = CreditGrade::End; ///< The best grade the court allows; CreditGrade::End for none.
+	CreditGrade next_grade_ceiling = CreditGrade::End; ///< Probation: the better ceiling a clean record earns next; CreditGrade::End when none is left.
+	TimerGameEconomy::Date grade_ceiling_rises{}; ///< Probation: when the ceiling rises to #next_grade_ceiling if the record stays clean.
 	TimerGameEconomy::Date restrictions_until{}; ///< When the court's restrictions end (the probation's end); zero while they last until the court decides.
 	Money sale_price = 0; ///< Liquidation: what a buyer pays for the whole company.
 	Money clawed_back = 0; ///< What the court took back from the founder's fortune.
@@ -107,6 +110,31 @@ struct RestructuredLoanInfo {
 };
 
 std::vector<RestructuredLoanInfo> GetRestructuredLoans(CompanyID company);
+
+/** The amounts an early repayment of a restructured loan accepts now; empty (min > max) when none is possible. */
+struct RestructuredRepaymentRange {
+	Money min = 1; ///< Smallest accepted amount.
+	Money max = 0; ///< Largest accepted amount: what is owed, or the cash.
+	DebtRefusal refusal = DebtRefusal::None; ///< Why no amount is possible; DebtRefusal::None while the range is not empty.
+
+	/**
+	 * Check whether no amount is possible.
+	 * @return True when the range is empty.
+	 */
+	constexpr bool IsEmpty() const { return this->min > this->max; }
+};
+
+/** What an early repayment of a restructured loan would leave behind. */
+struct RestructuredRepaymentPreview {
+	RestructuredLoanQuote quote{}; ///< The terms; nothing below is filled in for a refused repayment.
+	Money owed_after = 0; ///< What is owed on the loan afterwards.
+	Money next_installment_after = 0; ///< The next installment afterwards (overdue amounts included).
+	Money total_debt_after = 0; ///< The company's total debt afterwards.
+	Money arrears_after = 0; ///< The company's arrears afterwards.
+};
+
+RestructuredRepaymentRange GetRestructuredRepaymentRange(CompanyID company, uint32_t loan);
+RestructuredRepaymentPreview PreviewRestructuredRepayment(CompanyID company, uint32_t loan, Money amount);
 
 /** The terms of an action before the court as #CMD_INSOLVENCY would execute it now. */
 struct InsolvencyActionQuote {

@@ -8,6 +8,7 @@
 /** @file debt_query.cpp Queries of the debt instruments for the GUI, the finance director and other systems (see debt_func.h). */
 
 #include "../stdafx.h"
+#include "restructured_loan_calc.h"
 #include "debt_base.h"
 
 #include "../company_base.h"
@@ -594,6 +595,14 @@ DebtMaturityLadder GetDebtMaturityLadder(CompanyID company)
 			}
 			case DebtKind::Bond: rung(claim.maturity).bonds += principal; break;
 			case DebtKind::CompanyLoan: rung(claim.maturity).loans += principal; break;
+			case DebtKind::Restructured: {
+				/* One claim per creditor's share; its installments fall due monthly until maturity. */
+				const TimerGameEconomy::YearMonthDay first = TimerGameEconomy::ConvertDateToYMD(claim.next_payment);
+				for (const RestructuredYearDue &due : GetRestructuredPrincipalByYear(principal, first.year, first.month, GetRestructuredPaymentsLeft(claim.next_payment, claim.maturity))) {
+					rung(TimerGameEconomy::ConvertYMDToDate(due.year, 0, 1)).restructured += due.principal;
+				}
+				break;
+			}
 			default: break;
 		}
 	}

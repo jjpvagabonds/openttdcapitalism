@@ -16,6 +16,8 @@
  */
 
 #include "../stdafx.h"
+#include "bank_base.h"
+#include "corporate_gui.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "debt_base.h"
@@ -278,6 +280,7 @@ void ApplyDebtSettlement(const DebtSettlement &settlement)
 	}
 	for (const DebtEvent &event : settlement.events) AnnounceDebtEvent(event);
 	if (!settlement.events.empty()) CheckDebtConsistency("after an operation");
+	if (!settlement.flows.empty() || !settlement.events.empty() || !settlement.transfers.empty()) InvalidateCreditWindows(CI_CHANGED);
 }
 
 /**
@@ -470,6 +473,8 @@ static void DebtEconomyMonth()
 	ApplyDebtSettlement(_debt_market.SeizeDefaulted(_credit_market, env, context));
 	for (uint32_t id : _debt_market.auctions.GetDue(context.today)) ApplyDebtSettlement(_debt_market.CloseAuction(id, _credit_market, env, context));
 	CheckDebtConsistency("after the month");
+	/* Display only: the local company is told of bonds it cannot repay from its cash in time. */
+	AdviseDebtMaturities(_local_company);
 }
 
 /** Yearly: log every company's debt instruments. */

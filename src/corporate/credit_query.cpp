@@ -13,12 +13,16 @@
 #include "../company_base.h"
 #include "../timer/timer_game_economy.h"
 
+#include "../strings_func.h"
+
 #include "../table/strings.h"
 
 #include "../safeguards.h"
 
 /** Economy months per quarter: ratings are reviewed on the first day of months 0, 3, 6 and 9. */
 static constexpr uint8_t CREDIT_MONTHS_PER_QUARTER = 3;
+/** Quarters per year, for the track record's quarters of accounts in years. */
+static constexpr int64_t CREDIT_QUARTERS_PER_YEAR = 4;
 
 /**
  * Get a company's balance sheet: what it owns, what it owes to whom at which rate and what is
@@ -170,5 +174,30 @@ StringID GetCreditComponentLeverString(CreditComponent component)
 		case CreditComponent::Liquidity: return STR_CREDIT_LEVER_LIQUIDITY;
 		case CreditComponent::TrackRecord: return STR_CREDIT_LEVER_TRACK_RECORD;
 		default: return STR_CORPORATE_NOT_APPLICABLE;
+	}
+}
+
+/**
+ * Get the measure of a component of the credit score in words, in its own unit: leverage as a share of
+ * the asset value, interest cover as a multiple, the profit trend as a change, liquidity in months of
+ * costs, the track record in years of accounts; or why it was not measured.
+ * @param score The component.
+ * @return The text, e.g. "42.50%", "3.1x", "+12.00%", "4.5 months", "3.25 years".
+ */
+std::string GetCreditComponentMeasureString(const CreditComponentScore &score)
+{
+	if (score.measure == CreditMeasure::NotNeeded) return GetString(STR_CREDIT_MEASURE_NOT_NEEDED);
+	if (score.measure == CreditMeasure::Unknown) return GetString(STR_CREDIT_MEASURE_UNKNOWN);
+	/* Measures are basis points of their unit (credit_balance.h). */
+	const int64_t value = std::clamp<int64_t>(score.value, -CREDIT_LEVERAGE_UNBACKED * 10, CREDIT_LEVERAGE_UNBACKED * 10);
+	switch (score.component) {
+		case CreditComponent::Leverage:
+			if (value >= CREDIT_LEVERAGE_UNBACKED) return GetString(STR_CREDIT_MEASURE_UNBACKED);
+			return GetString(STR_CORPORATE_PERCENT, value, 2);
+		case CreditComponent::InterestCover: return GetString(STR_CORPORATE_MULTIPLE, value / (BASIS_POINTS_PER_UNIT / 10), 1);
+		case CreditComponent::ProfitTrend: return GetString(value < 0 ? STR_CORPORATE_CHANGE_DOWN : STR_CORPORATE_CHANGE_UP, std::abs(value), 2);
+		case CreditComponent::Liquidity: return GetString(STR_CREDIT_MEASURE_MONTHS, value / (BASIS_POINTS_PER_UNIT / 10), 1);
+		case CreditComponent::TrackRecord: return GetString(STR_CREDIT_MEASURE_YEARS, value / CREDIT_QUARTERS_PER_YEAR / (BASIS_POINTS_PER_UNIT / 100), 2);
+		default: return {};
 	}
 }

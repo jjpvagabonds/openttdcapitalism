@@ -9,11 +9,14 @@
  * @file insolvency_news.cpp What the court tells the players: the whole newspaper policy of the
  * insolvency ladder.
  *
- * Public news (NewsType::Economy), for every player: a company files or is put before the court (with
- * the settlement's date), a restructuring is settled (who lost what, the founder's share), a company is
- * put into liquidation (its price and the end of the sale: an opportunity for every rival), its assets
- * go to auction, it is sold or wound up (what its creditors recovered). Advice (NewsType::Advice), for
- * the local company only, at every step: what happens next and when, and what it can still do.
+ * Public news (NewsType::Economy), for the other players: a company is put before the court (with the
+ * settlement's date), a restructuring is settled (who lost what, the founder's share; a filing is settled
+ * at once, so the settlement is its news), a company is put into liquidation (its price and the end of
+ * the sale: an opportunity for every rival), its assets go to auction, it is sold or wound up (what its
+ * creditors recovered). Advice (NewsType::Advice), for the local company only and instead of the public
+ * item, at every step: what happens next and when, and what it can still do; and, once, when it falls
+ * into distress before any arrears (more due within the distress horizon than its cash and the Crown's
+ * headroom: AdviseInsolvencyDistress()).
  * Everything here is display: the triggers are game state, so every client reports the same, each
  * worded for its own local company.
  */
@@ -37,10 +40,14 @@
  */
 static CompanyID _liquidated_local_company = CompanyID::Invalid();
 
+/** The local company the distress advice was given to, until it is out of distress. Local display state, not saved. */
+static CompanyID _distress_advised = CompanyID::Invalid();
+
 /** Forget what the newspaper remembers, before a new game or a load. */
 void ResetInsolvencyNews()
 {
 	_liquidated_local_company = CompanyID::Invalid();
+	_distress_advised = CompanyID::Invalid();
 }
 
 /**
@@ -121,38 +128,50 @@ void AnnounceInsolvencyEvent(const InsolvencyEvent &event)
 	const std::string name = GetInsolvencyNewsName(event.company);
 	switch (event.kind) {
 		case InsolvencyEventKind::Filed:
-			/* The settlement follows at once; its advice tells the company what it did. */
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_FILED, name, event.amount), NewsType::Economy, NewsStyle::Normal, {});
+			/* The settlement follows at once: its item tells the others, its advice the company. */
 			break;
 		case InsolvencyEventKind::ProceedingsOpened:
+			if (local) {
+				AdviseProceedings(event.company);
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_OPENED, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
-			if (local) AdviseProceedings(event.company);
 			break;
 		case InsolvencyEventKind::Settled:
+			if (local) {
+				AdviseSettled(event);
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SETTLED, name, event.residual, event.lost, GetInsolvencyNewsPercent(event.stake_after)), NewsType::Economy, NewsStyle::Normal, {});
-			if (local) AdviseSettled(event);
 			break;
 		case InsolvencyEventKind::ProbationEnded:
 			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_PROBATION_ENDED, INSOLVENCY_RESTRUCTURING_INTERVAL_MONTHS / 12), NewsType::Advice, NewsStyle::Normal, {});
 			break;
 		case InsolvencyEventKind::LiquidationOpened:
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_LIQUIDATION, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
 			if (local) {
 				_liquidated_local_company = event.company;
 				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_LIQUIDATION, event.amount, GetMonthsFromToday(event.date), GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				break;
 			}
+			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_LIQUIDATION, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case InsolvencyEventKind::AuctionsOpened:
 			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_AUCTIONS, name, static_cast<int64_t>(event.paid), event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
 			break;
 		case InsolvencyEventKind::Sold:
+			if (local) {
+				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SOLD, name, Company::IsValidID(event.other) ? GetInsolvencyNewsName(event.other) : std::string{}, event.amount, event.paid, event.lost),
 					NewsType::Economy, NewsStyle::Normal, {});
-			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
 			break;
 		case InsolvencyEventKind::Dissolved:
+			if (local) {
+				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				break;
+			}
 			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_DISSOLVED, name, event.amount, event.paid, event.lost, event.residual), NewsType::Economy, NewsStyle::Normal, {});
-			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
 			break;
 		case InsolvencyEventKind::ClawedBack:
 			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_CLAWBACK, event.amount, INSOLVENCY_CLAWBACK_QUARTERS), NewsType::Advice, NewsStyle::Normal, {});
@@ -189,4 +208,24 @@ void AdviseInsolvencyDeadline(CompanyID company)
 	if (status.rung != InsolvencyRung::Arrears && !(status.rung == InsolvencyRung::Probation && status.next == InsolvencyRung::Liquidation)) return;
 	const StringID text = status.next == InsolvencyRung::Restructuring ? STR_INSOLVENCY_ADVICE_LAST_MONTH_RESTRUCTURE : STR_INSOLVENCY_ADVICE_LAST_MONTH_LIQUIDATE;
 	AddNewsItem(GetEncodedString(text, status.arrears), NewsType::Advice, NewsStyle::Normal, {});
+}
+
+/**
+ * Warn the local company once when it falls into distress before any arrears: more falls due within
+ * the distress horizon than its cash and the Crown Savings Bank's headroom cover. Said again only after
+ * it was out of distress. Display only, from the court's monthly work.
+ * @param company A company that is not in arrears.
+ */
+void AdviseInsolvencyDistress(CompanyID company)
+{
+	if (_game_mode == GM_MENU || company != _local_company) return;
+	const InsolvencyStatus status = GetInsolvencyStatus(company);
+	if (!status.active || !status.in_distress) {
+		if (_distress_advised == company) _distress_advised = CompanyID::Invalid();
+		return;
+	}
+	if (_distress_advised == company) return;
+	_distress_advised = company;
+	const StringID text = status.rung == InsolvencyRung::Probation ? STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION : STR_INSOLVENCY_ADVICE_DISTRESS;
+	AddNewsItem(GetEncodedString(text, status.due_soon, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {});
 }

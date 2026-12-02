@@ -87,4 +87,11 @@ constexpr bool IsBondBalanceValid()
 }
 static_assert(IsBondBalanceValid(), "inconsistent bond balance");
 
+/**
+ * Months before a bond's maturity at which its issuer is warned (advice to the local player) that its
+ * cash does not cover the principal: a year ahead, time to refinance, and again within the distress
+ * horizon of the insolvency ladder.
+ */
+inline constexpr std::array<int, 2> BOND_MATURITY_WARNING_MONTHS{12, 3};
+
 #endif /* BOND_BALANCE_H */

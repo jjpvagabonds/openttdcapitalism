@@ -240,11 +240,25 @@ InsolvencyRefusal InsolvencyCourt::CheckFiling(CompanyID company, const Insolven
 	Money owed = 0;
 	for (const CourtClaim &claim : this->GatherClaims(company, accounts.crown_loan, std::max<Money>(-accounts.cash, 0), models, env, context)) owed += claim.owed;
 	if (owed <= 0) return InsolvencyRefusal::NothingToRestructure;
+	if (!this->IsInDistress(company, models, env, context)) return InsolvencyRefusal::NotInDistress;
+	return InsolvencyRefusal::None;
+}
 
+/**
+ * Check whether a company is in distress: in arrears, or owing more within the distress horizon than
+ * its cash and what the Crown Savings Bank still lends it (IsCompanyInDistress()).
+ * @param company The company; must be known to the court and the banks.
+ * @param models The models.
+ * @param env The game.
+ * @param context The climate and the date.
+ * @return True in distress.
+ */
+bool InsolvencyCourt::IsInDistress(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context) const
+{
+	const CompanyAccounts accounts = env.GetAccounts(company);
 	const bool in_arrears = models.banks.Get(company).record.in_arrears || models.debt.IsInArrears(company, models.banks) || GetCrownOverdraftArrears(accounts) > 0;
 	const Money headroom = std::max<Money>(accounts.crown_limit - accounts.crown_loan, 0);
-	if (!IsCompanyInDistress(in_arrears, this->GetDueSoon(company, models, env, context), accounts.available_cash, headroom)) return InsolvencyRefusal::NotInDistress;
-	return InsolvencyRefusal::None;
+	return IsCompanyInDistress(in_arrears, this->GetDueSoon(company, models, env, context), accounts.available_cash, headroom);
 }
 
 /**
@@ -753,7 +767,7 @@ InsolvencySettlement InsolvencyCourt::ReviewProbation(CompanyID company, const I
 		settlement.events.push_back(event);
 		return settlement;
 	}
-	const uint clean = std::min<uint>(MonthsBetween(record.restructured, context.today), models.banks.Get(company).record.months_since_arrears);
+	const uint clean = GetProbationCleanMonths(MonthsBetween(record.restructured, context.today), models.banks.Get(company).record.months_since_arrears);
 	models.banks.SetCourtOrder(company, CourtRestriction::Probation, GetProbationCeiling(clean), env.GetAccounts(company), context, settlement.debt.bank);
 	return settlement;
 }

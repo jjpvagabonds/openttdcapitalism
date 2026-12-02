@@ -38,10 +38,15 @@ BankRefusal CheckBankActor(CompanyID company);
 BankRequest MakeBankRequest(CompanyID company, Lender lender, BankAction action, Money amount, StockQueryBasis basis);
 void ExecuteBankAction(CompanyID company, Lender lender, BankAction action, Money amount);
 void ApplyBankSettlement(const BankSettlement &settlement);
+void InvalidateCreditWindows(int data);
 
 void RegisterBankConsoleCommands();
 
 /* The newspaper (bank_news.cpp): local display, nothing of it is saved. */
 void AnnounceCreditEvent(const CreditEvent &event);
+
+/** Number of sample items of PostCreditNewsSample(). */
+static constexpr uint CREDIT_NEWS_SAMPLES = 5;
+void PostCreditNewsSample(uint sample);
 
 #endif /* BANK_BASE_H */

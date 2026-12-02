@@ -9,6 +9,7 @@
 
 #include "../stdafx.h"
 #include "corporate_gui_common.h"
+#include "credit_calc.h"
 #include "stock_calc.h"
 #include "stock_func.h"
 
@@ -277,6 +278,41 @@ std::string GetSentimentText(CompanyID company)
 	return text;
 }
 
+/**
+ * Format a day of the economy as the windows show dues: month and year, e.g. "Mar 1955" (dues fall on
+ * the first of a month). In calendar timekeeping the economy's date is the calendar's.
+ * @param date The date.
+ * @return The text.
+ */
+std::string GetCorporateDateString(TimerGameEconomy::Date date)
+{
+	return GetString(STR_JUST_DATE_SHORT, date.base());
+}
+
+/**
+ * Get the name of a credit grade, e.g. "BBB".
+ * @param grade The grade.
+ * @return The name.
+ */
+std::string GetCorporateGradeString(CreditGrade grade)
+{
+	return std::string{GetCreditGradeName(grade)};
+}
+
+/**
+ * Get the colour a credit grade is drawn in: investment grades white, speculative ones yellow, the
+ * vulnerable ones orange, arrears and default red.
+ * @param grade The grade.
+ * @return The colour.
+ */
+TextColour GetCorporateGradeColour(CreditGrade grade)
+{
+	if (IsCreditGradeAtLeast(grade, CreditGrade::BBB)) return TC_WHITE;
+	if (IsCreditGradeAtLeast(grade, CreditGrade::B)) return TC_YELLOW;
+	if (IsCreditGradeAtLeast(grade, CreditGrade::CC)) return TC_ORANGE;
+	return TC_RED;
+}
+
 /* Tables of figures. */
 
 /**
@@ -318,6 +354,220 @@ void DrawCorporateFigures(const Rect &r, const CorporateFigures &figures)
 		DrawString(r.left, r.right, y, figure.label, TC_GOLD);
 		DrawString(r.left, r.right, y, figure.value, figure.value_colour, SA_RIGHT);
 		y += GetCorporateFigureLineHeight();
+	}
+}
+
+/* Tables. */
+
+/**
+ * Get the width of every column of a table: its widest cell or title.
+ * @param table The table.
+ * @return The widths, without the gaps.
+ */
+static std::vector<int> GetCorporateTableColumnWidths(const CorporateTable &table)
+{
+	std::vector<int> widths(table.headers.size(), 0);
+	for (size_t i = 0; i < table.headers.size(); i++) widths[i] = GetStringBoundingBox(table.headers[i]).width;
+	for (const CorporateTableRow &row : table.rows) {
+		for (size_t i = 0; i < row.cells.size() && i < widths.size(); i++) widths[i] = std::max<int>(widths[i], GetStringBoundingBox(row.cells[i].text).width);
+	}
+	return widths;
+}
+
+/**
+ * Get the gap between two columns of a table.
+ * @return The gap, scaled.
+ */
+static int GetCorporateTableGap()
+{
+	return WidgetDimensions::scaled.hsep_wide * 2;
+}
+
+/**
+ * Get the height of a table's header: a line of titles and the space of its rule.
+ * @param table The table.
+ * @return The height; zero without titles.
+ */
+static int GetCorporateTableHeaderHeight(const CorporateTable &table)
+{
+	return table.headers.empty() ? 0 : GetCorporateFigureLineHeight() + WidgetDimensions::scaled.vsep_normal;
+}
+
+/**
+ * Get the size a table needs: its columns side by side and a line per row, the header and its rule included.
+ * @param table The table.
+ * @return The size, without padding.
+ */
+Dimension GetCorporateTableSize(const CorporateTable &table)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	int width = 0;
+	for (int w : widths) width += w;
+	if (!widths.empty()) width += GetCorporateTableGap() * static_cast<int>(widths.size() - 1);
+	return {static_cast<uint>(width), static_cast<uint>(GetCorporateTableHeaderHeight(table) + table.rows.size() * GetCorporateFigureLineHeight())};
+}
+
+/**
+ * Draw a table: the titles in black with a rule below, then the rows; the first column at the start
+ * of the line takes the space the others leave, every other column is right-aligned to its widest cell.
+ * @param r Where to draw; the table starts at its top.
+ * @param table The table.
+ * @param highlighted A row drawn on a highlight (a selection), or -1 for none.
+ */
+void DrawCorporateTable(const Rect &r, const CorporateTable &table, int highlighted)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	if (widths.empty()) return;
+	const bool rtl = _current_text_dir == TD_RTL;
+	const int gap = GetCorporateTableGap();
+	/* Columns from the end of the line backwards; the first column takes what is left. */
+	std::vector<Rect> columns(widths.size());
+	Rect rest = r;
+	for (size_t i = widths.size() - 1; i > 0; i--) {
+		columns[i] = rest.WithWidth(widths[i], !rtl);
+		rest = rest.Indent(widths[i] + gap, !rtl);
+	}
+	columns[0] = rest;
+
+	const int line = GetCorporateFigureLineHeight();
+	int y = r.top;
+	if (!table.headers.empty()) {
+		for (size_t i = 0; i < widths.size(); i++) DrawString(columns[i].left, columns[i].right, y, table.headers[i], TC_BLACK, i == 0 ? SA_LEFT : SA_RIGHT);
+		y += line;
+		GfxFillRect(r.left, y - WidgetDimensions::scaled.vsep_normal / 2, r.right, y - WidgetDimensions::scaled.vsep_normal / 2 + WidgetDimensions::scaled.bevel.top - 1, PC_DARK_GREY);
+		y += WidgetDimensions::scaled.vsep_normal;
+	}
+	for (size_t row = 0; row < table.rows.size(); row++) {
+		const CorporateTableRow &cells = table.rows[row];
+		if (static_cast<int>(row) == highlighted) GfxFillRect(r.left, y, r.right, y + line - 1, PC_DARK_GREY);
+		if (cells.rule) GfxFillRect(r.left, y - 1, r.right, y - 2 + WidgetDimensions::scaled.bevel.top, PC_BLACK);
+		for (size_t i = 0; i < cells.cells.size() && i < widths.size(); i++) {
+			DrawString(columns[i].left, columns[i].right, y, cells.cells[i].text, cells.cells[i].colour, i == 0 ? SA_LEFT : SA_RIGHT);
+		}
+		y += line;
+	}
+}
+
+/**
+ * Get the row of a table at a position, for clicks.
+ * @param r Where the table is drawn.
+ * @param table The table.
+ * @param y The position.
+ * @return The row, or -1 for the header or outside the rows.
+ */
+int GetCorporateTableRowAt(const Rect &r, const CorporateTable &table, int y)
+{
+	const int first = r.top + GetCorporateTableHeaderHeight(table);
+	if (y < first) return -1;
+	const int row = (y - first) / GetCorporateFigureLineHeight();
+	return row < static_cast<int>(table.rows.size()) ? row : -1;
+}
+
+/**
+ * Get the size one column of a table needs, the title included; for tables whose columns are widgets of
+ * their own (a column of figures with buttons under it).
+ * @param table The table.
+ * @param column The column.
+ * @return The size, without padding.
+ */
+Dimension GetCorporateTableColumnSize(const CorporateTable &table, size_t column)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	const int width = column < widths.size() ? widths[column] : 0;
+	return {static_cast<uint>(width), static_cast<uint>(GetCorporateTableHeaderHeight(table) + table.rows.size() * GetCorporateFigureLineHeight())};
+}
+
+/**
+ * Draw one column of a table, the title included: the first column left-aligned, the others right-aligned.
+ * Its rules span the column only.
+ * @param r Where to draw the column.
+ * @param table The table.
+ * @param column The column.
+ */
+void DrawCorporateTableColumn(const Rect &r, const CorporateTable &table, size_t column)
+{
+	const StringAlignment align = column == 0 ? SA_LEFT : SA_RIGHT;
+	const int line = GetCorporateFigureLineHeight();
+	int y = r.top;
+	if (!table.headers.empty()) {
+		if (column < table.headers.size()) DrawString(r.left, r.right, y, table.headers[column], TC_BLACK, align);
+		y += line;
+		GfxFillRect(r.left, y - WidgetDimensions::scaled.vsep_normal / 2, r.right, y - WidgetDimensions::scaled.vsep_normal / 2 + WidgetDimensions::scaled.bevel.top - 1, PC_DARK_GREY);
+		y += WidgetDimensions::scaled.vsep_normal;
+	}
+	for (const CorporateTableRow &row : table.rows) {
+		if (row.rule) GfxFillRect(r.left, y - 1, r.right, y - 2 + WidgetDimensions::scaled.bevel.top, PC_BLACK);
+		if (column < row.cells.size()) DrawString(r.left, r.right, y, row.cells[column].text, row.cells[column].colour, align);
+		y += line;
+	}
+}
+
+/* Panels. */
+
+/**
+ * Get the space between two blocks of a panel.
+ * @return The space, scaled.
+ */
+static int GetCorporatePanelGap()
+{
+	return WidgetDimensions::scaled.vsep_wide;
+}
+
+/**
+ * Get the height of a block of a panel at a width.
+ * @param block The block.
+ * @param width The width of the panel.
+ * @return The height.
+ */
+static int GetCorporatePanelBlockHeight(const CorporatePanelBlock &block, int width)
+{
+	switch (block.kind) {
+		case CorporatePanelBlock::Kind::Text: return GetStringHeight(block.text, width, block.font);
+		case CorporatePanelBlock::Kind::Figures: return GetCorporateFiguresSize(block.figures).height;
+		default: return GetCorporateTableSize(block.table).height;
+	}
+}
+
+/**
+ * Get the size a panel needs: as wide as its widest table and at least a given width for its text,
+ * as high as its blocks wrapped to that width.
+ * @param panel The panel.
+ * @param text_width The width its paragraphs are laid out for, scaled.
+ * @return The size, without padding.
+ */
+Dimension GetCorporatePanelSize(const CorporatePanel &panel, int text_width)
+{
+	int width = text_width;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (block.kind == CorporatePanelBlock::Kind::Figures) width = std::max<int>(width, GetCorporateFiguresSize(block.figures).width);
+		if (block.kind == CorporatePanelBlock::Kind::Table) width = std::max<int>(width, GetCorporateTableSize(block.table).width);
+	}
+	int height = 0;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (height > 0) height += GetCorporatePanelGap();
+		height += GetCorporatePanelBlockHeight(block, width);
+	}
+	return {static_cast<uint>(width), static_cast<uint>(height)};
+}
+
+/**
+ * Draw a panel: its blocks one below the other, paragraphs wrapped to its width.
+ * @param r Where to draw.
+ * @param panel The panel.
+ */
+void DrawCorporatePanel(const Rect &r, const CorporatePanel &panel)
+{
+	int y = r.top;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (y > r.top) y += GetCorporatePanelGap();
+		const int height = GetCorporatePanelBlockHeight(block, r.Width());
+		const Rect area{r.left, y, r.right, y + height - 1};
+		switch (block.kind) {
+			case CorporatePanelBlock::Kind::Text: DrawStringMultiLine(area, block.text, block.colour, SA_LEFT, false, block.font); break;
+			case CorporatePanelBlock::Kind::Figures: DrawCorporateFigures(area, block.figures); break;
+			default: DrawCorporateTable(area, block.table); break;
+		}
+		y += height;
 	}
 }
 

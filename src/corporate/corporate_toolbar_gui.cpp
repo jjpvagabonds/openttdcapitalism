@@ -15,7 +15,11 @@
  */
 
 #include "../stdafx.h"
+#include "bank_func.h"
 #include "corporate_gui.h"
+
+#include "../company_base.h"
+#include "../company_func.h"
 
 #include "../dropdown_func.h"
 #include "../settings_type.h"
@@ -32,6 +36,7 @@ enum CorporateMenuEntry : int {
 	CMN_STOCK_EXCHANGE = -101, ///< The stock exchange.
 	CMN_ECONOMY = -102, ///< The economic climate.
 	CMN_FOUNDERS_LEAGUE = -103, ///< The founders' league.
+	CMN_BANKING = -104, ///< The local company's banking (credit: banks, bonds, the court). Later credit windows (deals between companies) follow it.
 };
 
 /**
@@ -53,6 +58,9 @@ DropDownList GetCorporateToolbarMenu()
 	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_STOCK_EXCHANGE, CMN_STOCK_EXCHANGE));
 	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_ECONOMY, CMN_ECONOMY));
 	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_FOUNDERS_LEAGUE, CMN_FOUNDERS_LEAGUE));
+	/* Credit: the local company's own finances; shaded for a spectator (another company's banking opens from its shares window) and while banking is off. */
+	list.push_back(MakeDropDownListDividerItem());
+	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_BANKING, CMN_BANKING, !IsBankingEnabled() || !Company::IsValidID(_local_company)));
 	return list;
 }
 
@@ -87,6 +95,7 @@ bool HandleCorporateToolbarMenu(int index)
 		case CMN_STOCK_EXCHANGE: ShowStockExchangeWindow(); return true;
 		case CMN_ECONOMY: ShowEconomicClimateWindow(); return true;
 		case CMN_FOUNDERS_LEAGUE: ShowFoundersLeagueWindow(); return true;
+		case CMN_BANKING: if (IsBankingEnabled()) ShowBankingWindow(_local_company); return true;
 		default: return false;
 	}
 }

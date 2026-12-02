@@ -18,6 +18,7 @@
 #include "../stdafx.h"
 #include "bank_base.h"
 #include "climate_func.h"
+#include "corporate_gui.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "debt_func.h"
@@ -350,12 +351,17 @@ static void MoveCrownLoan(CompanyID company, Money amount)
 }
 
 /**
- * Tell the windows that show bank figures that they changed. Upstream's finance window shows the
- * Crown rate; the bank windows of a later task add their classes here.
+ * Tell the windows that show credit figures (banks, bonds, the court, the balance sheet) that they
+ * changed: upstream's finance window (the Crown rate), the banking windows, the balance sheets and an
+ * open order dialog. Display only. The windows coalesce what they are told within a frame.
+ * @param data What changed (#CorporateInvalidation): CI_CHANGED after any operation, CI_DAY for a day's accrual.
  */
-static void InvalidateBankWindows()
+void InvalidateCreditWindows(int data)
 {
 	SetWindowClassesDirty(WC_FINANCES);
+	InvalidateWindowClassesData(WC_BANKING, data);
+	InvalidateWindowClassesData(WC_BALANCE_SHEET, data);
+	InvalidateWindowClassesData(WC_CORPORATE_ORDER, data);
 }
 
 /**
@@ -379,7 +385,7 @@ void ApplyBankSettlement(const BankSettlement &settlement)
 		LogCreditEvent(event);
 		AnnounceCreditEvent(event);
 	}
-	if (!settlement.flows.empty() || !settlement.events.empty()) InvalidateBankWindows();
+	if (!settlement.flows.empty() || !settlement.events.empty()) InvalidateCreditWindows(CI_CHANGED);
 }
 
 /**
@@ -450,6 +456,8 @@ static void RemoveBankCompany(CompanyID company)
 {
 	for (const CreditEvent &event : _credit_market.WriteOff(company).events) LogCreditEvent(event);
 	_credit_market.RemoveCompany(company);
+	/* Its windows close themselves once it is gone; the others' figures may have changed with it. */
+	InvalidateCreditWindows(CI_CHANGED);
 }
 
 /**
@@ -514,6 +522,8 @@ static void BanksEconomyDay()
 	for (const Company *c : Company::Iterate()) {
 		_credit_market.AccrueDay(c->index, c->current_loan, std::max<Money>(-GetAvailableMoney(c->index), 0));
 	}
+	/* Cash, accrued interest and what may be repaid move every day. */
+	InvalidateCreditWindows(CI_DAY);
 }
 
 /*
@@ -535,7 +545,7 @@ static void BanksEconomyQuarter()
 		const CreditRecord &record = _credit_market.Get(c->index).record;
 		Debug(corporate, 2, "Credit: company {} reviewed: {} (was {}), score {}", c->index, GetCreditGradeName(record.grade), GetCreditGradeName(before), record.score);
 	}
-	InvalidateBankWindows();
+	InvalidateCreditWindows(CI_CHANGED);
 	CheckBankConsistency("after the quarter");
 }
 

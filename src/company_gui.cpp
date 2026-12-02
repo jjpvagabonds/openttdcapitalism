@@ -47,7 +47,7 @@
 #include "timer/timer.h"
 #include "timer/timer_window.h"
 #include "core/string_consumer.hpp"
-#include "corporate/corporate_hooks.h" // MAGNATE: the loan interest rate shown while the corporate banks charge it
+#include "corporate/corporate_hooks.h" // MAGNATE: the loan interest rate shown while the corporate banks charge it; the balance sheet
 
 #include "widgets/company_widget.h"
 
@@ -331,6 +331,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_company_finances_wid
 			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CF_INCREASE_LOAN), SetFill(1, 0), SetToolTip(STR_FINANCES_BORROW_TOOLTIP),
 			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CF_REPAY_LOAN), SetFill(1, 0), SetToolTip(STR_FINANCES_REPAY_TOOLTIP),
 			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CF_INFRASTRUCTURE), SetFill(1, 0), SetStringTip(STR_FINANCES_INFRASTRUCTURE_BUTTON, STR_COMPANY_VIEW_INFRASTRUCTURE_TOOLTIP),
+			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_CF_BALANCE_SHEET), SetFill(1, 0), SetStringTip(STR_BALANCE_SHEET_FINANCES_BUTTON, STR_BALANCE_SHEET_FINANCES_BUTTON_TOOLTIP), // MAGNATE: the balance sheet: every debt, not only this window's loan
 		EndContainer(),
 	EndContainer(),
 };
@@ -487,6 +488,7 @@ struct CompanyFinancesWindow : Window {
 			const Company *c = Company::Get(company);
 			this->SetWidgetDisabledState(WID_CF_INCREASE_LOAN, c->current_loan >= c->GetMaxLoan()); // Borrow button only shows when there is any more money to loan.
 			this->SetWidgetDisabledState(WID_CF_REPAY_LOAN, company != _local_company || c->current_loan == 0); // Repay button only shows when there is any more money to repay.
+			this->SetWidgetDisabledState(WID_CF_BALANCE_SHEET, !CorporateHasBalanceSheet()); // MAGNATE: the balance sheet exists while the corporate layer is on
 		}
 
 		this->DrawWidgets();
@@ -518,6 +520,7 @@ struct CompanyFinancesWindow : Window {
 			case WID_CF_INFRASTRUCTURE: // show infrastructure details
 				ShowCompanyInfrastructure(this->window_number);
 				break;
+			case WID_CF_BALANCE_SHEET: CorporateShowBalanceSheet(this->window_number); break; // MAGNATE: the company's balance sheet (corporate/balance_sheet_gui.cpp)
 		}
 	}
 

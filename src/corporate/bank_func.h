@@ -58,7 +58,11 @@ BankQuote QuoteBankAction(CompanyID company, Lender lender, BankAction action, M
 BankPreview PreviewBankAction(CompanyID company, Lender lender, BankAction action, Money amount, StockQueryBasis basis);
 BankRange GetBankActionRange(CompanyID company, Lender lender, BankAction action, StockQueryBasis basis);
 
+Money GetCompanyBorrowingCapacity(CompanyID company, StockQueryBasis basis);
+
 StringID GetLenderNameString(Lender lender);
+std::string GetLenderCharacter(Lender lender);
+CreditGrade GetLenderMinimumGrade(Lender lender);
 std::string_view GetLenderName(Lender lender);
 StringID GetBankRefusalMessage(BankRefusal refusal);
 std::string GetBankRefusalReason(BankRefusal refusal, Lender lender);

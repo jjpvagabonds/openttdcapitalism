@@ -18,6 +18,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../corporate/auction_calc.h"
+#include "../corporate/credit_calc.h"
 #include "../corporate/finance_director_calc.h"
 #include "../corporate/insolvency_calc.h"
 #include "../corporate/restructured_loan_calc.h"
@@ -380,6 +381,69 @@ TEST_CASE("Insolvency - a restructured loan's schedule clears it with its last i
 		principal -= GetRestructuredInstallment(principal, GetRestructuredPaymentsLeft(day, last));
 		CHECK(principal >= 0);
 		if (day == last) CHECK(principal == 0);
+	}
+}
+
+TEST_CASE("Insolvency - the maturity ladder spreads a restructured loan over the years of its installments", "[corporate]")
+{
+	/* 48 installments from May 1961: 8 in 1961, 12 in each of 1962 to 1964, 4 in 1965; equal but for the rounding. */
+	const Money principal = 1'000'003;
+	const std::vector<RestructuredYearDue> years = GetRestructuredPrincipalByYear(principal, TimerGameEconomy::Year{1961}, 4, 48);
+	REQUIRE(years.size() == 5);
+	Money total = 0;
+	for (size_t i = 0; i < years.size(); i++) {
+		CHECK(years[i].year == TimerGameEconomy::Year{1961 + static_cast<int32_t>(i)});
+		CHECK(years[i].principal > 0);
+		total += years[i].principal;
+	}
+	CHECK(total == principal);
+	CHECK(years[1].principal >= years[2].principal);
+
+	/* The same schedule as the installments the debt market charges month by month. */
+	const TimerGameEconomy::Date first = TimerGameEconomy::ConvertYMDToDate(TimerGameEconomy::Year{1961}, 4, 1);
+	const TimerGameEconomy::Date last = CourtCalcMonthStart(first, 47);
+	Money left = principal;
+	Money in_1961 = 0;
+	for (TimerGameEconomy::Date day = first; TimerGameEconomy::ConvertDateToYMD(day).year == TimerGameEconomy::Year{1961}; day = CourtCalcMonthStart(day, 1)) {
+		const Money installment = GetRestructuredInstallment(left, GetRestructuredPaymentsLeft(day, last));
+		left -= installment;
+		in_1961 += installment;
+	}
+	CHECK(years[0].principal == in_1961);
+
+	/* Boundaries: one installment takes everything; nothing owed, nothing due; a December start spills into the next year at once. */
+	const std::vector<RestructuredYearDue> one = GetRestructuredPrincipalByYear(500, TimerGameEconomy::Year{1970}, 11, 1);
+	REQUIRE(one.size() == 1);
+	CHECK(one[0].principal == 500);
+	CHECK(GetRestructuredPrincipalByYear(0, TimerGameEconomy::Year{1970}, 0, 24).empty());
+	const std::vector<RestructuredYearDue> december = GetRestructuredPrincipalByYear(1'200, TimerGameEconomy::Year{1970}, 11, 12);
+	REQUIRE(december.size() == 2);
+	CHECK(december[0].year == TimerGameEconomy::Year{1970});
+	CHECK(december[0].principal == 100);
+	CHECK(december[1].principal == 1'100);
+}
+
+TEST_CASE("Insolvency - the probation's ceiling rises with every clean year, and says when", "[corporate]")
+{
+	/* The clean record is the shorter of the time since the settlement and since the last arrears. */
+	CHECK(GetProbationCleanMonths(20, UINT8_MAX) == 20);
+	CHECK(GetProbationCleanMonths(20, 5) == 5);
+	CHECK(GetProbationCleanMonths(0, 0) == 0);
+
+	CHECK(GetProbationCeilingMonthsToRise(0) == std::optional<uint>{INSOLVENCY_PROBATION_CEILING_STEP_MONTHS});
+	CHECK(GetProbationCeilingMonthsToRise(5) == std::optional<uint>{INSOLVENCY_PROBATION_CEILING_STEP_MONTHS - 5});
+	CHECK(GetProbationCeilingMonthsToRise(INSOLVENCY_PROBATION_CEILING_STEP_MONTHS) == std::optional<uint>{INSOLVENCY_PROBATION_CEILING_STEP_MONTHS});
+	/* The best ceiling of a probation is final. */
+	CHECK_FALSE(GetProbationCeilingMonthsToRise(INSOLVENCY_PROBATION_CEILING_STEP_MONTHS * 2).has_value());
+	CHECK_FALSE(GetProbationCeilingMonthsToRise(200).has_value());
+	/* Every rise lands on a better ceiling, and the ceiling never falls while the record stays clean. */
+	for (uint clean = 0; clean < INSOLVENCY_PROBATION_MONTHS; clean++) {
+		CHECK(IsCreditGradeAtLeast(GetProbationCeiling(clean + 1), GetProbationCeiling(clean)));
+		const std::optional<uint> rise = GetProbationCeilingMonthsToRise(clean);
+		if (!rise.has_value()) continue;
+		CHECK(*rise >= 1);
+		CHECK(GetProbationCeiling(clean + *rise) != GetProbationCeiling(clean));
+		CHECK(GetProbationCeiling(clean + *rise - 1) == GetProbationCeiling(clean));
 	}
 }
 

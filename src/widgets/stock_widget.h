@@ -48,21 +48,7 @@ enum CompanySharesWidgets : WidgetID {
 	WID_CS_SELL, ///< Other company: sell its shares.
 	WID_CS_MERGE, ///< Other company: merge it into one's own.
 	WID_CS_STATUS, ///< What the viewer's position means.
-};
-
-/** Widgets of the #StockOrderWindow class. */
-enum StockOrderWidgets : WidgetID {
-	WID_SO_CAPTION, ///< Caption: the order and the company.
-	WID_SO_EXPLANATION, ///< What the order does.
-	WID_SO_SEL_AMOUNT, ///< Selection of the amount controls; hidden for a merger.
-	WID_SO_AMOUNT_LABEL, ///< What the amount is.
-	WID_SO_AMOUNT, ///< The amount, as text.
-	WID_SO_SLIDER, ///< The amount, as a slider over the accepted range.
-	WID_SO_RANGE, ///< The amounts accepted now.
-	WID_SO_TERMS, ///< The live quote and the consequences.
-	WID_SO_VERDICT, ///< Why the order is refused, or a note on it.
-	WID_SO_CANCEL, ///< Closes the dialog.
-	WID_SO_CONFIRM, ///< Places the order.
+	WID_CS_BANKING, ///< Opens the company's banking window.
 };
 
 /** Widgets of the #FoundersLeagueWindow class. */

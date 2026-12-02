@@ -150,6 +150,13 @@ struct DebtMaturityRung {
 	Money banks = 0; ///< Bank principal with a deadline (an excess over a cut line, a called loan).
 	Money bonds = 0; ///< Bond principal maturing.
 	Money loans = 0; ///< Principal of loans from companies maturing.
+	Money restructured = 0; ///< Installments of principal of a restructured loan.
+
+	/**
+	 * Get everything that falls due in the year.
+	 * @return The sum of every kind of debt.
+	 */
+	Money GetTotal() const { return this->banks + this->bonds + this->loans + this->restructured; }
 };
 
 /** A company's debts by when they fall due. */

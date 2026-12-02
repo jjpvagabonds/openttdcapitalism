@@ -304,6 +304,30 @@ CreditGrade GetProbationCeiling(uint clean_months)
 }
 
 /**
+ * Get how long a company on probation has kept a clean record: the months since its settlement, or
+ * since it was last in arrears if that is more recent. The probation's grade ceiling rises with it.
+ * @param months_since_settlement Months since the restructuring was settled.
+ * @param months_since_arrears Months since the company was last in arrears (saturating).
+ * @return The clean months.
+ */
+uint GetProbationCleanMonths(uint months_since_settlement, uint months_since_arrears)
+{
+	return std::min(months_since_settlement, months_since_arrears);
+}
+
+/**
+ * Get when the grade ceiling of a probation rises next, if the record stays clean.
+ * @param clean_months Months of a clean record (GetProbationCleanMonths()).
+ * @return The months until the next, better ceiling; none once the best ceiling of a probation is reached.
+ */
+std::optional<uint> GetProbationCeilingMonthsToRise(uint clean_months)
+{
+	const size_t step = clean_months / INSOLVENCY_PROBATION_CEILING_STEP_MONTHS;
+	if (step + 1 >= INSOLVENCY_PROBATION_CEILINGS.size()) return std::nullopt;
+	return static_cast<uint>((step + 1) * INSOLVENCY_PROBATION_CEILING_STEP_MONTHS - clean_months);
+}
+
+/**
  * Get what a court takes back from a founder's fortune when proceedings open: the dividends the
  * founder banked in the last quarters (#INSOLVENCY_CLAWBACK_QUARTERS), up to the creditors' shortfall
  * (the negative equity) and the fortune. Paying out a company that then cannot pay its creditors

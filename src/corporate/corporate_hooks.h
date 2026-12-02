@@ -143,6 +143,26 @@ bool CorporateOwnsLoanInterest();
 std::string CorporateGetLoanInterestRateText(CompanyID company);
 
 /**
+ * Check whether a company has a balance sheet to show: the corporate layer is on. Called from
+ * upstream's finance window, which enables its "Balance sheet" button then.
+ * @return True while the corporate layer is on.
+ */
+bool CorporateHasBalanceSheet();
+
+/**
+ * Open a company's balance sheet (corporate/balance_sheet_gui.cpp). Called from upstream's finance window.
+ * @param company The company.
+ */
+void CorporateShowBalanceSheet(CompanyID company);
+
+/**
+ * Upstream's loan (the Crown Savings Bank's loan) of a company changed through upstream's loan
+ * commands: the banking windows show it. Called from CmdIncreaseLoan() and CmdDecreaseLoan(); display only.
+ * @param company The company.
+ */
+void CorporateOnLoanChanged(CompanyID company);
+
+/**
  * Check whether upstream's hostile takeover (buying an AI company outright) is blocked. Called from
  * CmdBuyCompany(); bankruptcy sales stay possible.
  * @return True while the stock exchange is open: control is then bought through shares.
