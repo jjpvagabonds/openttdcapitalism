@@ -279,14 +279,90 @@ std::string GetSentimentText(CompanyID company)
 }
 
 /**
- * Format a day of the economy as the windows show dues: month and year, e.g. "Mar 1955" (dues fall on
- * the first of a month). In calendar timekeeping the economy's date is the calendar's.
+ * Count the economy months from today's month to a day's month.
+ * @param date The day.
+ * @return The months; negative for a day in an earlier month.
+ */
+static int GetEconomyMonthsFromToday(TimerGameEconomy::Date date)
+{
+	const TimerGameEconomy::YearMonthDay today = TimerGameEconomy::ConvertDateToYMD(TimerGameEconomy::date);
+	const TimerGameEconomy::YearMonthDay then = TimerGameEconomy::ConvertDateToYMD(date);
+	return (then.year.base() - today.year.base()) * 12 + then.month - today.month;
+}
+
+/**
+ * Format a day of the economy as the windows and the newspaper show dues, as upstream shows such days. In
+ * calendar timekeeping the economy's date is the calendar's: month and year, e.g. "Mar 1955" (dues fall on
+ * the first of a month). In wallclock timekeeping an economy month is a minute of play and the calendar may
+ * stand still, so a due is so many minutes from now ("in 3 minutes", "2 minutes ago"), as upstream counts
+ * subsidies and services.
  * @param date The date.
  * @return The text.
  */
 std::string GetCorporateDateString(TimerGameEconomy::Date date)
 {
-	return GetString(STR_JUST_DATE_SHORT, date.base());
+	if (!TimerGameEconomy::UsingWallclockUnits()) return GetString(STR_JUST_DATE_SHORT, date.base());
+	const int months = GetEconomyMonthsFromToday(date);
+	if (months > 0) return GetString(STR_CORPORATE_DATE_IN, months);
+	if (months < 0) return GetString(STR_CORPORATE_DATE_AGO, -months);
+	return GetString(STR_CORPORATE_DATE_THIS_MONTH);
+}
+
+/**
+ * Format a number of economy months: "3 months", or "3 minutes" in wallclock timekeeping.
+ * @param months The months.
+ * @return The text.
+ */
+std::string GetCorporateMonthsString(int months)
+{
+	return GetString(STR_CORPORATE_MONTHS, months);
+}
+
+/**
+ * Get a company's name, also for a company that no longer exists (a record of past deals).
+ * @param company The company; invalid for one that ceased to exist.
+ * @return Its name, or "a former company".
+ */
+std::string GetCorporateCompanyName(CompanyID company)
+{
+	if (!Company::IsValidID(company)) return GetString(STR_CORPORATE_FORMER_COMPANY);
+	return GetString(STR_COMPANY_NAME, company);
+}
+
+/**
+ * Format a figure of a company as a viewer may see it (disclosure_func.h): exactly for the company itself
+ * and insiders, rounded and marked "~" for outsiders.
+ * @param disclosure What the viewer may see.
+ * @param amount The exact figure.
+ * @return The text.
+ */
+std::string GetCorporateFigureString(const CompanyDisclosure &disclosure, Money amount)
+{
+	if (!disclosure.IsRounded(amount)) return GetCorporateMoneyString(amount);
+	return GetString(STR_CORPORATE_COARSE_MONEY, disclosure.Figure(amount));
+}
+
+/**
+ * Format a change of a figure, e.g. "£8,400 → £9,100".
+ * @param before The figure now.
+ * @param after The figure afterwards.
+ * @return The text.
+ */
+std::string GetChangeText(std::string before, std::string after)
+{
+	return GetString(STR_BANKING_CHANGE, std::move(before), std::move(after));
+}
+
+/**
+ * Format a share of a company (a leverage, an undisclosed stake) as a viewer may see it.
+ * @param disclosure What the viewer may see.
+ * @param share The exact share.
+ * @return The text.
+ */
+std::string GetCorporateShareFigureString(const CompanyDisclosure &disclosure, BasisPoints share)
+{
+	if (disclosure.IsFull()) return GetCorporatePercentString(share);
+	return GetString(STR_CORPORATE_COARSE_PERCENT, disclosure.Share(share).base() / BASIS_POINTS_PER_PERCENT);
 }
 
 /**
@@ -664,10 +740,11 @@ static int64_t GetRoundGridStep(int64_t range, int lines)
  * at least a tenth of the price wide, from grid line to grid line.
  * @param closes The closes.
  * @param reference The reference price, or zero for none.
+ * @param marks Further prices drawn as lines (offers).
  * @param lines The number of grid lines wanted.
  * @return The axis.
  */
-static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, SharePrice reference, int lines)
+static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, SharePrice reference, std::span<const PriceChartLine> marks, int lines)
 {
 	int64_t low = std::numeric_limits<int64_t>::max();
 	int64_t high = std::numeric_limits<int64_t>::min();
@@ -678,6 +755,7 @@ static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, Shar
 	};
 	for (SharePrice close : closes) include(close);
 	if (reference > 0) include(reference);
+	for (const PriceChartLine &mark : marks) include(mark.price);
 
 	const int64_t min_range = std::max<int64_t>(high / PRICE_CHART_MIN_RANGE_DIVISOR, 1);
 	if (high - low < min_range) {
@@ -745,14 +823,16 @@ static void DrawPriceChartTimeAxis(const Rect &plot, size_t closes, TXOf &&x_of,
 /**
  * Draw a chart of share prices, in the style of upstream's graphs: the closes as a line in the
  * company's colour, price labels on the left, months (daily chart) or years (monthly chart) below,
- * and a dashed line at a reference price. A young listing fills the right part of the chart only.
+ * a dashed line at a reference price, and solid lines at further prices (offers for the shares) in their
+ * companies' colours. A young listing fills the right part of the chart only.
  * @param r Where to draw.
  * @param closes The closes, oldest first.
  * @param period Which series they are.
  * @param reference The reference price (today's fair value), or zero for none.
  * @param colour The company's colour.
+ * @param lines Further prices to mark with a line across the chart.
  */
-void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour)
+void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour, std::span<const PriceChartLine> lines)
 {
 	if (closes.empty()) {
 		DrawStringMultiLine(r, STR_STOCK_CHART_NO_HISTORY, TC_BLACK, SA_CENTER);
@@ -765,8 +845,9 @@ void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, Stoc
 	plot.bottom -= text_height + WidgetDimensions::scaled.vsep_normal * 2;
 	if (plot.bottom <= plot.top) return;
 
-	const int lines = std::clamp<int>(plot.Height() / (text_height * PRICE_CHART_GRID_TEXT_LINES), 1, PRICE_CHART_MAX_GRID_LINES);
-	const PriceChartAxis axis = GetPriceChartAxis(closes, reference, lines);
+	const std::span<const PriceChartLine> lines_of_offers = lines;
+	const int grid_lines = std::clamp<int>(plot.Height() / (text_height * PRICE_CHART_GRID_TEXT_LINES), 1, PRICE_CHART_MAX_GRID_LINES);
+	const PriceChartAxis axis = GetPriceChartAxis(closes, reference, lines_of_offers, grid_lines);
 
 	int label_width = 0;
 	for (int64_t value = axis.low; value <= axis.high; value += axis.step) {
@@ -800,8 +881,13 @@ void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, Stoc
 		GfxDrawLine(plot.left, y, plot.right, y, PRICE_CHART_REFERENCE, 1, ScaleGUITrad(PRICE_CHART_DASH));
 	}
 
-	const PixelColour line = GetCorporateLineColour(colour);
 	const int thickness = ScaleGUITrad(_settings_client.gui.graph_line_thickness);
+	for (const PriceChartLine &mark : lines_of_offers) {
+		const int y = y_of(GetSharePriceInLocalHundredths(mark.price));
+		GfxDrawLine(plot.left, y, plot.right, y, GetCorporateLineColour(mark.colour), std::max(thickness / 2, 1));
+	}
+
+	const PixelColour line = GetCorporateLineColour(colour);
 	int prev_x = x_of(0);
 	int prev_y = y_of(GetSharePriceInLocalHundredths(closes[0]));
 	GfxFillRect(prev_x - thickness / 2, prev_y - thickness / 2, prev_x + thickness / 2, prev_y + thickness / 2, line);

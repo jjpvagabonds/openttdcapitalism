@@ -215,6 +215,12 @@ static void DumpDebtMarket(std::vector<std::string> &lines)
 		lines.push_back(fmt::format("Debt loaded: auction {} reason {} asset {}:{}:{} seller {} lien {} reserve {} dates {}/{} claims[{} ] bids[{} ]", a.id, to_underlying(a.reason),
 				to_underlying(a.asset.kind), a.asset.issuer, a.asset.quantity, a.seller, a.lien, a.reserve, a.opened, a.closes, claims, bids));
 	}
+	for (const AuctionResult &r : m.auctions.results) {
+		std::string bids;
+		for (const AuctionBid &b : r.bids) bids += fmt::format(" {}:{}:{}", b.bidder, b.amount, b.placed);
+		lines.push_back(fmt::format("Debt loaded: auction result {} reason {} asset {}:{}:{} seller {} reserve {} closed {} winner {} price {} cancelled {} bids[{} ]", r.id, to_underlying(r.reason),
+				to_underlying(r.asset.kind), r.asset.issuer, r.asset.quantity, r.seller, r.reserve, r.closed, r.winner, r.price, r.cancelled, bids));
+	}
 	for (const RestructuredLoan &l : m.restructured.loans) {
 		std::string shares;
 		for (const RestructuredShare &s : l.shares) shares += fmt::format(" {}:{}:{}/{}:{}:{}", to_underlying(s.creditor.kind), to_underlying(s.creditor.lender), s.creditor.company, to_underlying(s.seniority), s.principal, s.arrears);
@@ -448,6 +454,7 @@ static void DebtEconomyDay()
 	if (!IsBankingEnabled()) return;
 	_debt_market.AccrueDay(_credit_market);
 	ApplyDebtSettlement(_debt_market.LapseOffers(GetCreditContext()));
+	RemindLoanOffersLapsing();
 }
 
 /**

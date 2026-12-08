@@ -11,6 +11,7 @@ add_files(
     company_widget.h
     console_widget.h
     corporate_widget.h # MAGNATE: order dialog of the corporate layer
+    deal_widget.h # MAGNATE: windows of deals between companies
     date_widget.h
     depot_widget.h
     dock_widget.h

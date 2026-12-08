@@ -79,7 +79,7 @@ void BuildBankPanel(BankingView &view)
 		const size_t i = to_underlying(lender);
 		terms[i] = GetBankFacilityTerms(view.company, lender, StockQueryBasis::LastValuation);
 		table.headers.push_back(GetString(GetLenderNameString(lender)));
-		view.bank_notes.AddText(GetString(STR_BANKING_BANK_NOTE, GetLenderNameString(lender), GetLenderCharacter(lender)), TC_BLACK, FS_SMALL);
+		view.bank_characters[i] = GetString(STR_BANKING_BANK_NOTE, GetLenderNameString(lender), GetLenderCharacter(lender));
 		for (BankAction action : {BankAction::Draw, BankAction::Repay}) {
 			std::string &refusal = view.bank_refusals[i * 2 + to_underlying(action)];
 			const BankRange range = GetBankActionRange(view.company, lender, action, StockQueryBasis::LastValuation);
@@ -102,6 +102,16 @@ void BuildBankPanel(BankingView &view)
 		const CreditGrade lowest = GetLenderMinimumGrade(t.lender);
 		return CorporateCell{lowest == CreditGrade::D ? GetString(STR_BANKING_BANK_ANY_GRADE) : GetString(STR_BANKING_BANK_GRADE_OR_BETTER, GetCorporateGradeString(lowest))};
 	});
+	/* An outsider sees what each bank lends to whom, what the company owes it (coarsely), what is overdue and called (announced) and the rate (public: the base rate and the grade's spread). */
+	const CompanyDisclosure &d = view.disclosure;
+	if (!d.IsFull()) {
+		row(STR_BANKING_BANK_DRAWN, [&d](const BankFacilityTerms &t) { return CorporateCell{GetCorporateFigureString(d, t.drawn)}; }, true);
+		row(STR_BANKING_BANK_OVERDUE, [](const BankFacilityTerms &t) { return CorporateCell{GetCorporateMoneyString(t.arrears), t.arrears > 0 ? TC_RED : TC_WHITE}; });
+		row(STR_BANKING_BANK_RATE_NOW, [](const BankFacilityTerms &t) { return CorporateCell{GetCorporatePercentString(t.rate_charged)}; });
+		row(STR_BANKING_BANK_NOTICE, [](const BankFacilityTerms &t) { return CorporateCell{GetNoticeText(t), t.called || t.due > 0 ? TC_ORANGE : TC_WHITE}; });
+		view.bank_notes.AddText(GetString(STR_BANKING_PRIVATE_NOTE, view.company, GetStockStakeThreshold(StakeLevel::Insider).base() / BASIS_POINTS_PER_PERCENT), TC_BLACK, FS_SMALL);
+		return;
+	}
 	row(STR_BANKING_BANK_ASSET_VALUE, money([](const BankFacilityTerms &t) { return t.limit.asset_value; }), true);
 	row(STR_BANKING_BANK_ADVANCE, percent([](const BankFacilityTerms &t) { return t.limit.advance; }));
 	row(STR_BANKING_BANK_APPETITE, percent([](const BankFacilityTerms &t) { return t.limit.appetite_factor; }));
@@ -142,29 +152,35 @@ void BuildBondPanel(BankingView &view)
 	panel.blocks.clear();
 	const std::string na = GetCorporateNotApplicableString();
 
-	CorporateTable offers;
-	offers.headers = {GetString(STR_BANKING_BONDS_COLUMN_TERM), GetString(STR_BANKING_BONDS_COLUMN_BASE), GetString(STR_BANKING_BONDS_COLUMN_SPREAD), GetString(STR_BANKING_BONDS_COLUMN_PREMIUM),
-			GetString(STR_BANKING_BONDS_COLUMN_COUPON), GetString(STR_BANKING_BONDS_COLUMN_LARGEST), GetString(STR_BANKING_BONDS_COLUMN_MATURITY)};
-	const std::array<BondTermOffer, BOND_TERM_COUNT> terms = GetBondTermsOnOffer(view.company, StockQueryBasis::LastValuation);
-	std::vector<std::string> reasons;
-	for (size_t i = 0; i < terms.size(); i++) {
-		const BondTermOffer &o = terms[i];
-		const bool available = o.refusal == DebtRefusal::None;
-		view.issue_refusals[i] = available ? std::string{} : GetDebtRefusalReason(o.refusal);
-		if (!available && std::ranges::find(reasons, view.issue_refusals[i]) == reasons.end()) reasons.push_back(view.issue_refusals[i]);
-		offers.AddRow({
-			{GetString(STR_BANKING_BONDS_TERM, o.term_years), TC_GOLD},
-			{GetCorporatePercentString(o.coupon.base)},
-			{GetCorporateChangeString(o.coupon.spread)},
-			{GetCorporateChangeString(o.coupon.term_premium)},
-			{GetCorporatePercentString(o.coupon.total), available ? TC_WHITE : TC_GREY},
-			{available ? GetCorporateMoneyString(o.max_face) : na},
-			{available ? GetCorporateDateString(o.maturity) : na},
-		});
+	if (!view.disclosure.IsFull()) {
+		/* The bonds outstanding are public securities; what the company could issue now is its own business. */
+		view.issue_refusals.fill(GetString(STR_BANKING_ONLY_OWNER, view.company));
+		panel.AddText(GetString(STR_BANKING_BONDS_PUBLIC_NOTE, view.company));
+	} else {
+		CorporateTable offers;
+		offers.headers = {GetString(STR_BANKING_BONDS_COLUMN_TERM), GetString(STR_BANKING_BONDS_COLUMN_BASE), GetString(STR_BANKING_BONDS_COLUMN_SPREAD), GetString(STR_BANKING_BONDS_COLUMN_PREMIUM),
+				GetString(STR_BANKING_BONDS_COLUMN_COUPON), GetString(STR_BANKING_BONDS_COLUMN_LARGEST), GetString(STR_BANKING_BONDS_COLUMN_MATURITY)};
+		const std::array<BondTermOffer, BOND_TERM_COUNT> terms = GetBondTermsOnOffer(view.company, StockQueryBasis::LastValuation);
+		std::vector<std::string> reasons;
+		for (size_t i = 0; i < terms.size(); i++) {
+			const BondTermOffer &o = terms[i];
+			const bool available = o.refusal == DebtRefusal::None;
+			view.issue_refusals[i] = available ? std::string{} : GetDebtRefusalReason(o.refusal);
+			if (!available && std::ranges::find(reasons, view.issue_refusals[i]) == reasons.end()) reasons.push_back(view.issue_refusals[i]);
+			offers.AddRow({
+				{GetString(STR_BANKING_BONDS_TERM, o.term_years), TC_GOLD},
+				{GetCorporatePercentString(o.coupon.base)},
+				{GetCorporateChangeString(o.coupon.spread)},
+				{GetCorporateChangeString(o.coupon.term_premium)},
+				{GetCorporatePercentString(o.coupon.total), available ? TC_WHITE : TC_GREY},
+				{available ? GetCorporateMoneyString(o.max_face) : na},
+				{available ? GetCorporateDateString(o.maturity) : na},
+			});
+		}
+		panel.AddTable(std::move(offers));
+		for (const std::string &reason : reasons) panel.AddText(GetString(STR_BANKING_BONDS_NOT_AVAILABLE, reason), TC_ORANGE);
+		panel.AddText(GetString(STR_BANKING_BONDS_RULES, GetCorporatePercentString(BOND_UNDERWRITING_FEE), BOND_MIN_FACE, BOND_MAX_LEVERAGE.base() / BASIS_POINTS_PER_PERCENT, BOND_MAX_OUTSTANDING), TC_BLACK, FS_SMALL);
 	}
-	panel.AddTable(std::move(offers));
-	for (const std::string &reason : reasons) panel.AddText(GetString(STR_BANKING_BONDS_NOT_AVAILABLE, reason), TC_ORANGE);
-	panel.AddText(GetString(STR_BANKING_BONDS_RULES, GetCorporatePercentString(BOND_UNDERWRITING_FEE), BOND_MIN_FACE, BOND_MAX_LEVERAGE.base() / BASIS_POINTS_PER_PERCENT, BOND_MAX_OUTSTANDING), TC_BLACK, FS_SMALL);
 
 	view.bonds = {};
 	view.bond_ids.clear();
@@ -199,7 +215,8 @@ void BuildMaturityPanel(BankingView &view)
 	panel.blocks.clear();
 	const DebtMaturityLadder ladder = GetDebtMaturityLadder(view.company);
 	const std::string na = GetCorporateNotApplicableString();
-	auto money = [&na](Money m) { return m != 0 ? GetCorporateMoneyString(m) : na; };
+	const CompanyDisclosure &d = view.disclosure;
+	auto money = [&na, &d](Money m) { return m != 0 ? GetCorporateFigureString(d, m) : na; };
 
 	CorporateTable table;
 	table.headers = {GetString(STR_BANKING_LADDER_COLUMN_WHEN), GetString(STR_BANKING_LADDER_COLUMN_BANKS), GetString(STR_BANKING_LADDER_COLUMN_BONDS), GetString(STR_BANKING_LADDER_COLUMN_LOANS),
@@ -211,10 +228,10 @@ void BuildMaturityPanel(BankingView &view)
 				&rung == &ladder.years.front());
 	}
 	const BalanceSheetSummary summary = GetBalanceSheetSummary(GetCompanyBalanceSheet(view.company, StockQueryBasis::LastValuation));
-	table.AddRow({{GetString(STR_BANKING_LADDER_TOTAL_DEBT), TC_GOLD}, {}, {}, {}, {}, {GetCorporateMoneyString(summary.total_debt)}}, true);
+	table.AddRow({{GetString(STR_BANKING_LADDER_TOTAL_DEBT), TC_GOLD}, {}, {}, {}, {}, {GetCorporateFigureString(d, summary.total_debt)}}, true);
 	panel.AddTable(std::move(table));
 
 	const CompanyBalanceSheet sheet = GetCompanyBalanceSheet(view.company, StockQueryBasis::LastValuation);
-	panel.AddText(GetString(STR_BANKING_LADDER_COVER, sheet.cash, GetCompanyBorrowingCapacity(view.company, StockQueryBasis::LastValuation)));
+	panel.AddText(GetString(STR_BANKING_LADDER_COVER, d.Figure(sheet.cash), d.Figure(GetCompanyBorrowingCapacity(view.company, StockQueryBasis::LastValuation))));
 	panel.AddText(GetString(STR_BANKING_LADDER_NOTE), TC_BLACK, FS_SMALL);
 }

@@ -184,6 +184,82 @@ CollateralPreview PreviewCollateralAction(CompanyID company, CollateralAction ac
 
 std::vector<AuctionInfo> GetAuctions(CompanyID viewer);
 
+/** What a bid in an auction would do for the bidder if it won. */
+struct AuctionBidPreview {
+	DebtRefusal refusal = DebtRefusal::None; ///< Why the bid is refused now; nothing below is filled in then.
+	Money reserve = 0; ///< The lowest valid bid.
+	Money value_now = 0; ///< What the lot is worth now (at the settled price).
+	BasisPoints premium{0}; ///< The bid's premium over that value; negative below it.
+	Money cash_available = 0; ///< The bidder's spendable cash: a winner pays in full at the close, from cash.
+	Money cash_after = 0; ///< Its spendable cash after paying the bid, as things stand.
+	ShareCount held_before{0}; ///< Shares: the bidder's holding of the issuer now.
+	ShareCount held_after{0}; ///< Shares: its holding if it wins.
+	BasisPoints stake_before{0}; ///< Shares: its stake now.
+	BasisPoints stake_after{0}; ///< Shares: its stake if it wins.
+	StakeLevel level_before = StakeLevel::None; ///< Shares: the threshold of its stake now.
+	StakeLevel level_after = StakeLevel::None; ///< Shares: the threshold if it wins (crossings are disclosed as for a trade).
+};
+
+AuctionBidPreview PreviewAuctionBid(CompanyID company, uint32_t auction, Money amount);
+std::vector<AuctionResult> GetAuctionResults(CompanyID viewer);
+
+/** One holding a borrower may pledge for a loan between companies. */
+struct LoanSecurityChoice {
+	CompanyID issuer = CompanyID::Invalid(); ///< Whose shares.
+	ShareCount shares{0}; ///< How many.
+	Money value = 0; ///< What they are worth now.
+	BasisPoints stake{0}; ///< Their share of the issuer.
+};
+
+/** What a loan between companies may be now: the limits of its order dialog. */
+struct CompanyLoanTermsOnOffer {
+	DebtRefusal refusal = DebtRefusal::None; ///< Why no loan may be offered or asked for now, whatever its terms (switched off, in arrears, a court order).
+	Money min_principal = 0; ///< The smallest loan.
+	Money max_principal = 0; ///< The largest: an offer, the lender's spendable cash; a request, the lender's cash as the borrower sees it (coarse).
+	BasisPoints base_rate{0}; ///< The base rate: the lowest rate allowed.
+	BasisPoints max_rate{0}; ///< The highest rate allowed.
+	std::vector<uint16_t> terms{}; ///< The usual terms, in months (#COMPANY_LOAN_USUAL_TERMS).
+	std::vector<LoanSecurityChoice> security{}; ///< The borrower's holdings free of pledges the viewer may see, each in full and in half.
+	TimerGameEconomy::Date expires{}; ///< When an offer made today lapses.
+};
+
+CompanyLoanTermsOnOffer GetCompanyLoanTermsOnOffer(CompanyID company, CompanyLoanAction action, CompanyID counterparty);
+
+/** What a loan on given terms means to one of its parties, before it is made or while it runs. */
+struct CompanyLoanEvaluation {
+	bool viewer_lends = false; ///< Whether the viewer is the lender (else the borrower).
+	Money monthly_interest = 0; ///< Interest a month.
+	Money interest_over_term = 0; ///< Interest over the whole term.
+	Lender best_bank = Lender::End; ///< The borrower: the cheapest bank that would lend as much now; Lender::End for none.
+	BasisPoints best_bank_rate{0}; ///< Its rate this month.
+	Money best_bank_monthly_interest = 0; ///< What the same amount costs a month there.
+	Money banks_available = 0; ///< What the banks would still lend the borrower together.
+	Money security_value = 0; ///< What the pledged shares are worth now.
+	BasisPoints security_stake{0}; ///< Their share of the issuer.
+	Money collateral_recovery = 0; ///< What the collateral brings the lender on a default, at least (kept shares, or the auction's reserve).
+	CreditGrade borrower_grade = CreditGrade::End; ///< The borrower's grade (public).
+	BasisPoints recovery_rate{0}; ///< What the lender is counted to recover of an unsecured claim at that grade.
+	Money recovery = 0; ///< What the lender recovers on a default as things stand: the better of the two, never above what is owed.
+	Money at_risk = 0; ///< What the lender stands to lose on a default.
+};
+
+CompanyLoanEvaluation EvaluateCompanyLoan(CompanyID viewer, CompanyID lender, CompanyID borrower, const CompanyLoanTerms &terms);
+
+/** The amounts an early repayment of a loan between companies accepts now; empty (min > max) when none. */
+struct CompanyLoanRepaymentRange {
+	Money min = 1; ///< Smallest accepted amount.
+	Money max = 0; ///< Largest: what is owed, or the spendable cash.
+	DebtRefusal refusal = DebtRefusal::None; ///< Why no amount is possible.
+
+	/**
+	 * Check whether no amount is possible.
+	 * @return True when the range is empty.
+	 */
+	constexpr bool IsEmpty() const { return this->min > this->max; }
+};
+
+CompanyLoanRepaymentRange GetCompanyLoanRepaymentRange(CompanyID company, uint32_t loan);
+
 DebtMaturityLadder GetDebtMaturityLadder(CompanyID company);
 std::vector<DebtClaim> GetCompanyDebtClaims(CompanyID company);
 

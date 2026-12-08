@@ -28,6 +28,7 @@ enum class BankingTab : uint8_t {
 	Banks, ///< The three banks.
 	Bonds, ///< Bonds on offer and outstanding.
 	Maturities, ///< What falls due when.
+	Collateral, ///< The holdings and what is pledged to whom.
 	Distress, ///< The insolvency ladder; only while the company is on it, in distress or restructured.
 
 	End, ///< End marker.
@@ -38,6 +39,7 @@ struct BankingView {
 	CompanyID company = CompanyID::Invalid(); ///< The company shown.
 	CompanyID viewer = CompanyID::Invalid(); ///< The local company the view was built for.
 	bool own = false; ///< Whether the viewer owns the company: only then may it place orders.
+	CompanyDisclosure disclosure{}; ///< What the viewer may see of the company (disclosure_func.h).
 	bool banking = false; ///< Whether banking is on in this game.
 	InsolvencyStatus status{}; ///< Where the company stands on the insolvency ladder.
 
@@ -50,7 +52,8 @@ struct BankingView {
 	CorporatePanel rating{}; ///< The rating, its components, their levers and what earns the next grade.
 
 	CorporateTable banks{}; ///< The banks side by side: a column of labels, then one column per bank.
-	CorporatePanel bank_notes{}; ///< Each bank's character.
+	CorporatePanel bank_notes{}; ///< What an outsider may not see of the banks; empty for the company and its insiders.
+	std::array<std::string, LENDER_COUNT> bank_characters{}; ///< Each bank's character, for its column's tooltip.
 	std::array<std::string, LENDER_COUNT * 2> bank_refusals{}; ///< Why each draw and repayment (alternating, in #Lender order) is not possible now; empty when it is.
 
 	CorporatePanel bond_offers{}; ///< The terms on offer for each maturity and why the company may (not) issue.
@@ -60,6 +63,12 @@ struct BankingView {
 	std::vector<std::string> redeem_refusals{}; ///< Why each bond may not be redeemed now; empty when it may.
 
 	CorporatePanel ladder{}; ///< What falls due when.
+
+	CorporatePanel collateral{}; ///< The holdings: held, pledged, free, value; and the rules.
+	CorporateTable liens{}; ///< The pledges: to whom, for which debt, value, lending value, owed.
+	std::vector<uint32_t> lien_ids{}; ///< The lien of each row of #liens.
+	std::vector<std::string> release_refusals{}; ///< Why each pledge may not be released now; empty when it may.
+	std::string pledge_refusal{}; ///< Why the company may not pledge now; empty when it may.
 
 	CorporatePanel distress_panel{}; ///< The ladder: arrears and their creditors, the next step, the restructuring preview, the probation, the restructured loan.
 	bool has_preview = false; ///< Whether #preview is filled in.
@@ -76,10 +85,10 @@ void BuildCreditRatingPanel(BankingView &view);
 void BuildBankPanel(BankingView &view);
 void BuildBondPanel(BankingView &view);
 void BuildMaturityPanel(BankingView &view);
+void BuildCollateralPanel(BankingView &view);
 void BuildDistressPanel(BankingView &view, bool with_preview);
 
 std::string GetCreditorName(const Creditor &creditor, const DebtRef &debt);
-std::string GetChangeText(std::string before, std::string after);
 
 /* The orders (banking_order_gui.cpp, insolvency_order_gui.cpp). */
 

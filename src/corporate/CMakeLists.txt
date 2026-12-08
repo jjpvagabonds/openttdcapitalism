@@ -2,8 +2,11 @@ add_files(
     auction_balance.h
     auction_calc.cpp
     auction_calc.h
+    auction_gui.cpp
     auction_house.cpp
     auction_house.h
+    auction_order_gui.cpp
+    auction_query.cpp
     auction_type.h
     balance_sheet_gui.cpp
     bank.cpp
@@ -18,6 +21,7 @@ add_files(
     bank_news.cpp
     bank_query.cpp
     bank_type.h
+    banking_collateral_gui.cpp
     banking_debt_gui.cpp
     banking_distress_gui.cpp
     banking_gui.cpp
@@ -38,12 +42,16 @@ add_files(
     climate_func.h
     climate_gui.cpp
     climate_type.h
+    collateral_order_gui.cpp
     company_loan_balance.h
     company_loan_book.cpp
     company_loan_book.h
     company_loan_calc.cpp
     company_loan_calc.h
+    company_loan_order_gui.cpp
+    company_loan_query.cpp
     company_loan_type.h
+    company_loans_gui.cpp
     company_shares_gui.cpp
     corporate_company_state.h
     corporate_gui.h
@@ -52,6 +60,9 @@ add_files(
     corporate_gui_console.cpp
     corporate_hooks.cpp
     corporate_hooks.h
+    corporate_news.cpp
+    corporate_news.h
+    corporate_news_gui.cpp
     corporate_order_gui.cpp
     corporate_order_gui.h
     corporate_save_version.h
@@ -70,6 +81,7 @@ add_files(
     credit_market.h
     credit_query.cpp
     credit_type.h
+    deal_gui.h
     debt.cpp
     debt_base.h
     debt_cmd.cpp
@@ -81,6 +93,12 @@ add_files(
     debt_news.cpp
     debt_query.cpp
     debt_type.h
+    disclosure_balance.h
+    disclosure_calc.cpp
+    disclosure_calc.h
+    disclosure_func.h
+    disclosure_query.cpp
+    disclosure_type.h
     finance_director.cpp
     finance_director_act.cpp
     finance_director_balance.h
@@ -151,6 +169,7 @@ add_files(
     stock_order_gui.cpp
     stock_query.cpp
     stock_type.h
+    takeover_gui.cpp
     tender.cpp
     tender_balance.h
     tender_base.h
@@ -163,6 +182,8 @@ add_files(
     tender_console.cpp
     tender_func.h
     tender_news.cpp
+    tender_order_gui.cpp
+    tender_panel_gui.cpp
     tender_query.cpp
     tender_type.h
 )

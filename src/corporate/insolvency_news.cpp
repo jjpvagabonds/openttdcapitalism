@@ -22,6 +22,7 @@
  */
 
 #include "../stdafx.h"
+#include "corporate_news.h"
 #include "insolvency_base.h"
 
 #include "../company_base.h"
@@ -99,8 +100,8 @@ static bool IsLocalPlayersCompany(CompanyID company)
 static void AdviseProceedings(CompanyID company)
 {
 	const RestructuringPreview preview = PreviewRestructuring(company);
-	AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_PROCEEDINGS, GetMonthsFromToday(preview.settlement), preview.plan.termed, preview.plan.converted,
-			GetInsolvencyNewsPercent(preview.plan.founder_stake_before), GetInsolvencyNewsPercent(preview.plan.founder_stake_after), preview.plan.written_off), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_PROCEEDINGS, GetMonthsFromToday(preview.settlement), preview.plan.termed, preview.plan.converted,
+			GetInsolvencyNewsPercent(preview.plan.founder_stake_before), GetInsolvencyNewsPercent(preview.plan.founder_stake_after), preview.plan.written_off), NewsType::Advice, CorporateNewsWindow::Banking, company);
 }
 
 /**
@@ -113,8 +114,8 @@ static void AdviseSettled(const InsolvencyEvent &event)
 	for (const RestructuredLoanInfo &info : GetRestructuredLoans(event.company)) {
 		if (info.loan.debtor == event.company) installment += info.next_installment;
 	}
-	AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_SETTLED, GetInsolvencyNewsPercent(event.stake_after), event.paid, INSOLVENCY_PAYMENT_HOLIDAY_MONTHS, installment,
-			INSOLVENCY_PROBATION_MONTHS, INSOLVENCY_RESTRUCTURING_INTERVAL_MONTHS / 12), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_SETTLED, GetInsolvencyNewsPercent(event.stake_after), event.paid, INSOLVENCY_PAYMENT_HOLIDAY_MONTHS, installment,
+			INSOLVENCY_PROBATION_MONTHS, INSOLVENCY_RESTRUCTURING_INTERVAL_MONTHS / 12), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 }
 
 /**
@@ -135,46 +136,46 @@ void AnnounceInsolvencyEvent(const InsolvencyEvent &event)
 				AdviseProceedings(event.company);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_OPENED, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_OPENED, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case InsolvencyEventKind::Settled:
 			if (local) {
 				AdviseSettled(event);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SETTLED, name, event.residual, event.lost, GetInsolvencyNewsPercent(event.stake_after)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SETTLED, name, event.residual, event.lost, GetInsolvencyNewsPercent(event.stake_after)), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case InsolvencyEventKind::ProbationEnded:
-			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_PROBATION_ENDED, INSOLVENCY_RESTRUCTURING_INTERVAL_MONTHS / 12), NewsType::Advice, NewsStyle::Normal, {});
+			if (local) AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_PROBATION_ENDED, INSOLVENCY_RESTRUCTURING_INTERVAL_MONTHS / 12), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 			break;
 		case InsolvencyEventKind::LiquidationOpened:
 			if (local) {
 				_liquidated_local_company = event.company;
-				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_LIQUIDATION, event.amount, GetMonthsFromToday(event.date), GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_LIQUIDATION, event.amount, GetMonthsFromToday(event.date), GetFounderFortune(event.company)), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_LIQUIDATION, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_LIQUIDATION, name, event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case InsolvencyEventKind::AuctionsOpened:
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_AUCTIONS, name, static_cast<int64_t>(event.paid), event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_AUCTIONS, name, static_cast<int64_t>(event.paid), event.amount, GetMonthsFromToday(event.date)), NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case InsolvencyEventKind::Sold:
 			if (local) {
-				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SOLD, name, Company::IsValidID(event.other) ? GetInsolvencyNewsName(event.other) : std::string{}, event.amount, event.paid, event.lost),
-					NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_SOLD, name, Company::IsValidID(event.other) ? GetInsolvencyNewsName(event.other) : std::string{}, event.amount, event.paid, event.lost),
+					NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case InsolvencyEventKind::Dissolved:
 			if (local) {
-				AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, NewsStyle::Normal, {});
+				AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_WOUND_UP, event.paid, event.residual, GetFounderFortune(event.company)), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_DISSOLVED, name, event.amount, event.paid, event.lost, event.residual), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_NEWS_DISSOLVED, name, event.amount, event.paid, event.lost, event.residual), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case InsolvencyEventKind::ClawedBack:
-			if (local) AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_CLAWBACK, event.amount, INSOLVENCY_CLAWBACK_QUARTERS), NewsType::Advice, NewsStyle::Normal, {});
+			if (local) AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_CLAWBACK, event.amount, INSOLVENCY_CLAWBACK_QUARTERS), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 			break;
 		default:
 			break;
@@ -193,7 +194,7 @@ void AdviseInsolvencyArrears(CompanyID company)
 	if (!status.active) return;
 	const StringID text = status.rung == InsolvencyRung::Probation ? STR_INSOLVENCY_ADVICE_ARREARS_PROBATION :
 			(status.may_restructure ? STR_INSOLVENCY_ADVICE_ARREARS_RESTRUCTURE : STR_INSOLVENCY_ADVICE_ARREARS_LIQUIDATE);
-	AddNewsItem(GetEncodedString(text, status.arrears, CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(text, status.arrears, CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Advice, CorporateNewsWindow::Banking, company);
 }
 
 /**
@@ -207,7 +208,7 @@ void AdviseInsolvencyDeadline(CompanyID company)
 	if (!status.active || status.months_to_deadline != INSOLVENCY_WARNING_MONTHS) return;
 	if (status.rung != InsolvencyRung::Arrears && !(status.rung == InsolvencyRung::Probation && status.next == InsolvencyRung::Liquidation)) return;
 	const StringID text = status.next == InsolvencyRung::Restructuring ? STR_INSOLVENCY_ADVICE_LAST_MONTH_RESTRUCTURE : STR_INSOLVENCY_ADVICE_LAST_MONTH_LIQUIDATE;
-	AddNewsItem(GetEncodedString(text, status.arrears), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(text, status.arrears), NewsType::Advice, CorporateNewsWindow::Banking, company);
 }
 
 /**
@@ -227,5 +228,5 @@ void AdviseInsolvencyDistress(CompanyID company)
 	if (_distress_advised == company) return;
 	_distress_advised = company;
 	const StringID text = status.rung == InsolvencyRung::Probation ? STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION : STR_INSOLVENCY_ADVICE_DISTRESS;
-	AddNewsItem(GetEncodedString(text, status.due_soon, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(text, status.due_soon, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, CorporateNewsWindow::Banking, company);
 }

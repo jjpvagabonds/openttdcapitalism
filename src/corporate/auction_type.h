@@ -77,6 +77,27 @@ struct Auction {
 	bool operator==(const Auction &other) const = default;
 };
 
+/** How an auction ended, kept in the record of recent auctions (AuctionHouse::results) for the windows. */
+struct AuctionResult {
+	uint32_t id = 0; ///< The auction.
+	AuctionReason reason = AuctionReason::Seizure; ///< Why the asset was sold.
+	AssetRef asset{}; ///< What was sold.
+	CompanyID seller = CompanyID::Invalid(); ///< Whose asset it was; invalid once it ceased to exist.
+	Money reserve = 0; ///< The reserve.
+	TimerGameEconomy::Date closed{}; ///< When it closed.
+	CompanyID winner = CompanyID::Invalid(); ///< The buyer; invalid for the public (or a cancelled auction).
+	Money price = 0; ///< What the buyer paid; zero for a cancelled auction.
+	bool cancelled = false; ///< Whether it ended without a sale: the asset ceased to exist.
+	std::vector<AuctionBid> bids{}; ///< The sealed bids it had at the close, revealed now.
+
+	/**
+	 * Compare two results field by field.
+	 * @param other The result to compare with.
+	 * @return True when both are identical.
+	 */
+	bool operator==(const AuctionResult &other) const = default;
+};
+
 /** What a closed auction comes to. */
 struct AuctionOutcome {
 	CompanyID winner = CompanyID::Invalid(); ///< The highest valid bidder; invalid when the public buys.

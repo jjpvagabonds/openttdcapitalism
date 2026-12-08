@@ -16,13 +16,20 @@
 #             a spectator and then by the rival;
 #   banking_gone     the insolvency scenario's save before company 3 is wound up (if it exists): its
 #             banking window and balance sheet stay open until the company is deleted and must close;
-#   banking_off      a new game with banking switched off: the banking window and the balance sheet.
+#   banking_off      a new game with banking switched off: the banking window and the balance sheet;
+#   deals_<state>    each save of dev/deal_scenario.sh (target, bidder, loans, auction) as its human company: the
+#             Takeovers, loans and auctions windows, the shares windows with their tender panels, and every
+#             order dialog of the deals (tender, loans, collateral, bids, a purchase), through four months;
+#   deals_spectator, deals_rival  target.sav seen by a spectator and by company 12 (over a quarter of company 1);
+#   deals_gone       auction.sav: the company for sale is wound up under its open buy dialog and windows;
+#   deals_off        a new game with the stock exchange and banking off: the deal windows and orders refuse.
 # Prints GUI CRASH TEST OK. A few minutes. An assertion opens a message box and the run waits: a run
 # that times out most likely hit one.
 #
 # Usage (Git Bash, from the repository root):  sh dev/gui_crash_test.sh
 #   Needs build/gui_scenario/gui.sav (sh dev/gui_scenario.sh) and build/banking_scenario/*.sav
-#   (sh dev/banking_scenario.sh); uses build/insolvency_scenario/runs/s32.sav when it exists.
+#   (sh dev/banking_scenario.sh) and build/deal_scenario/*.sav (sh dev/deal_scenario.sh); uses
+#   build/insolvency_scenario/runs/s32.sav when it exists.
 set -e
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -120,5 +127,44 @@ printf "script banking_off_console.log\r\nschedule on-next-calendar-month script
 printf 'corporate open banking 1\r\ncorporate open balance 1\r\ncorporate open bank 1 crown draw\r\ncorporate open file 1\r\nschedule on-next-calendar-month scripts/o2.scr\r\n' > scripts/o1.scr
 printf 'corporate open banking 2 banks\r\n' > scripts/o2.scr
 run banking_off -g $((3 * TICKS_PER_MONTH)) '[gui]\r\nautosave_on_exit = false\r\n[difficulty]\r\nmax_no_competitors = 2\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[corporate]\r\nbanking = false\r\n'
+
+# Deals between companies: every window and order dialog of the deals in each save of dev/deal_scenario.sh, as
+# the human company, months passing under them (offers close, loans fall due, auctions close, a company in
+# liquidation is wound up under its open buy dialog).
+DEALS="$REPO/build/deal_scenario"
+rm -f scripts/o*.scr
+DEAL_OPEN='corporate open takeovers\r\ncorporate open loans\r\ncorporate open auctions\r\n'
+for state in target bidder loans auction; do
+	[ -f "$DEALS/$state.sav" ] || fail "no $DEALS/$state.sav; run sh dev/deal_scenario.sh first"
+	printf "script deals_${state}_console.log\r\n${DEAL_OPEN}corporate open shares 1\r\ncorporate open shares 5\r\ncorporate open tender 1 launch\r\ncorporate open tender 5 launch\r\nschedule on-next-calendar-month scripts/d1.scr\r\n" > scripts/game_start.scr
+	printf "${DEAL_OPEN}corporate open tender 5 raise\r\ncorporate open tender 1 tender\r\ncorporate open tender 5 untender\r\ncorporate open tender 5 withdraw\r\ncorporate open loan offer 5\r\ncorporate open loan request 14\r\nschedule on-next-calendar-month scripts/d2.scr\r\n" > scripts/d1.scr
+	printf "${DEAL_OPEN}corporate open loan accept\r\ncorporate open loan repay\r\ncorporate open pledge\r\ncorporate open release\r\ncorporate open banking 1 collateral\r\nschedule on-next-calendar-month scripts/d3.scr\r\n" > scripts/d2.scr
+	printf "${DEAL_OPEN}corporate open bid\r\ncorporate open unbid\r\ncorporate open buy 7\r\n" > scripts/d3.scr
+	run "deals_$state" "$DEALS/$state.sav" $((4 * TICKS_PER_MONTH)) "$CFG"
+done
+
+# Deals seen by others: a spectator, then a rival (company 12 holds over a quarter of company 1 in target.sav),
+# with the windows of company 1 open as the viewer changes.
+printf "script deals_spectator_console.log\r\n${DEAL_OPEN}corporate open shares 1\r\ncorporate open banking 1 collateral\r\ncorporate open balance 1\r\ncorporate view spectator\r\nschedule on-next-calendar-month scripts/d1.scr\r\n" > scripts/game_start.scr
+printf "${DEAL_OPEN}corporate open shares 1\r\ncorporate open banking 12 banks\r\ncorporate open tender 1 tender\r\n" > scripts/d1.scr
+rm -f scripts/d2.scr scripts/d3.scr
+run deals_spectator "$DEALS/target.sav" $((2 * TICKS_PER_MONTH)) "$CFG"
+printf "script deals_rival_console.log\r\n${DEAL_OPEN}corporate open shares 1\r\ncorporate view 12\r\ncorporate open tender 1 raise\r\ncorporate open banking 1 banks\r\ncorporate open balance 1\r\nschedule on-next-calendar-month scripts/d1.scr\r\n" > scripts/game_start.scr
+printf "${DEAL_OPEN}corporate open shares 1\r\ncorporate open loan offer 1\r\ncorporate open tender 1 withdraw\r\n" > scripts/d1.scr
+run deals_rival "$DEALS/target.sav" $((2 * TICKS_PER_MONTH)) "$CFG"
+
+# A counterparty that ceases to exist under its open dialog: the company for sale in auction.sav is wound up
+# (the sale, a month of auctions, the deletion) while the buy dialog and its windows are open.
+printf "script deals_gone_console.log\r\ncorporate open auctions\r\ncorporate open buy 7\r\ncorporate open shares 7\r\ncorporate open banking 7 distress\r\n" > scripts/game_start.scr
+rm -f scripts/d1.scr
+printf 'debug_level corporate=1\r\n' > scripts/autoexec.scr
+run deals_gone "$DEALS/auction.sav" $((4 * TICKS_PER_MONTH)) "$CFG"
+rm -f scripts/autoexec.scr
+grep -a "Insolvency: company 6 \(wound up\|sold\)" deals_gone.log > /dev/null || fail "company 7 was not removed in run deals_gone; the save no longer shows a removal"
+
+# Deals with the stock exchange and banking switched off: the windows say so, the orders do not open.
+printf "script deals_off_console.log\r\nschedule on-next-calendar-month scripts/o1.scr\r\n" > scripts/game_start.scr
+printf "${DEAL_OPEN}corporate open shares 1\r\ncorporate open tender 2 launch\r\ncorporate open loan offer 2\r\ncorporate open bid\r\n" > scripts/o1.scr
+run deals_off -g $((2 * TICKS_PER_MONTH)) '[gui]\r\nautosave_on_exit = false\r\n[difficulty]\r\nmax_no_competitors = 2\r\ncompetitors_interval = 0\r\n[game_creation]\r\nmap_x = 8\r\nmap_y = 8\r\n[corporate]\r\nbanking = false\r\nstock_exchange = false\r\n'
 
 echo "GUI CRASH TEST OK"

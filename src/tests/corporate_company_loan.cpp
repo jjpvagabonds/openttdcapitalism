@@ -16,7 +16,9 @@
 
 #include "../3rdparty/catch2/catch.hpp"
 
+#include "../corporate/auction_calc.h"
 #include "../corporate/bank_calc.h"
+#include "../corporate/company_loan_calc.h"
 #include "../corporate/company_loan_book.h"
 
 #include "../safeguards.h"
@@ -197,4 +199,29 @@ TEST_CASE("Company loans - merging or removing a party", "[corporate]")
 	CHECK(book.ForgiveLender(CompanyID{0}, removal) == std::vector<uint32_t>{bd});
 	CHECK(book.loans.empty());
 	CHECK(removal.flows.empty()); // no money moves: the debts are lost
+}
+
+TEST_CASE("Company loans - what a default brings the lender, and the interest over a term", "[corporate]")
+{
+	/* Kept collateral: shares worth what is owed, all of them when they are worth less. */
+	CHECK(GetCompanyLoanCollateralRecovery(Money{200'000}, Money{150'000}, true) == Money{150'000});
+	CHECK(GetCompanyLoanCollateralRecovery(Money{100'000}, Money{150'000}, true) == Money{100'000});
+	/* Auctioned: at least the reserve, never more than is owed. */
+	CHECK(GetCompanyLoanCollateralRecovery(Money{100'000}, Money{150'000}, false) == GetAuctionReserve(Money{100'000}));
+	CHECK(GetCompanyLoanCollateralRecovery(Money{1'000'000}, Money{150'000}, false) == Money{150'000});
+	CHECK(GetCompanyLoanCollateralRecovery(Money{0}, Money{150'000}, false) == Money{0});
+	CHECK(GetCompanyLoanCollateralRecovery(Money{100'000}, Money{0}, true) == Money{0});
+	/* More collateral never recovers less. */
+	Money previous{0};
+	for (int64_t value = 0; value <= 400'000; value += 7'919) {
+		const Money recovered = GetCompanyLoanCollateralRecovery(Money{value}, Money{250'000}, false);
+		CHECK(recovered >= previous);
+		CHECK(recovered <= Money{250'000});
+		previous = recovered;
+	}
+
+	/* A bullet loan: the same interest every month. */
+	CHECK(GetCompanyLoanInterestOverTerm(Money{120'000}, BasisPoints{1'000}, 24) == GetMonthlyInterest(Money{120'000}, BasisPoints{1'000}) * 24);
+	CHECK(GetCompanyLoanInterestOverTerm(Money{0}, BasisPoints{1'000}, 24) == Money{0});
+	CHECK(GetCompanyLoanInterestOverTerm(Money{120'000}, BasisPoints{1'000}, 6) < GetCompanyLoanInterestOverTerm(Money{120'000}, BasisPoints{1'000}, 12));
 }

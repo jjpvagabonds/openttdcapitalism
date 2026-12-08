@@ -100,6 +100,20 @@ struct CompanyForSale {
 
 std::vector<CompanyForSale> GetCompaniesForSale(CompanyID viewer);
 
+/** What a buyer of a company in liquidation pays and takes over, for the buyer's window. */
+struct CompanySaleTerms {
+	Money price = 0; ///< What a buyer pays: fixed when the liquidation opened.
+	TimerGameEconomy::Date until{}; ///< The end of the sale.
+	GoingConcernValue value{}; ///< What its business is worth now, part by part.
+	Money price_now = 0; ///< What the court would ask for it now (the value less the discount of a forced sale).
+	uint vehicles = 0; ///< How many vehicles it runs.
+	Money cash = 0; ///< Its cash: it stays with the estate.
+	Money debts = 0; ///< Its debts: the price pays them, the buyer takes none.
+	CreditGrade grade = CreditGrade::End; ///< Its credit grade.
+};
+
+CompanySaleTerms GetCompanySaleTerms(CompanyID company);
+
 /** A restructured loan, for its debtor's and its creditors' windows. */
 struct RestructuredLoanInfo {
 	RestructuredLoan loan{}; ///< The loan.

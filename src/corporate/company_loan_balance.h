@@ -33,9 +33,18 @@ static constexpr BasisPoints COMPANY_LOAN_MAX_MARGIN{2'000};
  */
 static constexpr int32_t COMPANY_LOAN_OFFER_DAYS = 45;
 
+/** Days before an offer or a request lapses at which its addressee is reminded of it (display only): a fortnight. */
+static constexpr int32_t COMPANY_LOAN_REMINDER_DAYS = 14;
 /** Most open offers and requests a company may have made at once. */
 static constexpr size_t COMPANY_LOAN_MAX_OPEN_OFFERS = 8;
 
+/** The terms the order dialog offers for a loan between companies, in months: within the allowed span, from half a year to ten years. */
+inline constexpr std::array<uint16_t, 7> COMPANY_LOAN_USUAL_TERMS{6, 12, 24, 36, 60, 84, 120};
+/** The margins over the base rate the order dialog offers for a loan between companies: from the base rate (the floor) to the cap. */
+inline constexpr std::array<BasisPoints, 12> COMPANY_LOAN_USUAL_MARGINS{
+	BasisPoints{0}, BasisPoints{100}, BasisPoints{200}, BasisPoints{300}, BasisPoints{400}, BasisPoints{500},
+	BasisPoints{600}, BasisPoints{800}, BasisPoints{1'000}, BasisPoints{1'200}, BasisPoints{1'500}, BasisPoints{2'000},
+};
 /** Months a loan between companies must be in arrears before its lender seizes the collateral: the grace period of the arrears. */
 static constexpr uint8_t COMPANY_LOAN_SEIZURE_MONTHS = 3;
 
@@ -59,13 +68,19 @@ inline constexpr std::array<BasisPoints, CREDIT_GRADE_COUNT> COMPANY_LOAN_RECOVE
  */
 constexpr bool IsCompanyLoanBalanceValid()
 {
+	for (uint16_t term : COMPANY_LOAN_USUAL_TERMS) {
+		if (term < COMPANY_LOAN_MIN_TERM_MONTHS || term > COMPANY_LOAN_MAX_TERM_MONTHS) return false;
+	}
+	for (BasisPoints margin : COMPANY_LOAN_USUAL_MARGINS) {
+		if (margin < BASIS_POINTS_NONE || margin > COMPANY_LOAN_MAX_MARGIN) return false;
+	}
 	for (size_t i = 0; i < CREDIT_GRADE_COUNT; i++) {
 		if (COMPANY_LOAN_RECOVERY[i] < BASIS_POINTS_NONE || COMPANY_LOAN_RECOVERY[i] > BASIS_POINTS_FULL) return false;
 		if (i > 0 && COMPANY_LOAN_RECOVERY[i] > COMPANY_LOAN_RECOVERY[i - 1]) return false;
 	}
 	return COMPANY_LOAN_MIN_PRINCIPAL > 0 && COMPANY_LOAN_MIN_TERM_MONTHS > 0 && COMPANY_LOAN_MIN_TERM_MONTHS <= COMPANY_LOAN_MAX_TERM_MONTHS &&
 			COMPANY_LOAN_MAX_MARGIN > BASIS_POINTS_NONE && COMPANY_LOAN_OFFER_DAYS > 0 && COMPANY_LOAN_MAX_OPEN_OFFERS > 0 &&
-			COMPANY_LOAN_SEIZURE_MONTHS > 0 && DEBT_MAX_LIENS_PER_COMPANY > 0;
+			COMPANY_LOAN_SEIZURE_MONTHS > 0 && DEBT_MAX_LIENS_PER_COMPANY > 0 && COMPANY_LOAN_REMINDER_DAYS > 0 && COMPANY_LOAN_REMINDER_DAYS < COMPANY_LOAN_OFFER_DAYS;
 }
 static_assert(IsCompanyLoanBalanceValid(), "inconsistent balance of loans between companies");
 

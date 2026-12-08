@@ -14,7 +14,10 @@
 #   gui scale  interface scale in percent (100 = upstream's reference size), default 100.
 #   tour       "all" (default): every window; "banking": the Corporate menu and the banking windows
 #              only (every tab and order dialog, the balance sheet, the finance window, a rival's view,
-#              the credit advice), for the saves of dev/banking_scenario.sh.
+#              the credit advice), for the saves of dev/banking_scenario.sh; "deals": the windows of deals
+#              between companies (the tender panel of each party and its orders, the Takeovers, loans and
+#              auctions windows with their orders, the collateral tab, an outsider's and an insider's view,
+#              the deal advice, a spectator's view), for the saves of dev/deal_scenario.sh.
 #   resolution of the game window, default 1440,900; a 200 % interface wants a larger screen (2560,1440).
 #
 # The game window opens minimised, so it neither covers the desktop nor takes the keyboard; the
@@ -39,7 +42,10 @@ OUT=$(cd "$OUT" && pwd)
 cp "$SAVE" "$OUT/save/tour.sav"
 printf '[misc]\r\nresolution = %s\r\nfullscreen = false\r\ngui_scale = %s\r\nscreenshot_format = png\r\n[gui]\r\nautosave_on_exit = false\r\n' "$RESOLUTION" "$SCALE" > "$OUT/openttd.cfg"
 # The tour runs in real time, also while a loaded game is still paused.
-if [ "$TOUR" = "banking" ]; then TOUR_ARGS=" magnate_ banking"; else TOUR_ARGS=""; fi
+case "$TOUR" in
+	banking|deals) TOUR_ARGS=" magnate_ $TOUR" ;;
+	*) TOUR_ARGS="" ;;
+esac
 printf 'script tour_console.log\r\ncorporate tour%s\r\n' "$TOUR_ARGS" > "$OUT/scripts/game_start.scr"
 
 cd "$OUT"

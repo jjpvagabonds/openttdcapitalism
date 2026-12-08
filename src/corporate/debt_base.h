@@ -71,5 +71,6 @@ void RegisterDebtConsoleCommands();
 /* The newspaper (debt_news.cpp): local display, nothing of it is saved. */
 void AnnounceDebtEvent(const DebtEvent &event);
 void AdviseDebtMaturities(CompanyID company);
+void RemindLoanOffersLapsing();
 
 #endif /* DEBT_BASE_H */

@@ -8,6 +8,8 @@
 /** @file company_loan_calc.cpp Pure formulas of loans between companies. */
 
 #include "../stdafx.h"
+#include "auction_calc.h"
+#include "bank_calc.h"
 #include "company_loan_calc.h"
 
 #include "../safeguards.h"
@@ -50,4 +52,35 @@ Money GetCompanyLoanValue(Money owed, CreditGrade borrower_grade, Money collater
 	const BasisPoints recovery = COMPANY_LOAN_RECOVERY[IsValidCreditGrade(borrower_grade) ? to_underlying(borrower_grade) : to_underlying(CreditGrade::D)];
 	const Money unsecured = ApplyBasisPoints(owed, recovery, Rounding::Down);
 	return std::max(unsecured, std::min(owed, std::max<Money>(collateral_recovery, 0)));
+}
+
+/**
+ * Get what the collateral of a loan brings its lender on a default, at least: a lender that keeps the
+ * collateral takes shares worth what is owed (all of them when they are worth less); otherwise they are
+ * auctioned, and the reserve (their value less the public's discount) is the least a sale brings. Never
+ * more than what is owed: the rest of the proceeds goes back to the borrower.
+ * @param collateral_value What the pledged shares are worth now.
+ * @param owed What is owed on the loan.
+ * @param keep_collateral Whether the lender keeps the collateral instead of auctioning it.
+ * @return The recovery; zero without collateral.
+ */
+Money GetCompanyLoanCollateralRecovery(Money collateral_value, Money owed, bool keep_collateral)
+{
+	if (collateral_value <= 0 || owed <= 0) return 0;
+	const Money recovered = keep_collateral ? collateral_value : GetAuctionReserve(collateral_value);
+	return std::min(recovered, owed);
+}
+
+/**
+ * Get the interest a loan between companies costs over its whole term: the principal is due at maturity,
+ * so every month charges the same interest on it (unless repaid early).
+ * @param principal The principal.
+ * @param rate The rate per year.
+ * @param term_months The term.
+ * @return The interest over the term.
+ */
+Money GetCompanyLoanInterestOverTerm(Money principal, BasisPoints rate, uint16_t term_months)
+{
+	if (principal <= 0 || rate <= 0) return 0;
+	return MulDivSaturating(static_cast<int64_t>(GetMonthlyInterest(principal, rate)), term_months, 1, Rounding::Up);
 }

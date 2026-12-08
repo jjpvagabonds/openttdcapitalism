@@ -1405,6 +1405,7 @@ DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const 
 	const PledgeableAssetClass *asset_class = env.GetAssets().Get(auction.asset.kind);
 	const bool available = asset_class != nullptr && asset_class->Exists(auction.asset) && env.IsCompany(auction.seller) && asset_class->GetHolding(auction.seller, auction.asset) >= auction.asset.quantity;
 	if (!available) {
+		this->auctions.RecordResult(auction, CompanyID::Invalid(), 0, true, context.today);
 		AddDebtEvent(settlement, {DebtEventKind::AuctionCancelled, auction.seller, CompanyID::Invalid(), Lender::End, id, 0, auction.asset});
 		if (auction.lien != 0) this->RemoveLien(auction.lien, DebtEventKind::LienLapsed, settlement);
 		return settlement;
@@ -1420,6 +1421,7 @@ DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const 
 		break;
 	}
 	const AuctionOutcome outcome = GetAuctionOutcome(winner, price);
+	this->auctions.RecordResult(auction, winner, outcome.price, false, context.today);
 	if (winner != CompanyID::Invalid()) {
 		AddDebtFlow(settlement, DebtParty::Company, winner, LedgerCategory::Auctions, -outcome.price);
 	} else {

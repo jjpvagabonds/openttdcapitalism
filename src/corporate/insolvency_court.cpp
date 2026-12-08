@@ -287,14 +287,31 @@ Money InsolvencyCourt::GetClawback(CompanyID company, const InsolvencyModels &mo
  */
 Money InsolvencyCourt::GetSalePrice(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const
 {
+	return GetGoingConcernPrice(this->GetGoingConcernValue(company, models, env).GetTotal());
+}
+
+/**
+ * Get what a company's business is worth as a whole, part by part (GetSalePrice() takes the discount of a
+ * forced sale off it): its vehicles, its loans to others, its shareholdings at the market and the value of
+ * its earnings.
+ * @param company The company.
+ * @param models The models.
+ * @param env The game.
+ * @return The parts.
+ */
+GoingConcernValue InsolvencyCourt::GetGoingConcernValue(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const
+{
+	GoingConcernValue value;
 	const CompanyAccounts accounts = env.GetAccounts(company);
-	Money value = accounts.vehicles + accounts.receivables;
+	value.vehicles = accounts.vehicles;
+	value.receivables = accounts.receivables;
 	if (models.stock.HasCompany(company)) {
-		value += models.stock.GetHoldingsMarketValue(company);
+		value.holdings = models.stock.GetHoldingsMarketValue(company);
 		const Valuation valuation = models.stock.Value(company, env.GetFundamentals(company), env.GetMarketMultiple());
-		value += GetEarningsValue(std::max<Money>(valuation.annual_earnings, 0), valuation.multiple);
+		value.annual_earnings = std::max<Money>(valuation.annual_earnings, 0);
+		value.earnings_value = GetEarningsValue(value.annual_earnings, valuation.multiple);
 	}
-	return GetGoingConcernPrice(value);
+	return value;
 }
 
 /**

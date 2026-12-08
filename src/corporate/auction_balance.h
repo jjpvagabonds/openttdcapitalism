@@ -27,6 +27,8 @@ static constexpr BasisPoints AUCTION_FEE{200};
 
 /** Most bids one auction keeps (one per company at most). */
 static constexpr size_t AUCTION_MAX_BIDS = MAX_COMPANIES;
+/** How many closed auctions the record of recent auctions keeps (their bidders see the results), newest last. */
+static constexpr size_t AUCTION_RESULTS_KEPT = 16;
 
 /**
  * Check the consistency of the auction tunables, at compile time.

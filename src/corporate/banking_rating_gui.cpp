@@ -54,7 +54,8 @@ static void BuildBankingAlert(BankingView &view)
 			view.alert = GetString(STR_BANKING_ALERT_LIQUIDATION, s.sale_price, deadline);
 			break;
 		default:
-			if (s.in_distress) {
+			/* Distress without arrears is the company's own business: no creditor has announced anything. */
+			if (s.in_distress && view.disclosure.IsFull()) {
 				view.alert = GetString(STR_BANKING_ALERT_DISTRESS, s.due_soon, INSOLVENCY_DISTRESS_HORIZON_MONTHS);
 				view.alert_colour = TC_ORANGE;
 			}
@@ -78,21 +79,26 @@ void BuildBankingSummary(BankingView &view)
 
 	auto left = [&view](StringID label, std::string value, TextColour colour = TC_WHITE) { view.summary_left.push_back({GetString(label), std::move(value), colour}); };
 	auto right = [&view](StringID label, std::string value, TextColour colour = TC_WHITE) { view.summary_right.push_back({GetString(label), std::move(value), colour}); };
-	left(STR_BANKING_SUMMARY_RATING, rating.rated ? GetString(STR_BANKING_GRADE_SCORE, GetCorporateGradeString(rating.grade), rating.score) : GetString(STR_BANKING_NOT_RATED),
-			rating.rated ? GetCorporateGradeColour(rating.grade) : TC_WHITE);
-	left(STR_BANKING_SUMMARY_TOTAL_DEBT, GetCorporateMoneyString(summary.total_debt));
-	left(STR_BANKING_SUMMARY_INTEREST, GetCorporateMoneyString(summary.annual_interest_cost));
-	right(STR_BANKING_SUMMARY_CASH, GetCorporateMoneyString(sheet.cash), sheet.cash < 0 ? TC_RED : TC_WHITE);
-	right(STR_BANKING_SUMMARY_CAPACITY, GetCorporateMoneyString(GetCompanyBorrowingCapacity(view.company, StockQueryBasis::LastValuation)));
+	/* An outsider sees the grade (public) without its score, the figures rounded (disclosure_func.h); arrears are announced, so exact. */
+	const CompanyDisclosure &d = view.disclosure;
+	auto figure = [&d](Money amount) { return GetCorporateFigureString(d, amount); };
+	const std::string grade = d.IsFull() ? GetString(STR_BANKING_GRADE_SCORE, GetCorporateGradeString(rating.grade), rating.score) : GetCorporateGradeString(rating.grade);
+	left(STR_BANKING_SUMMARY_RATING, rating.rated ? grade : GetString(STR_BANKING_NOT_RATED), rating.rated ? GetCorporateGradeColour(rating.grade) : TC_WHITE);
+	left(STR_BANKING_SUMMARY_TOTAL_DEBT, figure(summary.total_debt));
+	left(STR_BANKING_SUMMARY_INTEREST, figure(summary.annual_interest_cost));
+	right(STR_BANKING_SUMMARY_CASH, figure(sheet.cash), sheet.cash < 0 ? TC_RED : TC_WHITE);
+	right(STR_BANKING_SUMMARY_CAPACITY, figure(GetCompanyBorrowingCapacity(view.company, StockQueryBasis::LastValuation)));
 	if (summary.arrears > 0 || view.status.arrears > 0) {
 		right(STR_BANKING_SUMMARY_OVERDUE, GetCorporateMoneyString(std::max(summary.arrears, view.status.arrears)), TC_RED);
 	} else {
-		right(STR_BANKING_SUMMARY_DUE_SOON, GetCorporateMoneyString(view.status.due_soon), view.status.in_distress ? TC_ORANGE : TC_WHITE);
+		right(STR_BANKING_SUMMARY_DUE_SOON, figure(view.status.due_soon), view.status.in_distress && d.IsFull() ? TC_ORANGE : TC_WHITE);
 	}
 
 	BuildBankingAlert(view);
 	const InsolvencyStatus &s = view.status;
-	view.distress = s.active && (s.rung != InsolvencyRung::Solvent || s.in_distress || s.restructured_debt > 0);
+	/* The ladder's rungs are announced; distress without them is the company's own business. */
+	const bool distress_known = s.rung != InsolvencyRung::Solvent || s.restructured_debt > 0 || (s.in_distress && d.IsFull());
+	view.distress = s.active && distress_known;
 }
 
 /**
@@ -139,6 +145,13 @@ void BuildCreditRatingPanel(BankingView &view)
 	const CreditRatingInfo rating = GetCreditRating(view.company, StockQueryBasis::LastValuation);
 	if (!rating.rated) {
 		panel.AddText(GetString(STR_BANKING_RATING_NEUTRAL, GetCorporateGradeString(rating.grade)));
+		return;
+	}
+	if (!view.disclosure.IsFull()) {
+		/* The grade, its date and what it does are public; the score and its components are the company's and its insiders'. */
+		panel.AddText(GetString(STR_BANKING_RATING_HEADER_PUBLIC, GetCorporateGradeString(rating.grade), GetCorporateDateString(rating.reviewed)), GetCorporateGradeColour(rating.grade));
+		panel.AddText(GetString(STR_BANKING_RATING_EFFECT, GetCorporateGradeString(rating.grade), GetCorporatePercentString(rating.spread), GetCorporateChangeString(rating.valuation_adjustment)));
+		panel.AddText(GetString(STR_BANKING_PRIVATE_NOTE, view.company, GetStockStakeThreshold(StakeLevel::Insider).base() / BASIS_POINTS_PER_PERCENT), TC_BLACK, FS_SMALL);
 		return;
 	}
 	panel.AddText(GetString(STR_BANKING_RATING_HEADER, GetCorporateGradeString(rating.grade), rating.score, CREDIT_SCORE_MAX, GetCorporateDateString(rating.reviewed)), GetCorporateGradeColour(rating.grade));

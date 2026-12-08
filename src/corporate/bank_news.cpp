@@ -21,6 +21,8 @@
 
 #include "../stdafx.h"
 #include "bank_base.h"
+#include "corporate_gui_common.h"
+#include "corporate_news.h"
 #include "insolvency_func.h"
 
 #include "../company_base.h"
@@ -62,7 +64,7 @@ static void AdviseLineCut(const CreditEvent &event)
 	if (!_credit_market.HasCompany(event.company)) return;
 	const BankFacility &facility = _credit_market.Get(event.company).facilities[to_underlying(event.lender)];
 	if (facility.due <= 0) return;
-	AddNewsItem(GetEncodedString(STR_BANK_ADVICE_LINE_CUT, GetLenderNameString(event.lender), event.amount, facility.due, facility.due_months), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_BANK_ADVICE_LINE_CUT, GetLenderNameString(event.lender), event.amount, facility.due, facility.due_months), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 }
 
 /**
@@ -73,8 +75,8 @@ static void AdviseRatingChanged(const CreditEvent &event)
 {
 	const bool better = to_underlying(event.after) < to_underlying(event.before);
 	const StringID text = better ? STR_BANK_ADVICE_RATING_UP : STR_BANK_ADVICE_RATING_DOWN;
-	AddNewsItem(GetEncodedString(text, std::string{GetCreditGradeName(event.after)}, std::string{GetCreditGradeName(event.before)}, GetCreditNewsPercent(GetCreditSpread(event.after))),
-			NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(text, std::string{GetCreditGradeName(event.after)}, std::string{GetCreditGradeName(event.before)}, GetCreditNewsPercent(GetCreditSpread(event.after))),
+			NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 }
 
 /**
@@ -84,7 +86,7 @@ static void AdviseRatingChanged(const CreditEvent &event)
 static void AdviseLoanCalled(const CreditEvent &event)
 {
 	const BankFacilityTerms terms = GetBankFacilityTerms(event.company, event.lender, StockQueryBasis::LastValuation);
-	AddNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(event.lender), event.amount, terms.due_date.base()), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(event.lender), event.amount, GetCorporateDateString(terms.due_date)), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 }
 
 /**
@@ -103,27 +105,27 @@ void AnnounceCreditEvent(const CreditEvent &event)
 				break;
 			}
 			/* What is overdue to every creditor (banks, bondholders, companies), not only the banks. */
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company)), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case CreditEventKind::Default:
 			/* The court opens proceedings (or a liquidation) at once, and that is the news. */
 			if (local || IsInsolvencyLadderActive()) break;
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company), CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_BANK_NEWS_DEFAULT, GetCreditNewsCompanyName(event.company), GetCompanyArrears(event.company), CREDIT_DEFAULT_GRACE_MONTHS), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case CreditEventKind::ArrearsCured:
 			if (local) {
-				AddNewsItem(GetEncodedString(STR_BANK_ADVICE_ARREARS_CURED), NewsType::Advice, NewsStyle::Normal, {});
+				AddCorporateNewsItem(GetEncodedString(STR_BANK_ADVICE_ARREARS_CURED), NewsType::Advice, CorporateNewsWindow::Banking, event.company);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS_CURED, GetCreditNewsCompanyName(event.company)), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_BANK_NEWS_ARREARS_CURED, GetCreditNewsCompanyName(event.company)), NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case CreditEventKind::Call:
 			if (local) {
 				AdviseLoanCalled(event);
 				break;
 			}
-			AddNewsItem(GetEncodedString(STR_BANK_NEWS_CALL, GetLenderNameString(event.lender), GetCreditNewsCompanyName(event.company), event.amount, GetLenderProfile(event.lender).call_notice_months),
-					NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_BANK_NEWS_CALL, GetLenderNameString(event.lender), GetCreditNewsCompanyName(event.company), event.amount, GetLenderProfile(event.lender).call_notice_months),
+					NewsType::Economy, CorporateNewsWindow::Banking, event.company);
 			break;
 		case CreditEventKind::LineCut:
 			if (local) AdviseLineCut(event);
@@ -144,9 +146,9 @@ void PostCreditNewsSample(uint sample)
 {
 	const TimerGameEconomy::Date soon = GetBankMonthStart(3);
 	switch (sample) {
-		case 0: AddNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(Lender::MeridianCapital), Money{1'234'567}, soon.base()), NewsType::Advice, NewsStyle::Normal, {}); break;
+		case 0: AddCorporateNewsItem(GetEncodedString(STR_BANK_ADVICE_CALL, GetLenderNameString(Lender::MeridianCapital), Money{1'234'567}, GetCorporateDateString(soon)), NewsType::Advice, CorporateNewsWindow::Banking, _local_company); break;
 		case 1: AddNewsItem(GetEncodedString(STR_BANK_ADVICE_ARREARS_CURED), NewsType::Advice, NewsStyle::Normal, {}); break;
-		case 2: AddNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, 12, Money{2'500'000}, 7, GetBankMonthStart(12).base(), Money{480'000}), NewsType::Advice, NewsStyle::Normal, {}); break;
+		case 2: AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, GetCorporateMonthsString(12), Money{2'500'000}, 7, GetCorporateDateString(GetBankMonthStart(12)), Money{480'000}), NewsType::Advice, CorporateNewsWindow::Banking, _local_company); break;
 		case 3: AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_DISTRESS, Money{845'000}, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {}); break;
 		default: AddNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION, Money{845'000}, INSOLVENCY_DISTRESS_HORIZON_MONTHS), NewsType::Advice, NewsStyle::Normal, {}); break;
 	}

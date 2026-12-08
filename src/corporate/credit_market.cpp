@@ -695,6 +695,9 @@ BankPreview CreditMarket::Preview(const BankRequest &request) const
 	preview.grade_after = after.Get(request.company).record.grade;
 	preview.score_after = after.Get(request.company).record.score;
 	preview.arrears_after = after.GetArrears(request.company);
+	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
+		preview.covenants_after[to_underlying(lender)] = after.GetFacilityTerms(request.company, lender, accounts, request.context).covenants;
+	}
 	for (const CreditEvent &event : settlement.events) {
 		if (event.kind == CreditEventKind::Call) preview.loan_called = true;
 	}

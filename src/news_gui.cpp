@@ -37,6 +37,7 @@
 #include "timer/timer.h"
 #include "timer/timer_window.h"
 #include "timer/timer_game_calendar.h"
+#include "corporate/corporate_gui.h" // MAGNATE: clicking a corporate news item opens its window
 
 #include "widgets/news_widget.h"
 
@@ -587,6 +588,7 @@ struct NewsWindow : Window {
 				}
 				break;
 			default:
+				if (OpenCorporateNewsLink(this->ni->data.get())) break; // MAGNATE: a corporate news item opens the window it is about (corporate/corporate_news_gui.cpp)
 				if (std::holds_alternative<VehicleID>(ni->ref1)) {
 					const Vehicle *v = Vehicle::Get(std::get<VehicleID>(this->ni->ref1));
 					ScrollMainWindowTo(v->x_pos, v->y_pos, v->z_pos);
@@ -876,7 +878,7 @@ NewsItem::NewsItem(EncodedString &&headline, NewsType type, NewsStyle style, New
 
 std::string NewsItem::GetStatusText() const
 {
-	if (this->data != nullptr) {
+	if (dynamic_cast<const CompanyNewsInformation *>(this->data.get()) != nullptr) { // MAGNATE: corporate news items carry other data (corporate/corporate_news.h)
 		/* CompanyNewsInformation is the only type of additional data used. */
 		const CompanyNewsInformation &cni = *static_cast<const CompanyNewsInformation*>(this->data.get());
 		return GetString(STR_MESSAGE_NEWS_FORMAT, cni.title, this->headline.GetDecodedString());

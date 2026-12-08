@@ -129,6 +129,28 @@ struct TenderCooldown {
 	bool operator==(const TenderCooldown &other) const = default;
 };
 
+/** How an offer ended, kept in the record of recent takeovers (TenderBook::results) for the windows. */
+struct TenderResult {
+	uint32_t offer = 0; ///< The offer.
+	TenderEventKind kind = TenderEventKind::End; ///< How it ended: succeeded, failed on its condition, outbid, withdrawn or void.
+	CompanyID bidder = CompanyID::Invalid(); ///< The bidder; invalid once it ceased to exist.
+	CompanyID target = CompanyID::Invalid(); ///< The target; invalid once it ceased to exist.
+	SharePrice price{0}; ///< The offer's price.
+	ShareCount bought{0}; ///< Succeeded: the shares bought.
+	ShareCount tendered{0}; ///< Closed: the shares the public and the holders tendered to it.
+	BasisPoints condition{0}; ///< Its condition.
+	BasisPoints stake_after{0}; ///< Closed: the bidder's stake afterwards.
+	Money amount = 0; ///< Succeeded: what it paid; otherwise what failing cost the bidder (zero for a void offer).
+	TimerGameEconomy::Date ended{}; ///< When it ended.
+
+	/**
+	 * Compare two results field by field.
+	 * @param other The result to compare with.
+	 * @return True when both are identical.
+	 */
+	bool operator==(const TenderResult &other) const = default;
+};
+
 /** A tender action with everything the book needs to know of it. */
 struct TenderRequest {
 	TenderAction action = TenderAction::End; ///< The action.

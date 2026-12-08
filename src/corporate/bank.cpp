@@ -362,6 +362,8 @@ void InvalidateCreditWindows(int data)
 	InvalidateWindowClassesData(WC_BANKING, data);
 	InvalidateWindowClassesData(WC_BALANCE_SHEET, data);
 	InvalidateWindowClassesData(WC_CORPORATE_ORDER, data);
+	InvalidateWindowClassesData(WC_COMPANY_LOANS, data);
+	InvalidateWindowClassesData(WC_AUCTIONS, data);
 }
 
 /**

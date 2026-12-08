@@ -24,10 +24,12 @@ Money GetTenderFailureCost(Money consideration);
 ShareCount GetTenderMinimumSought(ShareCount total_shares, ShareCount available);
 bool MeetsTenderCondition(ShareCount held, ShareCount total_shares, BasisPoints condition);
 bool IsTenderConditionReachable(ShareCount held, ShareCount sought, ShareCount total_shares, BasisPoints condition);
+ShareCount GetTenderSharesForCondition(ShareCount held, ShareCount total_shares, BasisPoints condition);
 
 BasisPoints GetPublicLoyalty(BasisPoints dividend_bonus, BasisPoints credit_adjustment);
 TenderAcceptanceEstimate EstimatePublicAcceptance(const TenderAcceptanceInputs &inputs);
 BasisPoints GetPublicAcceptance(const TenderAcceptanceInputs &inputs);
+SharePrice GetTenderFullAcceptancePrice(SharePrice reservation_price);
 BasisPoints DrawAcceptanceNoise(uint32_t random);
 BasisPoints ApplyAcceptanceNoise(BasisPoints expected, BasisPoints noise);
 ShareCount GetPublicTendered(ShareCount public_float, BasisPoints acceptance);

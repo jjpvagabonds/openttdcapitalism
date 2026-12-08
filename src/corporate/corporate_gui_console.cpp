@@ -22,9 +22,11 @@
 #include "bank_base.h"
 #include "banking_gui.h"
 #include "corporate_gui.h"
+#include "deal_gui.h"
 #include "debt_func.h"
 #include "stock_base.h"
 #include "stock_func.h"
+#include "tender_base.h"
 
 #include "../command_func.h"
 #include "../company_base.h"
@@ -48,6 +50,7 @@
 #include "../zoom_func.h"
 
 #include "../widgets/banking_widget.h"
+#include "../widgets/deal_widget.h"
 #include "../widgets/stock_widget.h"
 #include "../widgets/toolbar_widget.h"
 
@@ -74,7 +77,8 @@ static constexpr uint TOUR_NEWS_WAITS = 8;
 static constexpr int TOUR_RESIZE_ROWS = 4;
 
 /** The window classes of the corporate layer. */
-static constexpr WindowClass CORPORATE_WINDOW_CLASSES[] = {WC_CORPORATE_ORDER, WC_COMPANY_SHARES, WC_STOCK_EXCHANGE, WC_ECONOMIC_CLIMATE, WC_FOUNDERS_LEAGUE, WC_BANKING, WC_BALANCE_SHEET};
+static constexpr WindowClass CORPORATE_WINDOW_CLASSES[] = {WC_CORPORATE_ORDER, WC_COMPANY_SHARES, WC_STOCK_EXCHANGE, WC_ECONOMIC_CLIMATE, WC_FOUNDERS_LEAGUE, WC_BANKING, WC_BALANCE_SHEET,
+		WC_TAKEOVERS, WC_COMPANY_LOANS, WC_AUCTIONS};
 
 /** Close every window of the corporate layer, the dropdown menus and the news. */
 static void CloseCorporateWindows()
@@ -268,6 +272,196 @@ static void AddBankingTourSteps(const std::function<void(std::string_view, std::
 	}
 }
 
+/* Deals between companies: finding their subjects for the console and the tour. */
+
+/**
+ * Find an open tender offer for a target, as the local company sees it.
+ * @param target The target.
+ * @param own True for the local company's own offer, false for the best offer (the first, best first).
+ * @return The offer; zero for none.
+ */
+static uint32_t FindTenderOffer(CompanyID target, bool own)
+{
+	uint32_t best = 0;
+	SharePrice best_price{0};
+	for (const TenderOfferInfo &info : GetTenderOffers(_local_company)) {
+		if (info.offer.target != target) continue;
+		if (own && info.offer.bidder == _local_company) return info.offer.id;
+		if (!own && info.offer.price > best_price) {
+			best = info.offer.id;
+			best_price = info.offer.price;
+		}
+	}
+	return own ? 0 : best;
+}
+
+/**
+ * Find a company with an open tender offer for it: the local company itself when it is a target, else
+ * one it bids for, else any.
+ * @return The target, or invalid when no offer is open.
+ */
+static CompanyID FindTenderTarget()
+{
+	CompanyID any = CompanyID::Invalid();
+	CompanyID bid = CompanyID::Invalid();
+	for (const TenderOfferInfo &info : GetTenderOffers(_local_company)) {
+		if (info.offer.target == _local_company) return _local_company;
+		if (info.offer.bidder == _local_company && bid == CompanyID::Invalid()) bid = info.offer.target;
+		if (any == CompanyID::Invalid()) any = info.offer.target;
+	}
+	return bid != CompanyID::Invalid() ? bid : any;
+}
+
+/**
+ * Find the local company's first offer of a loan addressed to it, or made by it.
+ * @param received True for one addressed to it, false for one it made.
+ * @return The offer; zero for none.
+ */
+static uint32_t FindLoanOffer(bool received)
+{
+	if (!Company::IsValidID(_local_company)) return 0;
+	for (const LoanOfferInfo &info : GetLoanOffers(_local_company)) {
+		if ((info.to == _local_company) == received) return info.id;
+	}
+	return 0;
+}
+
+/**
+ * Find the local company's first loan between companies as borrower, or as lender.
+ * @param borrowed True for one it owes, false for one it lent.
+ * @return The loan; zero for none.
+ */
+static uint32_t FindCompanyLoan(bool borrowed)
+{
+	if (!Company::IsValidID(_local_company)) return 0;
+	for (const CompanyLoanInfo &info : GetCompanyLoans(_local_company)) {
+		if ((info.loan.borrower == _local_company) == borrowed) return info.loan.id;
+	}
+	return 0;
+}
+
+/**
+ * Find the local company's first pledge to a bank.
+ * @return The lien; zero for none.
+ */
+static uint32_t FindBankLien()
+{
+	if (!Company::IsValidID(_local_company)) return 0;
+	for (const LienInfo &info : GetCompanyLiens(_local_company)) {
+		if (info.lien.owner == _local_company && info.lien.creditor.kind == CreditorKind::Bank) return info.lien.id;
+	}
+	return 0;
+}
+
+/**
+ * Find the first open auction.
+ * @return The auction; zero for none.
+ */
+static uint32_t FindAuction()
+{
+	const std::vector<AuctionInfo> lots = GetAuctions(_local_company);
+	return lots.empty() ? 0 : lots.front().id;
+}
+
+/**
+ * Find the first company for sale.
+ * @return The company, or invalid.
+ */
+static CompanyID FindCompanyForSale()
+{
+	const std::vector<CompanyForSale> sales = GetCompaniesForSale(_local_company);
+	return sales.empty() ? CompanyID::Invalid() : sales.front().company;
+}
+
+/**
+ * Find a company of which the local company holds less than an insider's stake, and one of which it holds
+ * at least that much, to show both views of disclosure.
+ * @param insider True for an insider's stake.
+ * @return The company, or invalid.
+ */
+static CompanyID FindDisclosureSubject(bool insider)
+{
+	for (const Company *c : Company::Iterate()) {
+		if (c->index == _local_company) continue;
+		if (GetCompanyDisclosure(_local_company, c->index).IsFull() == insider) return c->index;
+	}
+	return CompanyID::Invalid();
+}
+
+/**
+ * Add the steps of the windows of deals between companies to the screenshot tour: the Corporate menu, the
+ * tender panel of every party (target, bidder, holder) with its orders, the Takeovers window, the loans
+ * window with every order, the collateral tab with pledge and release, the auctions window with a bid and
+ * a purchase, what an outsider and an insider see, the deal advice samples, and the windows as a spectator.
+ * Steps whose subject the save does not have are left out.
+ * @param add Adds a step.
+ * @param own The local company.
+ * @param rival A rival, or invalid.
+ */
+static void AddDealTourSteps(const std::function<void(std::string_view, std::function<void()>, uint)> &add, CompanyID own, CompanyID rival)
+{
+	add("toolbar_menu", [] { ClearTourScreen(); ClickCorporateWidget(WC_MAIN_TOOLBAR, 0, WID_TN_CORPORATE); }, 0);
+	const CompanyID target = FindTenderTarget();
+	if (target != CompanyID::Invalid()) {
+		auto shares = [target] { return FindWindowById(WC_COMPANY_SHARES, target); };
+		add("tender_panel", [target] { ClearTourScreen(); ShowCompanySharesWindow(target); }, 0);
+		if (Company::IsValidID(own) && target != own) {
+			const bool bids = FindTenderOffer(target, true) != 0;
+			add(bids ? "order_tender_raise" : "order_tender_launch", [target, shares] {
+				ClearTourScreen();
+				ShowCompanySharesWindow(target);
+				const uint32_t offer = FindTenderOffer(target, true);
+				ShowTenderOrderWindow(shares(), target, offer != 0 ? TenderAction::Raise : TenderAction::Launch, offer);
+			}, 0);
+			add("order_tender_shares", [target, shares] { ClearTourScreen(); ShowCompanySharesWindow(target); ShowTenderOrderWindow(shares(), target, TenderAction::Tender, FindTenderOffer(target, false)); }, 0);
+			if (bids) add("order_tender_withdraw", [target, shares] { ClearTourScreen(); ShowCompanySharesWindow(target); ShowTenderOrderWindow(shares(), target, TenderAction::Withdraw, FindTenderOffer(target, true)); }, 0);
+		}
+		if (target == own) {
+			add("order_defend_inject", [own, shares] { ClearTourScreen(); ShowCompanySharesWindow(own); ShowStockOrderWindow(shares(), own, StockOrder::Inject); }, 0);
+		}
+	}
+	add("takeovers", [] { ClearTourScreen(); ShowTakeoversWindow(); }, 0);
+	if (Company::IsValidID(own) && IsBankingEnabled()) {
+		auto loans = [] { return FindWindowById(WC_COMPANY_LOANS, 0); };
+		add("loans", [] { ClearTourScreen(); ShowCompanyLoansWindow(FindLoanOffer(true)); }, 0);
+		if (FindCompanyLoan(true) != 0) add("loans_borrowed", [] { ClearTourScreen(); ShowCompanyLoansWindow(FindCompanyLoan(true)); }, 0);
+		add("order_loan_offer", [rival, loans] { ClearTourScreen(); ShowCompanyLoansWindow(); ShowCompanyLoanOrderWindow(loans(), CompanyLoanAction::Offer, 0, rival); }, 0);
+		add("order_loan_request", [rival, loans] { ClearTourScreen(); ShowCompanyLoansWindow(); ShowCompanyLoanOrderWindow(loans(), CompanyLoanAction::Request, 0, rival); }, 0);
+		if (FindLoanOffer(true) != 0) add("order_loan_accept", [loans] { ClearTourScreen(); ShowCompanyLoansWindow(); ShowCompanyLoanOrderWindow(loans(), CompanyLoanAction::Accept, FindLoanOffer(true), CompanyID::Invalid()); }, 0);
+		if (FindCompanyLoan(true) != 0) add("order_loan_repay", [loans] { ClearTourScreen(); ShowCompanyLoansWindow(); ShowCompanyLoanOrderWindow(loans(), CompanyLoanAction::Repay, FindCompanyLoan(true), CompanyID::Invalid()); }, 0);
+		auto banking = [own] { return FindWindowById(WC_BANKING, own); };
+		add("banking_collateral", [own] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_COLLATERAL); }, 0);
+		add("order_pledge", [own, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_COLLATERAL); ShowCollateralOrderWindow(banking(), CollateralAction::Pledge, 0, CompanyID::Invalid()); }, 0);
+		if (FindBankLien() != 0) add("order_release", [own, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_COLLATERAL); ShowCollateralOrderWindow(banking(), CollateralAction::Release, FindBankLien(), CompanyID::Invalid()); }, 0);
+		add("banking_banks_own", [own] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_BANKS); }, 0);
+		add("order_draw_meridian_covenants", [own, banking] { ClearTourScreen(); ShowBankingTab(own, WID_BK_TAB_BANKS); ShowBankOrderWindow(banking(), own, Lender::MeridianCapital, BankAction::Draw); }, 0);
+		auto auctions = [] { return FindWindowById(WC_AUCTIONS, 0); };
+		add("auctions", [] { ClearTourScreen(); ShowAuctionsWindow(); }, 0);
+		if (FindAuction() != 0) add("order_bid", [auctions] { ClearTourScreen(); ShowAuctionsWindow(); ShowAuctionBidWindow(auctions(), CollateralAction::Bid, FindAuction()); }, 0);
+		if (FindCompanyForSale() != CompanyID::Invalid()) add("order_buy_company", [auctions] { ClearTourScreen(); ShowAuctionsWindow(); ShowBuyCompanyOrderWindow(auctions(), FindCompanyForSale()); }, 0);
+	}
+	/* Disclosure: a company the local company sees as an outsider, and one it holds an insider's stake in. */
+	const CompanyID outsider = FindDisclosureSubject(false);
+	const CompanyID insider = FindDisclosureSubject(true);
+	if (outsider != CompanyID::Invalid() && IsBankingEnabled()) {
+		add("outsider_banking", [outsider] { ClearTourScreen(); ShowBankingTab(outsider, WID_BK_TAB_BANKS); }, 0);
+		add("outsider_rating", [outsider] { ClickCorporateWidget(WC_BANKING, outsider, WID_BK_TAB_RATING); }, 0);
+		add("outsider_balance_sheet", [outsider] { ClearTourScreen(); ShowBalanceSheetWindow(outsider); }, 0);
+		add("outsider_shares", [outsider] { ClearTourScreen(); ShowCompanySharesWindow(outsider); }, 0);
+	}
+	if (insider != CompanyID::Invalid() && IsBankingEnabled()) add("insider_banking", [insider] { ClearTourScreen(); ShowBankingTab(insider, WID_BK_TAB_BANKS); }, 0);
+	if (Company::IsValidID(own) && rival != CompanyID::Invalid()) {
+		for (uint sample = 0; sample < DEAL_NEWS_SAMPLES; sample++) {
+			add(fmt::format("deal_news_{}", sample), [sample, rival] { ClearTourScreen(); PostDealNewsSample(sample, rival); }, TOUR_NEWS_WAITS);
+		}
+	}
+	add("spectator_takeovers", [] { ClearTourScreen(); if (_local_company != COMPANY_SPECTATOR) SetLocalCompany(COMPANY_SPECTATOR); ShowTakeoversWindow(); }, 0);
+	if (target != CompanyID::Invalid()) add("spectator_tender_panel", [target] { ClearTourScreen(); ShowCompanySharesWindow(target); }, 0);
+	add("spectator_loans", [] { ClearTourScreen(); ShowCompanyLoansWindow(); }, 0);
+	add("spectator_auctions", [] { ClearTourScreen(); ShowAuctionsWindow(); }, 0);
+	add("back_to_own", [own] { ClearTourScreen(); if (Company::IsValidID(own)) SetLocalCompany(own); }, 0);
+}
+
 /**
  * Build the steps of the screenshot tour: the Corporate menu, every window, every order dialog of
  * the local company and of a rival, the listing of a company that may list, sample news, and the
@@ -275,8 +469,9 @@ static void AddBankingTourSteps(const std::function<void(std::string_view, std::
  * @param prefix Prefix of the screenshot names.
  * @return The steps.
  */
-static std::vector<TourStep> BuildTour(const std::string &prefix, bool banking_only)
+static std::vector<TourStep> BuildTour(const std::string &prefix, std::string_view kind)
 {
+	const bool banking_only = kind == "banking";
 	const CompanyID own = _local_company;
 	const CompanyID rival = FindTourRival();
 	const CompanyID listable = FindListableCompany();
@@ -287,6 +482,10 @@ static std::vector<TourStep> BuildTour(const std::string &prefix, bool banking_o
 	if (banking_only) {
 		add("toolbar_menu", [] { ClearTourScreen(); ClickCorporateWidget(WC_MAIN_TOOLBAR, 0, WID_TN_CORPORATE); });
 		AddBankingTourSteps(add, own, rival);
+		return steps;
+	}
+	if (kind == "deals") {
+		AddDealTourSteps(add, own, rival);
 		return steps;
 	}
 
@@ -386,6 +585,11 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate open bank <company> crown|union|meridian draw|repay   a bank order of the local company");
 	IConsolePrint(CC_HELP, "  corporate open bond <company> issue <years>|redeem <bond>       a bond order of the local company");
 	IConsolePrint(CC_HELP, "  corporate open file|restructured <company>    file for restructuring, repay the restructured loan (local company)");
+	IConsolePrint(CC_HELP, "  corporate open takeovers|loans|auctions [<offer>|<auction>]   the windows of deals (the local company's loans)");
+	IConsolePrint(CC_HELP, "  corporate open tender <target> launch|raise|tender|untender|withdraw   a tender order of the local company");
+	IConsolePrint(CC_HELP, "  corporate open loan offer|request [<company>] | accept|repay   a loan order of the local company (its first offer or loan)");
+	IConsolePrint(CC_HELP, "  corporate open pledge|release|bid|unbid      a collateral or auction order of the local company (its first lien or lot)");
+	IConsolePrint(CC_HELP, "  corporate open buy <company>                  buy a company the court offers (local company)");
 	IConsolePrint(CC_HELP, "  corporate close                               close every corporate window");
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
 	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
@@ -393,7 +597,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (network: your own, 'me'); max: its cash beyond its loan");
 	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate drain <company>                    the money cheat takes all its cash (single player; a company that spends everything)");
-	IConsolePrint(CC_HELP, "  corporate tour [<prefix> [banking]]           screenshot every window (or the banking windows only) in turn into the screenshot folder, then quit");
+	IConsolePrint(CC_HELP, "  corporate tour [<prefix> [banking|deals]]     screenshot every window (or the banking windows, or the deals) in turn into the screenshot folder, then quit");
 	IConsolePrint(CC_HELP, "  corporate speed <percent>                     game speed, as fast forward sets it (also on a network server; 0 = as fast as it goes)");
 }
 
@@ -408,6 +612,42 @@ static bool ConCorporateOpen(std::span<std::string_view> argv)
 	if (argv[0] == "exchange") { ShowStockExchangeWindow(); return true; }
 	if (argv[0] == "economy") { ShowEconomicClimateWindow(); return true; }
 	if (argv[0] == "league") { ShowFoundersLeagueWindow(); return true; }
+	if (argv[0] == "takeovers") { ShowTakeoversWindow(); return true; }
+	if (argv[0] == "loans" || argv[0] == "auctions") {
+		const uint32_t select = argv.size() >= 2 ? ParseInteger<uint32_t>(argv[1]).value_or(0) : 0;
+		if (argv[0] == "loans") {
+			ShowCompanyLoansWindow(select);
+		} else {
+			ShowAuctionsWindow(select);
+		}
+		return true;
+	}
+	if (argv[0] == "loan" && !argv.empty() && argv.size() >= 2) {
+		ShowCompanyLoansWindow();
+		Window *loans = FindWindowById(WC_COMPANY_LOANS, 0);
+		const std::optional<CompanyID> other = argv.size() >= 3 ? ParseCorporateConsoleCompany(argv[2]) : std::nullopt;
+		if (argv[1] == "offer" || argv[1] == "request") {
+			ShowCompanyLoanOrderWindow(loans, argv[1] == "offer" ? CompanyLoanAction::Offer : CompanyLoanAction::Request, 0, other.value_or(CompanyID::Invalid()));
+		} else if (argv[1] == "accept") {
+			ShowCompanyLoanOrderWindow(loans, CompanyLoanAction::Accept, FindLoanOffer(true), CompanyID::Invalid());
+		} else if (argv[1] == "repay") {
+			ShowCompanyLoanOrderWindow(loans, CompanyLoanAction::Repay, FindCompanyLoan(true), CompanyID::Invalid());
+		} else {
+			return false;
+		}
+		return true;
+	}
+	if (argv[0] == "pledge" || argv[0] == "release") {
+		if (!Company::IsValidID(_local_company)) return true;
+		ShowBankingTab(_local_company, WID_BK_TAB_COLLATERAL);
+		ShowCollateralOrderWindow(FindWindowById(WC_BANKING, _local_company), argv[0] == "pledge" ? CollateralAction::Pledge : CollateralAction::Release, FindBankLien(), CompanyID::Invalid());
+		return true;
+	}
+	if (argv[0] == "bid" || argv[0] == "unbid") {
+		ShowAuctionsWindow();
+		ShowAuctionBidWindow(FindWindowById(WC_AUCTIONS, 0), argv[0] == "bid" ? CollateralAction::Bid : CollateralAction::WithdrawBid, FindAuction());
+		return true;
+	}
 	if (argv.size() < 2) return false;
 
 	const std::optional<CompanyID> company = ParseCorporateConsoleCompany(argv[1]);
@@ -432,6 +672,24 @@ static bool ConCorporateOpen(std::span<std::string_view> argv)
 	if (argv[0] == "balance") {
 		ShowBalanceSheetWindow(*company);
 		return true;
+	}
+	if (argv[0] == "buy") {
+		ShowAuctionsWindow();
+		ShowBuyCompanyOrderWindow(FindWindowById(WC_AUCTIONS, 0), *company);
+		return true;
+	}
+	if (argv[0] == "tender" && argv.size() >= 3) {
+		static constexpr std::array<std::pair<std::string_view, TenderAction>, 5> ACTIONS{{
+			{"launch", TenderAction::Launch}, {"raise", TenderAction::Raise}, {"tender", TenderAction::Tender}, {"untender", TenderAction::Untender}, {"withdraw", TenderAction::Withdraw},
+		}};
+		for (const auto &[name, action] : ACTIONS) {
+			if (argv[2] != name) continue;
+			ShowCompanySharesWindow(*company);
+			const bool own = action == TenderAction::Raise || action == TenderAction::Withdraw;
+			ShowTenderOrderWindow(FindWindowById(WC_COMPANY_SHARES, *company), *company, action, action == TenderAction::Launch ? 0 : FindTenderOffer(*company, own));
+			return true;
+		}
+		return false;
 	}
 	if (argv[0] == "bank" && argv.size() >= 4) {
 		const std::optional<Lender> lender = ParseConsoleLender(argv[2]);
@@ -489,7 +747,7 @@ static bool ConCorporate(std::span<std::string_view> argv)
 	}
 	if (verb == "tour") {
 		_tour = {};
-		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"}, argv.size() >= 4 && argv[3] == "banking");
+		_tour.steps = BuildTour(argv.size() >= 3 ? std::string{argv[2]} : std::string{"magnate_"}, argv.size() >= 4 ? argv[3] : std::string_view{});
 		IConsolePrint(CC_INFO, "Screenshot tour of {} steps started; the game quits when it is done.", _tour.steps.size());
 		return true;
 	}

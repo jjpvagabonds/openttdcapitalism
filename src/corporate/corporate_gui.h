@@ -51,6 +51,12 @@ void ShowEconomicClimateWindow();
 void ShowFoundersLeagueWindow();
 void ShowBankingWindow(CompanyID company);
 void ShowBalanceSheetWindow(CompanyID company);
+void ShowTakeoversWindow();
+void ShowCompanyLoansWindow(uint32_t select = 0);
+void ShowAuctionsWindow(uint32_t select = 0);
+
+struct NewsAllocatedData;
+bool OpenCorporateNewsLink(const NewsAllocatedData *data);
 
 /** The orders an order dialog of the stock exchange places. The first five are a company's actions on its own shares. */
 enum class StockOrder : uint8_t {

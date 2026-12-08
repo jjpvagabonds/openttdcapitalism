@@ -44,6 +44,7 @@ public:
 	std::vector<TenderOffer> offers; ///< The open offers, in the order of their numbers. Change only through the operations below; the savegame code loads it directly.
 	std::vector<TenderCooldown> cooldowns; ///< Failed bidders waiting, in the order they failed.
 	uint32_t next_id = 1; ///< Number of the next offer; numbers are never reused.
+	std::vector<TenderResult> results; ///< The record of recent takeovers: how the last #TENDER_RESULTS_KEPT offers ended, oldest first.
 
 	void Clear();
 
@@ -76,6 +77,7 @@ public:
 	TenderSettlement VoidForCompany(CompanyID company, bool repay_bids_for_it, TenderModels &models, const DebtEnvironment &env, const CreditContext &context);
 	TenderSettlement VoidBidsOf(CompanyID bidder, TenderModels &models);
 	void ExpireCooldowns(TimerGameEconomy::Date today);
+	void RecordResults(std::span<const TenderEvent> events, TimerGameEconomy::Date today);
 	void RemoveCompany(CompanyID company);
 
 	std::optional<std::string> FindInconsistency() const;

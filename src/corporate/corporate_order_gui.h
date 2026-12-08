@@ -44,6 +44,21 @@ struct CorporateOrderRange {
 	constexpr bool IsEmpty() const { return this->min > this->max; }
 };
 
+/** Most choices an order offers besides its amount (#CorporateOrderOption): rows of the dialog. */
+static constexpr size_t CORPORATE_ORDER_MAX_OPTIONS = 6;
+
+/**
+ * One choice an order offers besides its amount, shown as a dropdown under it: the counterparty of a
+ * loan, its rate and term, the bank that finances a bid, the shares a bid seeks. The order makes the
+ * list from its system's queries (the allowed band, the companies, the holdings) and keeps the choice.
+ */
+struct CorporateOrderOption {
+	std::string label{}; ///< What is chosen, e.g. "Financing".
+	std::string tooltip{}; ///< What the choice means, for the dropdown's tooltip.
+	std::vector<std::string> choices{}; ///< The choices, in the order of their indices; never empty.
+	int selected = 0; ///< The index of the choice made.
+};
+
 /** The quote of an order for one amount, as the dialog shows it. */
 struct CorporateOrderQuote {
 	CorporateFigures terms{}; ///< The terms and the consequences; labels with "-" for an order refused before it was priced.
@@ -90,6 +105,20 @@ public:
 	 * @return The label, e.g. "Amount".
 	 */
 	virtual std::string GetAmountLabel() const { return {}; }
+
+	/**
+	 * Get the choices the order offers besides its amount, with the choice made; asked when the dialog
+	 * opens, after every choice and at every invalidation (a counterparty may cease to exist).
+	 * @return At most #CORPORATE_ORDER_MAX_OPTIONS options; none by default.
+	 */
+	virtual std::vector<CorporateOrderOption> GetOptions() const { return {}; }
+
+	/**
+	 * Make a choice; the dialog then asks for the range and the quote again.
+	 * @param option The option, an index into GetOptions().
+	 * @param choice The choice, an index into its choices.
+	 */
+	virtual void SelectOption([[maybe_unused]] size_t option, [[maybe_unused]] int choice) {}
 
 	/**
 	 * Get the amounts the system accepts now; asked when the dialog opens and at every invalidation.

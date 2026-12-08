@@ -19,6 +19,24 @@ enum CorporateOrderWidgets : WidgetID {
 	WID_CO_AMOUNT, ///< The amount, as text.
 	WID_CO_SLIDER, ///< The amount, as a slider over the accepted range.
 	WID_CO_RANGE, ///< The amounts accepted now.
+	WID_CO_SEL_OPTION_0, ///< Selection of the first option row; hidden when the order offers fewer options. The rows' selections are consecutive.
+	WID_CO_SEL_OPTION_1, ///< Selection of the second option row.
+	WID_CO_SEL_OPTION_2, ///< Selection of the third option row.
+	WID_CO_SEL_OPTION_3, ///< Selection of the fourth option row.
+	WID_CO_SEL_OPTION_4, ///< Selection of the fifth option row.
+	WID_CO_SEL_OPTION_5, ///< Selection of the sixth option row.
+	WID_CO_OPTION_LABEL_0, ///< What the first option chooses. The labels are consecutive.
+	WID_CO_OPTION_LABEL_1, ///< What the second option chooses.
+	WID_CO_OPTION_LABEL_2, ///< What the third option chooses.
+	WID_CO_OPTION_LABEL_3, ///< What the fourth option chooses.
+	WID_CO_OPTION_LABEL_4, ///< What the fifth option chooses.
+	WID_CO_OPTION_LABEL_5, ///< What the sixth option chooses.
+	WID_CO_OPTION_0, ///< The first option's dropdown. The dropdowns are consecutive.
+	WID_CO_OPTION_1, ///< The second option's dropdown.
+	WID_CO_OPTION_2, ///< The third option's dropdown.
+	WID_CO_OPTION_3, ///< The fourth option's dropdown.
+	WID_CO_OPTION_4, ///< The fifth option's dropdown.
+	WID_CO_OPTION_5, ///< The sixth option's dropdown.
 	WID_CO_TERMS, ///< The live quote and the consequences.
 	WID_CO_VERDICT, ///< Why the order is refused, or a note on it.
 	WID_CO_CANCEL, ///< Closes the dialog.

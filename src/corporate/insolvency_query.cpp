@@ -11,10 +11,12 @@
 #include "bank_base.h"
 #include "credit_func.h"
 #include "insolvency_base.h"
+#include "insolvency_calc.h"
 #include "stock_base.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
+#include "../group.h"
 #include "../strings_func.h"
 #include "../timer/timer_game_economy.h"
 
@@ -222,6 +224,31 @@ std::vector<CompanyForSale> GetCompaniesForSale(CompanyID viewer)
 		list.push_back(sale);
 	}
 	return list;
+}
+
+/**
+ * Get what a buyer of a company in liquidation pays and takes over: the price fixed at the liquidation's
+ * opening, what the business is worth now part by part (vehicles, loans to others, shareholdings, earnings)
+ * and what the court would ask for it now, how many vehicles it runs; the cash and the debts that stay
+ * with the estate (the price pays the creditors; the buyer takes the business free of debts).
+ * @param company The company.
+ * @return The terms; zeros for a company that is not for sale.
+ */
+CompanySaleTerms GetCompanySaleTerms(CompanyID company)
+{
+	CompanySaleTerms terms;
+	if (!IsInsolvencyLadderActive() || !IsCourtCompany(company)) return terms;
+	const InsolvencyRecord &record = _insolvency_court.Get(company);
+	terms.price = record.sale_price;
+	terms.until = record.deadline;
+	terms.value = _insolvency_court.GetGoingConcernValue(company, GetInsolvencyModels(), GameInsolvencyEnvironment(StockQueryBasis::LastValuation));
+	terms.price_now = GetGoingConcernPrice(terms.value.GetTotal());
+	const Company *c = Company::Get(company);
+	for (const GroupStatistics &stats : c->group_all) terms.vehicles += stats.num_vehicle;
+	terms.cash = c->money;
+	terms.debts = GetCompanyTotalDebt(company);
+	terms.grade = GetCompanyCreditGrade(company);
+	return terms;
 }
 
 /**

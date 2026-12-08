@@ -6509,8 +6509,8 @@ STR_DEBT_REFUSAL_NO_BID                                         :The company has
 STR_DEBT_NEWS_AUCTION_OPENED                                    :{BIG_FONT}{BLACK}Seized Shares Auctioned!{}{}{NUM} shares of {RAW_STRING} seized from {RAW_STRING}: sealed bids from {CURRENCY_LONG}, for a month
 STR_DEBT_NEWS_AUCTION_AWARDED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wins an Auction{}{}It pays {CURRENCY_LONG} for {NUM} shares of {RAW_STRING} seized from a defaulter
 STR_DEBT_NEWS_SOLD_TO_PUBLIC                                    :{BIG_FONT}{BLACK}Seized Shares Sold{}{}Nobody bid: {NUM} shares of {RAW_STRING} went to the public for {CURRENCY_LONG}
-STR_DEBT_ADVICE_LOAN_OFFERED                                    :{BIG_FONT}{BLACK}Loan Offered!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers your company a loan of {CURRENCY_LONG} at a fixed rate. Accept it or decline it within a month, or it lapses.
-STR_DEBT_ADVICE_LOAN_REQUESTED                                  :{BIG_FONT}{BLACK}Loan Requested!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} asks your company for a loan of {CURRENCY_LONG} at a fixed rate. Lending to a weak rival can win you its pledged shares, and the rival with them. Answer within a month, or the request lapses.
+STR_DEBT_ADVICE_LOAN_OFFERED                                    :{BIG_FONT}{BLACK}Loan Offered!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers to lend your company {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}. It lapses {RAW_STRING}. Click to compare it with your banks and answer.
+STR_DEBT_ADVICE_LOAN_REQUESTED                                  :{BIG_FONT}{BLACK}Loan Requested!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} asks your company to lend it {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}. It lapses {RAW_STRING}. Lending to a weak rival can win you its pledged shares. Click to see what a default would cost you, and answer.
 # Insolvency ladder: errors
 STR_ERROR_INSOLVENCY_ACTION_FAILED                              :{WHITE}Court order failed...
 STR_ERROR_INSOLVENCY_COURT_ORDER                                :{WHITE}... an insolvency court order forbids this
@@ -6625,16 +6625,16 @@ STR_STOCK_REFUSAL_TENDER_OPEN                                   :A tender offer 
 # Tender offers: newspaper
 STR_TENDER_NEWS_CONDITION_CONTROL                               :, if it wins control
 STR_TENDER_NEWS_CONDITION_STAKE                                 :, if it ends above {RAW_STRING}
-STR_TENDER_NEWS_LAUNCHED                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for {RAW_STRING}!{}{}{RAW_STRING} a share, {RAW_STRING} above the market, for {NUM} shares{RAW_STRING}; it closes in {NUM} month{P "" s}
-STR_TENDER_NEWS_CONTESTED                                       :{BIG_FONT}{BLACK}Rival Bid for {RAW_STRING}!{}{}{RAW_STRING} offers {RAW_STRING} a share against {RAW_STRING}; every offer now closes in {NUM} month{P "" s}
-STR_TENDER_NEWS_RAISED                                          :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Bid{}{}For {RAW_STRING}: {RAW_STRING} a share for {NUM} shares; the offers close in {NUM} month{P "" s}
+STR_TENDER_NEWS_LAUNCHED                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for {RAW_STRING}!{}{}{RAW_STRING} a share, {RAW_STRING} above the market, for {NUM} shares{RAW_STRING}; it closes {RAW_STRING}
+STR_TENDER_NEWS_CONTESTED                                       :{BIG_FONT}{BLACK}Rival Bid for {RAW_STRING}!{}{}{RAW_STRING} offers {RAW_STRING} a share against {RAW_STRING}; every offer now closes {RAW_STRING}
+STR_TENDER_NEWS_RAISED                                          :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Bid{}{}For {RAW_STRING}: {RAW_STRING} a share for {NUM} shares; the offers close {RAW_STRING}
 STR_TENDER_NEWS_SUCCEEDED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Wins Its Bid for {RAW_STRING}!{}{}It buys {NUM} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now holds {RAW_STRING}
 STR_TENDER_NEWS_FAILED                                          :{BIG_FONT}{BLACK}{RAW_STRING}'s Bid for {RAW_STRING} Fails{}{}{NUM} shares were tendered, too few to take it above {RAW_STRING}: nothing is bought
 STR_TENDER_NEWS_WITHDRAWN                                       :{BIG_FONT}{BLACK}{RAW_STRING} Steps Aside{}{}Outbid by a rival, it withdraws its offer for {RAW_STRING}
 
 # Tender offers: advice to the local company
-STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {NUM} shares{RAW_STRING}, closing in {NUM} month{P "" s}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the bid lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes.
-STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {NUM} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes in {NUM} month{P "" s}. Until then nobody trades {RAW_STRING}'s shares.
+STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {NUM} shares{RAW_STRING}; the offers close {RAW_STRING}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the bid lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes. Click to see each defence's cost.
+STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {NUM} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes {RAW_STRING}. Until then nobody trades {RAW_STRING}'s shares. Click to tender.
 STR_TENDER_ADVICE_REMINDER                                      :{BIG_FONT}{BLACK}Offer Closes Next Month{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer of {RAW_STRING} a share for {RAW_STRING} closes on the first of next month. You hold {NUM} shares and have tendered {NUM}.
 # Order dialog of every system
 STR_CORPORATE_ORDER_AMOUNT_OSKTITLE                             :Enter the amount
@@ -6665,9 +6665,9 @@ STR_BANK_CHARACTER_UNION                                        :Relationship le
 STR_BANK_CHARACTER_MERIDIAN                                     :Aggressive and dear. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better. Covenants: rating {RAW_STRING} or better, leverage at most {NUM}%; on a breach it calls the whole loan, due within {NUM} months.
 
 # Credit advice and news, added with the banking windows
-STR_BANK_ADVICE_CALL                                            :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{NORMAL_FONT}{BLACK}Your company broke the bank's covenants. The whole loan, {CURRENCY_LONG}, is due in {DATE_SHORT}; unpaid then, it is arrears. Repay it, refinance at another bank or with a bond, or raise equity: the Banking window shows your room.
+STR_BANK_ADVICE_CALL                                            :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{NORMAL_FONT}{BLACK}Your company broke the bank's covenants. The whole loan, {CURRENCY_LONG}, is due {RAW_STRING}; unpaid then, it is arrears. Repay it, refinance at another bank or with a bond, or raise equity: the Banking window shows your room.
 STR_BANK_ADVICE_ARREARS_CURED                                   :{BIG_FONT}{BLACK}Arrears Paid{}{}{NORMAL_FONT}{BLACK}Nothing is overdue any more: the court's deadline is lifted and the banks lend again. Your rating recovers with your track record, which starts again from nothing.
-STR_DEBT_ADVICE_BOND_MATURES                                    :{BIG_FONT}{BLACK}Bond Due in {NUM} Month{P "" s}!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} of bond #{NUM} falls due in {DATE_SHORT}, and your cash is {CURRENCY_LONG}. Save it up, issue a new bond, draw on the banks or raise equity in time: a principal unpaid at maturity is arrears.
+STR_DEBT_ADVICE_BOND_MATURES                                    :{BIG_FONT}{BLACK}Bond Due in {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} of bond #{NUM} falls due {RAW_STRING}, and your cash is {CURRENCY_LONG}. Save it up, issue a new bond, draw on the banks or raise equity in time: a principal unpaid at maturity is arrears.
 STR_INSOLVENCY_ADVICE_DISTRESS                                  :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. Raise cash, refinance or sell holdings now: unpaid, it becomes arrears. You may also file for restructuring; the Banking window shows its terms.
 STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION                        :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. On probation a default is liquidation: raise cash or sell holdings now.
 
@@ -6984,4 +6984,504 @@ STR_BALANCE_SHEET_BANKING                                       :{BLACK}Banking
 STR_BALANCE_SHEET_BANKING_TOOLTIP                               :{BLACK}Open the banking window: the credit rating, the banks, bonds and maturities
 STR_BALANCE_SHEET_FINANCES_BUTTON                               :{BLACK}Balance sheet
 STR_BALANCE_SHEET_FINANCES_BUTTON_TOOLTIP                       :{BLACK}Every asset and every debt in one place: this window's loan is only the Crown Savings Bank's
+
+##### Deals between companies (M2-D2): shared
+STR_CORPORATE_ORDER_OPTION_TOOLTIP                              :{BLACK}{RAW_STRING}
+STR_CORPORATE_DATE_IN                                           :in {UNITS_MONTHS_OR_MINUTES}
+STR_CORPORATE_DATE_AGO                                          :{UNITS_MONTHS_OR_MINUTES} ago
+STR_CORPORATE_DATE_THIS_MONTH                                   :this minute
+STR_CORPORATE_MONTHS                                            :{UNITS_MONTHS_OR_MINUTES}
+STR_CORPORATE_FORMER_COMPANY                                    :a former company
+STR_CORPORATE_COARSE_MONEY                                      :~{CURRENCY_LONG}
+STR_CORPORATE_COARSE_PERCENT                                    :~{NUM}%
+
+##### Tender offers: the shares window's panel
+STR_TENDER_CONDITION_NONE                                       :none
+STR_TENDER_CONDITION_CONTROL                                    :more than {RAW_STRING} (control)
+STR_TENDER_CONDITION_STAKE                                      :more than {RAW_STRING}
+STR_TENDER_OUTCOME_SUCCEEDED                                    :bought {COMMA} shares for {CURRENCY_LONG}: now {RAW_STRING}
+STR_TENDER_OUTCOME_FAILED                                       :failed: {COMMA} shares tendered, too few for more than {RAW_STRING}
+STR_TENDER_OUTCOME_OUTBID                                       :outbid by a rival
+STR_TENDER_OUTCOME_WITHDRAWN                                    :withdrawn after a rival outbid it
+STR_TENDER_OUTCOME_VOID                                         :void: a party merged, left or went before the court
+STR_TENDER_PANEL_HEADLINE                                       :In play: {RAW_STRING} offers {RAW_STRING} a share for {COMPANY} ({RAW_STRING} over the market), {COMMA} shares, condition {RAW_STRING}; every offer closes {RAW_STRING}.
+STR_TENDER_PANEL_HEADLINE_OWN                                   :Your company is in play! {RAW_STRING} offers {RAW_STRING} a share ({RAW_STRING} over the market) for {COMMA} shares, condition {RAW_STRING}; every offer closes {RAW_STRING}.
+STR_TENDER_PANEL_CONTESTED                                      :{NUM} rival offer{P "" s} contest{P s ""} it: at the close the best price whose condition is met buys.
+STR_TENDER_PANEL_STANDING                                       :The public is expected to tender {RAW_STRING} of its shares ({RAW_STRING} to {RAW_STRING}), other holders have tendered {COMMA}; the best offer's chance is {RAW_STRING}. A share trades at {RAW_STRING}, {RAW_STRING} without the offer.
+STR_TENDER_PANEL_COLUMN_BIDDER                                  :Bidder
+STR_TENDER_PANEL_COLUMN_PRICE                                   :Price
+STR_TENDER_PANEL_COLUMN_PREMIUM                                 :Premium
+STR_TENDER_PANEL_COLUMN_SOUGHT                                  :Seeks
+STR_TENDER_PANEL_COLUMN_CONDITION                               :More than
+STR_TENDER_PANEL_COLUMN_IF_FILLED                               :Stake if filled
+STR_TENDER_PANEL_COLUMN_CHANCE                                  :Chance
+STR_TENDER_PANEL_COLUMN_YOURS                                   :You tendered
+STR_TENDER_PANEL_BIDDER                                         :{RAW_STRING}
+STR_TENDER_PANEL_BIDDER_YOU                                     :{RAW_STRING} (you; {NUM} raise{P "" s} left)
+STR_TENDER_PANEL_NOT_HOLDER                                     :You hold no shares of {COMPANY}. Once it is in play anyone may compete: a rival offer must beat the best price.
+STR_TENDER_PANEL_HOLDER                                         :You hold {COMMA} shares, {COMMA} of them pledged; you tendered {COMMA} to {RAW_STRING}'s offer.
+STR_TENDER_PANEL_FREE                                           :Shares free to tender
+STR_TENDER_PANEL_IF_ALL_BOUGHT                                  :If every one is bought
+STR_TENDER_PANEL_EXPECTED                                       :Expected as things stand
+STR_TENDER_PANEL_EXPECTED_VALUE                                 :{CURRENCY_LONG} ({RAW_STRING} of each bought)
+STR_TENDER_PANEL_AT_MARKET                                      :At the market if it fails
+STR_TENDER_PANEL_CHANCE                                         :Chance of success
+STR_TENDER_PANEL_ESCROW                                         :Held in escrow
+STR_TENDER_PANEL_BORROWED                                       :Financing
+STR_TENDER_PANEL_OWN_CASH                                       :your own cash
+STR_TENDER_PANEL_BORROWED_FROM                                  :{CURRENCY_LONG} from {STRING}
+STR_TENDER_PANEL_STAKE                                          :Your stake now and if filled
+STR_TENDER_PANEL_IF_FAILS                                       :If it buys nothing
+STR_TENDER_PANEL_IF_FAILS_VALUE                                 :{CURRENCY_LONG}, then {RAW_STRING} of waiting
+STR_TENDER_PANEL_RAISES                                         :Raises left
+STR_TENDER_PANEL_YOUR_OFFER_BEST                                :Your offer is the best: it is binding until the close.
+STR_TENDER_PANEL_YOUR_OFFER_OUTBID                              :A rival outbids your offer: raise it, or withdraw it at the cost of a failed offer.
+STR_TENDER_PANEL_NO_OFFER                                       :No offer is selected.
+STR_TENDER_DEFENCE_COLUMN_DEFENCE                               :Defence
+STR_TENDER_DEFENCE_COLUMN_COST                                  :Cost now
+STR_TENDER_DEFENCE_COLUMN_EFFECT                                :What it does
+STR_TENDER_DEFENCE_INJECT                                       :Inject your fortune
+STR_TENDER_DEFENCE_INJECT_COST                                  :{CURRENCY_LONG} at {RAW_STRING}; your score loses {CURRENCY_LONG}
+STR_TENDER_DEFENCE_INJECT_EFFECT                                :{COMMA} founder shares: the best bid fills to {RAW_STRING}
+STR_TENDER_DEFENCE_NO_FORTUNE                                   :no fortune to inject
+STR_TENDER_DEFENCE_BUYBACK                                      :Buy back shares
+STR_TENDER_DEFENCE_BUYBACK_COST                                 :{CURRENCY_LONG} ({RAW_STRING} over the market)
+STR_TENDER_DEFENCE_BUYBACK_EFFECT                               :takes {COMMA} shares from the public this month
+STR_TENDER_DEFENCE_DIVIDEND                                     :Raise the dividend
+STR_TENDER_DEFENCE_DIVIDEND_COST                                :up to {RAW_STRING} a share a quarter
+STR_TENDER_DEFENCE_DIVIDEND_EFFECT                              :loyalty grows quarter by quarter, not at once
+STR_TENDER_DEFENCE_NOT_NOW                                      :not possible now
+
+##### Tender offers: the orders
+STR_TENDER_ORDER_LAUNCH_CAPTION                                 :{WHITE}Tender offer for {COMPANY}
+STR_TENDER_ORDER_RAISE_CAPTION                                  :{WHITE}Raise your offer for {COMPANY}
+STR_TENDER_ORDER_LAUNCH_CONFIRM                                 :{BLACK}Announce the offer
+STR_TENDER_ORDER_RAISE_CONFIRM                                  :{BLACK}Raise the offer
+STR_TENDER_ORDER_PRICE                                          :Price a share
+STR_TENDER_ORDER_LAUNCH_DESCRIPTION                             :Offer to buy shares from the public and the other holders at a price at least {NUM}% above the market. The price of every share sought is held in escrow until the offer closes, in about {RAW_STRING}; the advisers keep {RAW_STRING} of it at once. At the close the public tenders by how good the price is; if your condition is met you buy what was tendered (pro rata if more than you seek). An offer that buys nothing costs {RAW_STRING} of the escrow, and you wait {RAW_STRING} before bidding for this company again.
+STR_TENDER_ORDER_RAISE_DESCRIPTION                              :Improve your offer: a higher price (at least {NUM}% above your own and every rival's), more shares or a softer condition, and worsen none. Shares tendered to it stand. An offer may be raised {NUM} times.
+STR_TENDER_ORDER_RANGE                                          :From {RAW_STRING}, the lowest allowed, to {RAW_STRING}: above it the public tenders no more
+STR_TENDER_ORDER_SHARES                                         :Shares sought
+STR_TENDER_ORDER_SHARES_TOOLTIP                                 :How many shares the offer buys at most. The public and the other holders own {COMMA}; you hold {RAW_STRING}. The founder's shares never tender
+STR_TENDER_ORDER_SHARES_CHOICE                                  :{COMMA} shares: you would hold {RAW_STRING}
+STR_TENDER_ORDER_SHARES_CONTROL                                 :{COMMA} shares for control: you would hold {RAW_STRING}
+STR_TENDER_ORDER_SHARES_ALL                                     :Every share there is, {COMMA}: you would hold {RAW_STRING}
+STR_TENDER_ORDER_CONDITION                                      :Condition
+STR_TENDER_ORDER_CONDITION_TOOLTIP                              :The offer buys only if you then hold more than this; above half you may merge the company. Buying every share there is would give you {RAW_STRING}
+STR_TENDER_ORDER_FINANCING                                      :Financing
+STR_TENDER_ORDER_FINANCING_TOOLTIP                              :Pay from your cash, or let a bank that lends against shares finance part of the escrow against the shares the offer buys: they are pledged to it at the close, and it lends only in proportion to what is bought
+STR_TENDER_ORDER_FINANCING_CASH                                 :Your own cash
+STR_TENDER_ORDER_FINANCING_BANK                                 :{STRING}, against the shares
+STR_TENDER_ORDER_BORROW                                         :Borrow
+STR_TENDER_ORDER_BORROW_TOOLTIP                                 :How much of what the bank would lend for this offer, never more than the escrow; what is not bought is repaid at the close
+STR_TENDER_ORDER_BORROW_NONE                                    :Nothing
+STR_TENDER_ORDER_BORROW_PART                                    :{RAW_STRING} of what it lends
+STR_TENDER_TERM_MARKET                                          :Market price (fair value)
+STR_TENDER_TERM_MARKET_VALUE                                    :{RAW_STRING} ({RAW_STRING})
+STR_TENDER_TERM_PREMIUM                                         :Premium over market (fair value)
+STR_TENDER_TERM_PREMIUM_VALUE                                   :{RAW_STRING} ({RAW_STRING})
+STR_TENDER_TERM_SHARES                                          :Shares sought
+STR_TENDER_TERM_SHARES_VALUE                                    :{COMMA} ({RAW_STRING} of the company)
+STR_TENDER_TERM_ESCROW                                          :Price of them all: held in escrow
+STR_TENDER_TERM_FEE                                             :Advisers' fee, paid now
+STR_TENDER_TERM_BORROWED                                        :Borrowed against the shares
+STR_TENDER_TERM_BORROWED_VALUE                                  :{CURRENCY_LONG} of {CURRENCY_LONG} it lends
+STR_TENDER_TERM_BORROWED_NONE                                   :nothing
+STR_TENDER_TERM_CASH_NEEDED                                     :Your cash needed now
+STR_TENDER_TERM_CASH                                            :Your spendable cash
+STR_TENDER_TERM_STAKE                                           :Your stake now and if filled
+STR_TENDER_TERM_ACCEPTANCE                                      :Public expected to tender (bankers' range)
+STR_TENDER_TERM_ACCEPTANCE_VALUE                                :{RAW_STRING} ({RAW_STRING} to {RAW_STRING})
+STR_TENDER_TERM_CHANCE                                          :Chance of success as things stand
+STR_TENDER_TERM_CLOSES                                          :Closes
+STR_TENDER_TERM_IF_FAILS                                        :If it buys nothing
+STR_TENDER_TERM_IF_FAILS_VALUE                                  :{CURRENCY_LONG}, then {RAW_STRING} of waiting
+STR_TENDER_TERM_PRICE_AFTER                                     :Market price while it is open
+STR_TENDER_TERM_OFFER_PRICE                                     :Offer price
+STR_TENDER_TERM_MARKET_WITHOUT                                  :Market price without the offer
+STR_TENDER_TERM_HELD                                            :Your holding
+STR_TENDER_TERM_HELD_VALUE                                      :{COMMA} shares, {COMMA} pledged
+STR_TENDER_TERM_TENDERED                                        :Tendered to this offer
+STR_TENDER_ORDER_VERDICT_UNLIKELY                               :As things stand the offer is more likely to fail (chance {RAW_STRING}): raise the price, seek fewer shares, soften the condition, or win holders over to tender.
+STR_TENDER_ORDER_VERDICT_LAUNCH                                 :Confirm to announce the offer: every company reads it in the newspaper. It closes {RAW_STRING}.
+STR_TENDER_ORDER_VERDICT_RAISE                                  :Confirm to raise the offer; every offer for the company then closes {RAW_STRING}.
+STR_TENDER_ORDER_TENDER_CAPTION                                 :{WHITE}Tender shares of {COMPANY}
+STR_TENDER_ORDER_UNTENDER_CAPTION                               :{WHITE}Take back shares of {COMPANY}
+STR_TENDER_ORDER_TENDER_CONFIRM                                 :{BLACK}Tender
+STR_TENDER_ORDER_UNTENDER_CONFIRM                               :{BLACK}Take back
+STR_TENDER_ORDER_TENDER_SHARES                                  :Shares to tender
+STR_TENDER_ORDER_TENDER_DESCRIPTION                             :Tender shares to {RAW_STRING}'s offer of {RAW_STRING} a share. If it succeeds it buys them at the close ({RAW_STRING}), pro rata if more is tendered than it seeks; until then they stay yours and you may take them back. If it fails you keep them.
+STR_TENDER_ORDER_UNTENDER_DESCRIPTION                           :Take back every share you tendered to {RAW_STRING}'s offer of {RAW_STRING} a share, which closes {RAW_STRING}. You may tender again until then.
+STR_TENDER_ORDER_VERDICT_TENDER                                 :Confirm to tender: the shares stay yours until the close.
+STR_TENDER_ORDER_VERDICT_UNTENDER                               :Confirm to take the shares back.
+STR_TENDER_ORDER_WITHDRAW_CAPTION                               :{WHITE}Withdraw the offer for {COMPANY}
+STR_TENDER_ORDER_WITHDRAW_CONFIRM                               :{BLACK}Withdraw
+STR_TENDER_ORDER_WITHDRAW_DESCRIPTION                           :A rival outbid your offer: you may step aside before the close. The escrow is released and its financing repaid; you pay the cost of a failed offer and wait {RAW_STRING} before bidding for this company again.
+STR_TENDER_ORDER_VERDICT_WITHDRAW                               :Confirm to withdraw: the rival's offers remain.
+
+##### Tender offers: the shares window's buttons
+STR_COMPANY_SHARES_HOLDER_UNDISCLOSED                           :Undisclosed holdings (under {NUM}% each)
+STR_COMPANY_SHARES_PLEDGE_ITEM                                  :{COMMA} to {RAW_STRING}
+STR_COMPANY_SHARES_PLEDGE_SEIZED                                :{COMMA} seized by {RAW_STRING}
+STR_COMPANY_SHARES_PLEDGES                                      :{COMMA} of your {COMMA} shares are pledged: {RAW_STRING}. Pledged shares cannot be sold or tendered.
+STR_COMPANY_SHARES_SELL_PLEDGED                                 :{RAW_STRING} Release a bank's pledge in the Banking window, or repay the loan it secures.
+STR_COMPANY_SHARES_BID                                          :{BLACK}Tender offer
+STR_COMPANY_SHARES_RAISE                                        :{BLACK}Raise offer
+STR_COMPANY_SHARES_BID_TOOLTIP                                  :Announce an offer to buy this company's shares from the public and its other holders at a premium, paid at the close a few months on: the way to control a company whose founder holds half or less
+STR_COMPANY_SHARES_RAISE_TOOLTIP                                :Improve your open offer for this company
+STR_COMPANY_SHARES_TENDER                                       :{BLACK}Tender shares
+STR_COMPANY_SHARES_UNTENDER                                     :{BLACK}Take back
+STR_COMPANY_SHARES_WITHDRAW                                     :{BLACK}Withdraw offer
+STR_COMPANY_SHARES_TAKEOVERS                                    :{BLACK}Takeovers
+STR_COMPANY_SHARES_TAKEOVERS_TOOLTIP                            :{BLACK}Open the list of every tender offer, recent results and your waiting periods
+STR_COMPANY_SHARES_TENDER_TOOLTIP                               :Tender your shares to the selected offer
+STR_COMPANY_SHARES_UNTENDER_TOOLTIP                             :Take back the shares you tendered to the selected offer
+STR_COMPANY_SHARES_WITHDRAW_TOOLTIP                             :Withdraw your offer: an offer is binding until a rival outbids it
+STR_COMPANY_SHARES_DEFEND_BUYBACK                               :{BLACK}Defend: buy back
+STR_COMPANY_SHARES_DEFEND_INJECT                                :{BLACK}Defend: inject
+STR_COMPANY_SHARES_DEFEND_DIVIDEND                              :{BLACK}Defend: dividend
+STR_COMPANY_SHARES_DEFEND_KNIGHT                                :{BLACK}White knight
+STR_COMPANY_SHARES_DEFEND_KNIGHT_TOOLTIP                        :{BLACK}A friendly company may outbid the raider: its offer must beat the best price by {NUM}%, with real money. Open the list of offers
+STR_COMPANY_SHARES_CHART_LEGEND_OFFERS                          :Dashed: fair value; solid: offers
+STR_COMPANY_SHARES_TENDER_SUMMARY_TOOLTIP                       :{BLACK}The contest for this company: the best offer, what the public is expected to tender, the chance it succeeds as things stand, the close
+STR_COMPANY_SHARES_TENDER_OFFERS_TOOLTIP                        :{BLACK}Every open offer for this company, best first. Click one to choose it for your actions
+
+##### Tender offers: the Takeovers window
+STR_TAKEOVERS_CAPTION                                           :{WHITE}Takeovers
+STR_TAKEOVERS_COLUMN_TARGET                                     :Target
+STR_TAKEOVERS_COLUMN_CLOSES                                     :Closes
+STR_TAKEOVERS_COLUMN_ENDED                                      :Ended
+STR_TAKEOVERS_COLUMN_OUTCOME                                    :Outcome
+STR_TAKEOVERS_NONE                                              :No tender offer is open.
+STR_TAKEOVERS_OFF_SHORT                                         :The stock exchange is closed: no tender offers.
+STR_TAKEOVERS_OFF                                               :Tender offers belong to the stock exchange, which is switched off in this game.
+STR_TAKEOVERS_FOOTER                                            :A holder of {NUM}% may put a company in play with an offer at least {NUM}% above the market; anyone may then compete, beating the best price by {NUM}%. Red: offers for your company; white: yours; yellow: offers for shares you hold. Click an offer to open its company.
+STR_TAKEOVERS_NO_RESULTS                                        :No offer has ended yet.
+STR_TAKEOVERS_RESULTS                                           :How recent offers ended, newest first:
+STR_TAKEOVERS_WAITING                                           :After a failed offer a bidder waits {RAW_STRING} before bidding for the same company again. You may bid again:
+STR_TAKEOVERS_WAIT_UNTIL                                        :{RAW_STRING}
+STR_TAKEOVERS_OFFERS_TOOLTIP                                    :{BLACK}Every open tender offer. Click one to open its company's shares window and act there
+STR_TAKEOVERS_RECORD_TOOLTIP                                    :{BLACK}How recent offers ended, and when you may bid again for a company your offer failed for
+
+##### Deals between companies: the Corporate menu
+STR_CORPORATE_MENU_TAKEOVERS                                    :Takeovers
+STR_CORPORATE_MENU_COMPANY_LOANS                                :Loans between companies
+STR_CORPORATE_MENU_COMPANY_LOANS_WAITING                        :Loans between companies ({NUM} awaiting your answer)
+STR_CORPORATE_MENU_AUCTIONS                                     :Auctions and sales
+
+##### Banking: covenants after an order; the Collateral tab; what outsiders see
+STR_BANKING_TERM_COVENANTS                                      :{STRING}'s covenants afterwards
+STR_BANKING_TERM_COVENANTS_BROKEN                               :broken: it would call its loan
+STR_BANKING_TERM_COVENANTS_VALUE                                :{NUM} grade{P "" s} and {CURRENCY_LONG} to spare
+STR_BANKING_ONLY_OWNER                                          :Only {COMPANY} itself places its orders.
+STR_BANKING_FOOTER_INSIDER                                      :{COMPANY}'s finances in full: you hold {NUM}% or more of its shares, which gives an insider's view.
+STR_BANKING_FOOTER_OUTSIDER                                     :{COMPANY}'s finances as an outsider sees them: its grade and every announced event exactly, its figures rounded (~). A stake of {NUM}% gives the full statements.
+STR_BANKING_FOOTER_SPECTATOR_OUTSIDER                           :Watching as a spectator: the grade and every announced event exactly, the figures rounded (~). A company holding {NUM}% sees the full statements.
+STR_BANKING_PRIVATE_NOTE                                        :The score, the banks' limits and covenants, and the court's plan are {COMPANY}'s own business: known to it and to holders of {NUM}% or more of its shares.
+STR_BANKING_RATING_HEADER_PUBLIC                                :Rated {RAW_STRING} at the review of {RAW_STRING}.
+STR_BANKING_BONDS_PUBLIC_NOTE                                   :{COMPANY}'s bonds outstanding are public securities; the terms on which it could issue more are its own business.
+STR_BANKING_TAB_COLLATERAL                                      :{BLACK}Collateral
+STR_BANKING_TAB_COLLATERAL_TOOLTIP                              :{BLACK}The holdings in other companies, what is pledged to whom and for which debt, and what a bank lends against them
+STR_BANKING_COLLATERAL_TOOLTIP                                  :{BLACK}The holdings in other companies: shares held, pledged as security, and free to sell or pledge
+STR_BANKING_LIENS_TOOLTIP                                       :{BLACK}Every pledge: the shares, the creditor and the debt, what they are worth and what a bank lends against them. Click one to select it
+STR_BANKING_PLEDGE                                              :{BLACK}Pledge shares
+STR_BANKING_RELEASE                                             :{BLACK}Release pledge
+STR_BANKING_PLEDGE_DESCRIPTION                                  :Pledge shares of another company to a bank that lends against them: it lends more, and the shares cannot be sold until the pledge ends
+STR_BANKING_RELEASE_DESCRIPTION                                 :End a pledge to a bank whose loan no longer needs it: the shares are free to sell again
+STR_BANKING_RELEASE_SELECT                                      :Select a pledge in the list first.
+STR_BANKING_COLLATERAL_PRIVATE                                  :What {COMPANY} has pledged, and to whom, is its own business: known to it and to holders of an insider's stake.
+STR_BANKING_COLLATERAL_COLUMN_HOLDING                           :Holding
+STR_BANKING_COLLATERAL_COLUMN_HELD                              :Shares
+STR_BANKING_COLLATERAL_COLUMN_PLEDGED                           :Pledged
+STR_BANKING_COLLATERAL_COLUMN_FREE                              :Free
+STR_BANKING_COLLATERAL_COLUMN_VALUE                             :Worth
+STR_BANKING_COLLATERAL_COLUMN_PLEDGE                            :Pledge
+STR_BANKING_COLLATERAL_COLUMN_TO                                :To, for
+STR_BANKING_COLLATERAL_COLUMN_LENDS                             :Lends against
+STR_BANKING_COLLATERAL_COLUMN_OWED                              :Owed
+STR_BANKING_COLLATERAL_COLUMN_STATE                             :State
+STR_BANKING_COLLATERAL_HOLDING                                  :{RAW_STRING} ({RAW_STRING})
+STR_BANKING_COLLATERAL_NO_HOLDINGS                              :No holdings in other companies: nothing to pledge.
+STR_BANKING_COLLATERAL_NO_PLEDGES                               :Nothing is pledged.
+STR_BANKING_COLLATERAL_SHARES_OF                                :{COMMA} shares of {RAW_STRING}
+STR_BANKING_COLLATERAL_FROM                                     :pledged by {RAW_STRING}
+STR_BANKING_COLLATERAL_SEIZED                                   :seized: at auction
+STR_BANKING_COLLATERAL_PLEDGED_TO_YOU                           :secures {RAW_STRING}'s loan
+STR_BANKING_COLLATERAL_RELEASABLE                               :may be released
+STR_BANKING_COLLATERAL_UNTIL_REPAID                             :until the loan is repaid
+STR_BANKING_COLLATERAL_NEEDED                                   :the bank's loan needs it
+STR_BANKING_COLLATERAL_NOT_YOURS                                :It is pledged to your company: its owner releases it by repaying.
+STR_BANKING_COLLATERAL_NOTHING_FREE                             :Every share held is pledged already, or none is held.
+STR_BANKING_COLLATERAL_RULES                                    :A pledge to the Union Commercial Bank counts {RAW_STRING} of the shares' value towards its limit, to Meridian Capital {RAW_STRING}. Pledged shares cannot be sold or tendered; a bank seizes them when the company defaults, a lending company when its loan is three months overdue.
+STR_BALANCE_SHEET_LOAN_UNDISCLOSED                              :Loan from a company
+STR_BALANCE_SHEET_OUTSIDER                                      :{COMPANY} as an outsider sees it: figures rounded (~), loans between companies without their lenders and rates. Holders of {NUM}% or more see the full statements.
+
+##### Loans between companies: the window
+STR_COMPANY_LOANS_CAPTION                                       :{WHITE}Loans between companies
+STR_COMPANY_LOANS_SPECTATOR                                     :Spectators have no loans.
+STR_COMPANY_LOANS_BANKING_OFF                                   :Banking is switched off in this game: there are no loans between companies.
+STR_COMPANY_LOANS_NOTHING_WAITING                               :No offer awaits your answer.
+STR_COMPANY_LOANS_WAITING                                       :{NUM} offer{P "" s} await{P s ""} your answer: {RAW_STRING}'s lapses {RAW_STRING}. Select one to see what accepting would mean.
+STR_COMPANY_LOANS_COLUMN_WHAT                                   :What
+STR_COMPANY_LOANS_COLUMN_AMOUNT                                 :Amount
+STR_COMPANY_LOANS_COLUMN_RATE                                   :Rate
+STR_COMPANY_LOANS_COLUMN_TERM                                   :Term
+STR_COMPANY_LOANS_COLUMN_SECURITY                               :Security
+STR_COMPANY_LOANS_COLUMN_LAPSES                                 :Lapses
+STR_COMPANY_LOANS_COLUMN_YOU                                    :You
+STR_COMPANY_LOANS_COLUMN_OWED                                   :Owed
+STR_COMPANY_LOANS_COLUMN_NEXT                                   :Next interest
+STR_COMPANY_LOANS_COLUMN_MATURITY                               :Due
+STR_COMPANY_LOANS_COLUMN_STATUS                                 :Status
+STR_COMPANY_LOANS_KIND_OFFERS_YOU                               :offers you a loan
+STR_COMPANY_LOANS_KIND_ASKS_YOU                                 :asks you for a loan
+STR_COMPANY_LOANS_KIND_YOUR_OFFER                               :your offer
+STR_COMPANY_LOANS_KIND_YOUR_REQUEST                             :your request
+STR_COMPANY_LOANS_SECURITY_NONE                                 :none
+STR_COMPANY_LOANS_SECURITY_SHARES                               :{COMMA} shares of {RAW_STRING}
+STR_COMPANY_LOANS_STATUS_CURRENT                                :current
+STR_COMPANY_LOANS_STATUS_OVERDUE                                :{CURRENCY_LONG} overdue
+STR_COMPANY_LOANS_STATUS_DEFAULT                                :in default
+STR_COMPANY_LOANS_PUBLIC                                        :the public
+STR_COMPANY_LOANS_YOU_LENT                                      :lent
+STR_COMPANY_LOANS_YOU_BORROWED                                  :borrowed
+STR_COMPANY_LOANS_NO_OFFERS                                     :No open offers or requests.
+STR_COMPANY_LOANS_NO_LOANS                                      :No loans between your company and others.
+STR_COMPANY_LOANS_DETAIL_OFFERED                                :{RAW_STRING} offers to lend you {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}. It lapses {RAW_STRING}.
+STR_COMPANY_LOANS_DETAIL_REQUESTED                              :{RAW_STRING} asks you to lend it {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}. It lapses {RAW_STRING}.
+STR_COMPANY_LOANS_DETAIL_YOUR_OFFER                             :You offered {RAW_STRING} a loan of {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}; it awaits its answer and lapses {RAW_STRING}.
+STR_COMPANY_LOANS_DETAIL_YOUR_REQUEST                           :You asked {RAW_STRING} for a loan of {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}; it awaits its answer and lapses {RAW_STRING}.
+STR_COMPANY_LOANS_DETAIL_LENT                                   :You lent to {RAW_STRING} at {RAW_STRING}, made {RAW_STRING}. Interest is paid monthly, the principal when due.
+STR_COMPANY_LOANS_DETAIL_BORROWED                               :You borrowed from {RAW_STRING} at {RAW_STRING}, made {RAW_STRING}. Interest is due monthly, the principal at the end; you may repay early at any time.
+STR_COMPANY_LOANS_EARN_MONTH                                    :You earn a month
+STR_COMPANY_LOANS_COST_MONTH                                    :It costs you a month
+STR_COMPANY_LOANS_EARN_TERM                                     :You earn over the term
+STR_COMPANY_LOANS_COST_TERM                                     :It costs over the term
+STR_COMPANY_LOANS_OVER_TERM                                     :{CURRENCY_LONG} over {RAW_STRING}
+STR_COMPANY_LOANS_BEST_BANK                                     :Your cheapest bank for as much
+STR_COMPANY_LOANS_BEST_BANK_VALUE                               :{STRING} at {RAW_STRING}: {CURRENCY_LONG} a month
+STR_COMPANY_LOANS_NO_BANK                                       :none lends as much (all together {CURRENCY_LONG})
+STR_COMPANY_LOANS_SECURITY                                      :Security
+STR_COMPANY_LOANS_SECURITY_VALUE                                :{RAW_STRING}, worth {CURRENCY_LONG} ({RAW_STRING})
+STR_COMPANY_LOANS_BORROWER_GRADE                                :The borrower's rating
+STR_COMPANY_LOANS_BORROWER_GRADE_VALUE                          :{RAW_STRING}: a claim counts at {RAW_STRING}
+STR_COMPANY_LOANS_IF_DEFAULT_LENDER                             :If it defaults
+STR_COMPANY_LOANS_IF_DEFAULT_LENDER_VALUE                       :you recover at least {CURRENCY_LONG}; {CURRENCY_LONG} at risk
+STR_COMPANY_LOANS_IF_DEFAULT_BORROWER                           :If you default
+STR_COMPANY_LOANS_IF_DEFAULT_KEEP                               :{RAW_STRING} keeps shares worth what you owe
+STR_COMPANY_LOANS_IF_DEFAULT_AUCTION                            :the shares are auctioned (from {CURRENCY_LONG}); you keep any surplus
+STR_COMPANY_LOANS_IF_DEFAULT_UNSECURED                          :arrears: the court's ladder, as for any debt
+STR_COMPANY_LOANS_CANNOT_ACCEPT                                 :You cannot accept it now: {RAW_STRING}
+STR_COMPANY_LOANS_OWED                                          :Owed, unpaid interest included
+STR_COMPANY_LOANS_OVERDUE                                       :Overdue
+STR_COMPANY_LOANS_MATURITY                                      :Principal due
+STR_COMPANY_LOANS_COLLATERAL                                    :Collateral
+STR_COMPANY_LOANS_COLLATERAL_VALUE                              :worth {CURRENCY_LONG}; {RAW_STRING}
+STR_COMPANY_LOANS_KEPT_ON_DEFAULT                               :kept by the lender on a default
+STR_COMPANY_LOANS_AUCTIONED_ON_DEFAULT                          :auctioned on a default
+STR_COMPANY_LOANS_WORTH                                         :Worth to the lender
+STR_COMPANY_LOANS_DEFAULT_LENDER                                :The borrower has been in arrears for three months: its pledged shares are seized.
+STR_COMPANY_LOANS_DEFAULT_BORROWER                              :You have been in arrears for three months: the lender seizes your pledged shares.
+STR_COMPANY_LOANS_SELECT                                        :Select an offer or a loan to see what it means.
+STR_COMPANY_LOANS_SELECT_OFFER                                  :Select an offer in the list first.
+STR_COMPANY_LOANS_SELECT_LOAN                                   :Select a loan in the list first.
+STR_COMPANY_LOANS_NO_OTHER_COMPANY                              :There is no other company.
+STR_COMPANY_LOANS_FOOTER                                        :Loans between companies carry a fixed rate between the base rate and {RAW_STRING} above it, for {RAW_STRING} to {RAW_STRING}, optionally secured by shares the borrower pledges. An offer lapses unanswered after {NUM} days. Interest received is not earnings; a loan to a shaky borrower counts at less than its face value.
+STR_COMPANY_LOANS_FOOTER_OFF                                    :Loans between companies are switched off in this game: loans already made run to maturity.
+STR_COMPANY_LOANS_OFFERS_TOOLTIP                                :{BLACK}Offers and requests received (awaiting your answer, first) and made. Click one to see what it means
+STR_COMPANY_LOANS_LOANS_TOOLTIP                                 :{BLACK}Loans your company made and took. Click one to see it in full
+STR_COMPANY_LOANS_OFFER                                         :{BLACK}Offer a loan
+STR_COMPANY_LOANS_REQUEST                                       :{BLACK}Ask for a loan
+STR_COMPANY_LOANS_ACCEPT                                        :{BLACK}Accept
+STR_COMPANY_LOANS_DECLINE                                       :{BLACK}Decline
+STR_COMPANY_LOANS_WITHDRAW                                      :{BLACK}Withdraw
+STR_COMPANY_LOANS_REPAY                                         :{BLACK}Repay early
+STR_COMPANY_LOANS_OFFER_TOOLTIP                                 :Offer another company a loan: the amount, the rate, the term and the security you demand
+STR_COMPANY_LOANS_REQUEST_TOOLTIP                               :Ask another company for a loan: the amount, the rate, the term and the security you offer
+STR_COMPANY_LOANS_ACCEPT_TOOLTIP                                :Accept the selected offer or request on its terms
+STR_COMPANY_LOANS_DECLINE_TOOLTIP                               :Decline the selected offer or request
+STR_COMPANY_LOANS_WITHDRAW_TOOLTIP                              :Withdraw your selected offer or request
+STR_COMPANY_LOANS_REPAY_TOOLTIP                                 :Repay the selected loan early, in part or in full
+
+##### Loans between companies: the orders
+STR_COMPANY_LOAN_ORDER_OFFER_CAPTION                            :{WHITE}Offer a loan
+STR_COMPANY_LOAN_ORDER_REQUEST_CAPTION                          :{WHITE}Ask for a loan
+STR_COMPANY_LOAN_ORDER_OFFER_CONFIRM                            :{BLACK}Make the offer
+STR_COMPANY_LOAN_ORDER_REQUEST_CONFIRM                          :{BLACK}Ask
+STR_COMPANY_LOAN_ORDER_PRINCIPAL                                :Amount
+STR_COMPANY_LOAN_ORDER_OFFER_DESCRIPTION                        :Offer another company a loan at a fixed rate. It has {NUM} days to accept; your cash must cover the loan then. Demand its shares of a company as security, and choose whether you keep them on a default or have them auctioned. Lending to a weak rival can win you its pledged shares.
+STR_COMPANY_LOAN_ORDER_REQUEST_DESCRIPTION                      :Ask another company for a loan at a fixed rate. It has {NUM} days to answer. Offering your shares of a company as security makes a loan likelier; on a default the lender takes them.
+STR_COMPANY_LOAN_ORDER_BORROWER                                 :Borrower
+STR_COMPANY_LOAN_ORDER_LENDER                                   :Lender
+STR_COMPANY_LOAN_ORDER_COUNTERPARTY_TOOLTIP                     :The other company, with its credit rating
+STR_COMPANY_LOAN_ORDER_COUNTERPARTY_CHOICE                      :{COMPANY} ({RAW_STRING})
+STR_COMPANY_LOAN_ORDER_RATE                                     :Rate
+STR_COMPANY_LOAN_ORDER_RATE_TOOLTIP                             :Fixed for the whole term, between the base rate ({RAW_STRING}) and {RAW_STRING}
+STR_COMPANY_LOAN_ORDER_RATE_CHOICE                              :{RAW_STRING} (base rate {RAW_STRING})
+STR_COMPANY_LOAN_ORDER_TERM                                     :Term
+STR_COMPANY_LOAN_ORDER_TERM_TOOLTIP                             :When the principal is due; interest is paid monthly until then
+STR_COMPANY_LOAN_ORDER_SECURITY                                 :Security
+STR_COMPANY_LOAN_ORDER_SECURITY_OFFER_TOOLTIP                   :Shares the borrower holds of another company and pledges to you; it may not sell them until the loan is repaid. Only its disclosed holdings are known to you
+STR_COMPANY_LOAN_ORDER_SECURITY_REQUEST_TOOLTIP                 :Shares you hold of another company and pledge to the lender; you may not sell them until the loan is repaid
+STR_COMPANY_LOAN_ORDER_SECURITY_NONE                            :None: unsecured
+STR_COMPANY_LOAN_ORDER_SECURITY_CHOICE                          :{COMMA} shares of {RAW_STRING}, worth {CURRENCY_LONG} ({RAW_STRING})
+STR_COMPANY_LOAN_ORDER_DEFAULT                                  :On a default
+STR_COMPANY_LOAN_ORDER_DEFAULT_TOOLTIP                          :What happens to the security when the loan is three months overdue: an auction pays the lender from the proceeds, or the lender keeps shares worth what is owed
+STR_COMPANY_LOAN_ORDER_DEFAULT_AUCTION                          :Auction the shares
+STR_COMPANY_LOAN_ORDER_DEFAULT_KEEP                             :The lender keeps shares worth what is owed
+STR_COMPANY_LOAN_TERM_RATE                                      :Rate (base rate now)
+STR_COMPANY_LOAN_TERM_RATE_VALUE                                :{RAW_STRING} ({RAW_STRING})
+STR_COMPANY_LOAN_TERM_MATURITY                                  :Principal due
+STR_COMPANY_LOAN_TERM_LAPSES                                    :The offer lapses
+STR_COMPANY_LOAN_TERM_DEBT_AFTER                                :Your total debt
+STR_COMPANY_LOAN_TERM_GRADE_AFTER                               :Your rating
+STR_COMPANY_LOAN_TERM_RECEIVABLES_AFTER                         :Your loans to others are then worth
+STR_COMPANY_LOAN_TERM_OWED                                      :Owed
+STR_COMPANY_LOAN_TERM_RELEASED                                  :released with the last payment
+STR_COMPANY_LOAN_TERM_STILL_PLEDGED                             :stays pledged until it is repaid in full
+STR_COMPANY_LOAN_ORDER_VERDICT_OFFER                            :Confirm to send the offer: {COMPANY} may accept it until it lapses, {RAW_STRING}.
+STR_COMPANY_LOAN_ORDER_VERDICT_REQUEST                          :Confirm to ask: {COMPANY} may accept until the request lapses, {RAW_STRING}.
+STR_COMPANY_LOAN_ORDER_ACCEPT_CAPTION                           :{WHITE}Accept a loan
+STR_COMPANY_LOAN_ORDER_ACCEPT_CONFIRM                           :{BLACK}Accept
+STR_COMPANY_LOAN_ORDER_VERDICT_CALL                             :Accepting breaks a bank's covenants: it would call its loan.
+STR_COMPANY_LOAN_ORDER_VERDICT_BORROW                           :Confirm to borrow on these terms: the money is yours at once.
+STR_COMPANY_LOAN_ORDER_VERDICT_LEND                             :Confirm to lend on these terms: the money leaves your cash at once.
+STR_COMPANY_LOAN_ORDER_REPAY_CAPTION                            :{WHITE}Repay a loan early
+STR_COMPANY_LOAN_ORDER_REPAY_CONFIRM                            :{BLACK}Repay
+STR_COMPANY_LOAN_ORDER_REPAY_DESCRIPTION                        :Repay a loan from a company before it is due: overdue amounts first; repaying it in full also settles this month's interest and releases its security.
+STR_COMPANY_LOAN_ORDER_VERDICT_REPAY                            :Confirm to repay.
+
+##### Collateral: the orders
+STR_COLLATERAL_ORDER_PLEDGE_CAPTION                             :{WHITE}Pledge shares to a bank
+STR_COLLATERAL_ORDER_PLEDGE_CONFIRM                             :{BLACK}Pledge
+STR_COLLATERAL_ORDER_SHARES                                     :Shares
+STR_COLLATERAL_ORDER_PLEDGE_DESCRIPTION                         :Pledge shares you hold of another company to a bank that lends against them: its limit rises by part of their value. Pledged shares cannot be sold or tendered; when your company defaults the bank seizes and auctions them.
+STR_COLLATERAL_ORDER_NO_HOLDING                                 :You hold no shares free of pledges.
+STR_COLLATERAL_ORDER_NO_HOLDING_SHORT                           :none
+STR_COLLATERAL_ORDER_HOLDING                                    :Holding
+STR_COLLATERAL_ORDER_HOLDING_TOOLTIP                            :Whose shares you pledge, with how many of them are free
+STR_COLLATERAL_ORDER_HOLDING_CHOICE                             :{RAW_STRING} ({COMMA} free)
+STR_COLLATERAL_ORDER_BANK                                       :Bank
+STR_COLLATERAL_ORDER_BANK_TOOLTIP                               :The bank the shares are pledged to: what part of their value it lends against
+STR_COLLATERAL_ORDER_BANK_CHOICE                                :{STRING} (up to {RAW_STRING} of the value)
+STR_COLLATERAL_TERM_VALUE                                       :The shares are worth
+STR_COLLATERAL_TERM_LENDING_VALUE                               :The bank lends against them
+STR_COLLATERAL_TERM_LIMIT                                       :The bank's limit
+STR_COLLATERAL_TERM_AVAILABLE                                   :It would lend you
+STR_COLLATERAL_TERM_OWED                                        :Owed on the debt it secures
+STR_COLLATERAL_ORDER_VERDICT_PLEDGE                             :Confirm to pledge the shares to {STRING}.
+STR_COLLATERAL_ORDER_RELEASE_CAPTION                            :{WHITE}Release a pledge
+STR_COLLATERAL_ORDER_RELEASE_CONFIRM                            :{BLACK}Release
+STR_COLLATERAL_ORDER_RELEASE_DESCRIPTION                        :End the pledge of {COMMA} shares of {RAW_STRING} to {RAW_STRING}: they are yours to sell again, and the bank lends less.
+STR_COLLATERAL_ORDER_VERDICT_RELEASE                            :Confirm to release the pledge.
+
+##### Auctions and companies for sale
+STR_AUCTIONS_CAPTION                                            :{WHITE}Auctions and sales
+STR_AUCTIONS_COLUMN_LOT                                         :Lot
+STR_AUCTIONS_COLUMN_SELLER                                      :From
+STR_AUCTIONS_COLUMN_RESERVE                                     :Reserve
+STR_AUCTIONS_COLUMN_VALUE                                       :Worth
+STR_AUCTIONS_COLUMN_CLOSES                                      :Closes
+STR_AUCTIONS_COLUMN_BIDS                                        :Bids
+STR_AUCTIONS_COLUMN_YOUR_BID                                    :Your bid
+STR_AUCTIONS_COLUMN_COMPANY                                     :Company
+STR_AUCTIONS_COLUMN_PRICE                                       :Price
+STR_AUCTIONS_COLUMN_UNTIL                                       :Sale ends
+STR_AUCTIONS_COLUMN_OFFERED                                     :Offered
+STR_AUCTIONS_COLUMN_CLOSED                                      :Closed
+STR_AUCTIONS_COLUMN_BUYER                                       :Bought by
+STR_AUCTIONS_LOT                                                :{RAW_STRING} ({RAW_STRING})
+STR_AUCTIONS_NONE_OPEN                                          :No auction is open.
+STR_AUCTIONS_NONE_FOR_SALE                                      :No company is for sale.
+STR_AUCTIONS_NO_LOTS                                            :Assets are auctioned when a creditor seizes collateral, or when the court winds a company up: the newspaper announces each lot.
+STR_AUCTIONS_BANKING_OFF                                        :Banking is switched off in this game: there are no liens, auctions or court sales.
+STR_AUCTIONS_SELECT_LOT                                         :Select a lot first.
+STR_AUCTIONS_SELECT_SALE                                        :Select a company first.
+STR_AUCTIONS_WHY_SEIZURE                                        :{RAW_STRING}, {RAW_STRING} of the company: seized from {RAW_STRING} for its debt to {RAW_STRING}.
+STR_AUCTIONS_WHY_LIQUIDATION                                    :{RAW_STRING}, {RAW_STRING} of the company: sold by the liquidator of {RAW_STRING} for its creditors.
+STR_AUCTIONS_RULES                                              :Sealed bids from the reserve of {CURRENCY_LONG}; {NUM} so far. At the close, {RAW_STRING}, the highest bid whose bidder may hold the shares, is not in arrears and can pay in cash wins; without one the public buys at the reserve. The seller, its creditors and the issuer of the shares may not bid. Winning crosses stake thresholds as a purchase would, outside the monthly limit.
+STR_AUCTIONS_YOUR_BID                                           :Your sealed bid: {CURRENCY_LONG}. You may change or withdraw it until the close.
+STR_AUCTIONS_NO_BID                                             :You have not bid.
+STR_AUCTIONS_CANNOT_BID                                         :You may not bid: {RAW_STRING}
+STR_AUCTIONS_OFFERED_YOU                                        :to you now
+STR_AUCTIONS_OFFERED_IN_TURN                                    :to rivals in turn
+STR_AUCTIONS_NO_SALES                                           :A company the court liquidates is first offered whole, for two months, to the rivals in turn.
+STR_AUCTIONS_SALE_INTRO                                         :{COMPANY} is in liquidation: the court sells it whole for {CURRENCY_LONG}; the sale ends {RAW_STRING}. A buyer takes over its business free of debts; the price pays its creditors.
+STR_AUCTIONS_CANNOT_BUY                                         :You may not buy it now: {RAW_STRING}
+STR_AUCTIONS_NO_RESULTS                                         :You have taken part in no auction yet.
+STR_AUCTIONS_RESULTS                                            :Auctions you took part in, newest first; their bids are no longer sealed:
+STR_AUCTIONS_RESULT_CANCELLED                                   :cancelled
+STR_AUCTIONS_RESULT_PUBLIC                                      :the public
+STR_AUCTIONS_RESULT_YOU_SOLD                                    :you sold
+STR_AUCTIONS_LOTS_TOOLTIP                                       :{BLACK}Every open auction: what is sold, by whom, the reserve, what it is worth now and how many have bid. Click one to see it
+STR_AUCTIONS_SALES_TOOLTIP                                      :{BLACK}Companies the court offers whole. Click one to see what a buyer pays and takes over
+STR_AUCTIONS_RESULTS_TOOLTIP                                    :{BLACK}How the auctions you took part in ended
+STR_AUCTIONS_BID                                                :{BLACK}Bid
+STR_AUCTIONS_WITHDRAW                                           :{BLACK}Withdraw bid
+STR_AUCTIONS_BUY                                                :{BLACK}Buy the company
+STR_AUCTIONS_BID_TOOLTIP                                        :Place a sealed bid for the selected lot, or change yours
+STR_AUCTIONS_WITHDRAW_TOOLTIP                                   :Withdraw your bid for the selected lot
+STR_AUCTIONS_BUY_TOOLTIP                                        :Buy the selected company whole from the court
+STR_AUCTION_SALE_VEHICLES                                       :Vehicles
+STR_AUCTION_SALE_VEHICLES_VALUE                                 :{NUM}, worth {CURRENCY_LONG}
+STR_AUCTION_SALE_HOLDINGS                                       :Shareholdings at the market
+STR_AUCTION_SALE_RECEIVABLES                                    :Loans to other companies
+STR_AUCTION_SALE_EARNINGS                                       :Earnings a year
+STR_AUCTION_SALE_EARNINGS_VALUE                                 :{CURRENCY_LONG}, worth {CURRENCY_LONG}
+STR_AUCTION_SALE_WORTH                                          :The business is worth (asked now)
+STR_AUCTION_SALE_WORTH_VALUE                                    :{CURRENCY_LONG} ({CURRENCY_LONG})
+STR_AUCTION_SALE_STAYS                                          :Cash and debts, left with the estate
+STR_AUCTION_SALE_STAYS_VALUE                                    :{CURRENCY_LONG}, {CURRENCY_LONG}
+STR_AUCTION_SALE_GRADE                                          :Its rating
+STR_AUCTION_SALE_UNTIL                                          :The sale ends
+STR_AUCTION_ORDER_BID_CAPTION                                   :{WHITE}Bid in auction #{NUM}
+STR_AUCTION_ORDER_WITHDRAW_CAPTION                              :{WHITE}Withdraw your bid in auction #{NUM}
+STR_AUCTION_ORDER_BID_CONFIRM                                   :{BLACK}Bid
+STR_AUCTION_ORDER_WITHDRAW_CONFIRM                              :{BLACK}Withdraw
+STR_AUCTION_ORDER_BID                                           :Your bid
+STR_AUCTION_ORDER_BID_DESCRIPTION                               :A sealed bid for {COMMA} shares of {RAW_STRING}: nobody sees it until the auction closes, {RAW_STRING}. If it wins you pay it in full from your cash then; without the cash the next bid wins.
+STR_AUCTION_ORDER_WITHDRAW_DESCRIPTION                          :Withdraw your sealed bid for {COMMA} shares of {RAW_STRING}, which closes {RAW_STRING}.
+STR_AUCTION_ORDER_VERDICT_WITHDRAW                              :Confirm to withdraw your bid.
+STR_AUCTION_ORDER_VERDICT_BID                                   :Confirm to place the bid: keep the cash until the close.
+STR_AUCTION_ORDER_VERDICT_CONTROL                               :Winning would give you more than half of the company: you could then merge it.
+STR_AUCTION_TERM_YOUR_BID                                       :Your bid
+STR_AUCTION_TERM_RESERVE                                        :Reserve
+STR_AUCTION_TERM_VALUE                                          :Worth at the market
+STR_AUCTION_TERM_PREMIUM                                        :Your bid over its worth
+STR_AUCTION_TERM_CASH                                           :Your cash if it wins
+STR_AUCTION_TERM_STAKE                                          :Your stake if it wins
+STR_AUCTION_TERM_LEVEL                                          :Threshold reached
+STR_AUCTION_TERM_LEVEL_VALUE                                    :{STRING}
+STR_AUCTION_ORDER_BUY_CAPTION                                   :{WHITE}Buy {COMPANY}
+STR_AUCTION_ORDER_BUY_CONFIRM                                   :{BLACK}Buy
+STR_AUCTION_ORDER_BUY_DESCRIPTION                               :Buy the whole company from the court: its vehicles, stations, holdings and loans to others become yours, free of its debts; its cash stays with the estate, whose creditors the price pays.
+STR_AUCTION_ORDER_NOT_FOR_SALE                                  :The company is no longer for sale.
+STR_AUCTION_ORDER_VERDICT_BUY                                   :Confirm to buy: the price leaves your cash at once.
+STR_AUCTION_TERM_PRICE                                          :Price
+STR_AUCTION_TERM_YOUR_CASH                                      :Your cash
+
+##### Deals between companies: advice and news
+STR_DEBT_ADVICE_LOAN_OFFER_LAPSING                              :{BIG_FONT}{BLACK}Loan Offer Lapses Soon{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer to lend you {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}, lapses {RAW_STRING} unanswered. Click to answer.
+STR_DEBT_ADVICE_LOAN_REQUEST_LAPSING                            :{BIG_FONT}{BLACK}Loan Request Lapses Soon{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s request for {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}, lapses {RAW_STRING} unanswered. Click to answer.
+STR_DEBT_ADVICE_LOAN_SECURED                                    :against {COMMA} shares of {RAW_STRING}
+STR_DEBT_ADVICE_LOAN_UNSECURED                                  :unsecured
+STR_DEBT_ADVICE_OFFER_ACCEPTED                                  :{BIG_FONT}{BLACK}Loan Agreed{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} accepted your terms: the loan of {CURRENCY_LONG} is made.
+STR_DEBT_ADVICE_OFFER_DECLINED                                  :{BIG_FONT}{BLACK}Loan Declined{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} declined your terms for a loan of {CURRENCY_LONG}.
+STR_DEBT_ADVICE_OWN_OFFER_LAPSED                                :{BIG_FONT}{BLACK}No Answer{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} let your proposal of a loan of {CURRENCY_LONG} lapse.
+STR_DEBT_ADVICE_OFFER_LAPSED                                    :{BIG_FONT}{BLACK}Loan Proposal Lapsed{}{}{NORMAL_FONT}{BLACK}You did not answer {RAW_STRING}'s proposal of a loan of {CURRENCY_LONG}: it lapsed.
+STR_DEBT_ADVICE_BORROWER_MISSED                                 :{BIG_FONT}{BLACK}Your Borrower Missed a Payment{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not pay {CURRENCY_LONG} due on your loan. Once it is {NUM} months overdue you seize the shares it pledged.
+STR_DEBT_ADVICE_PLEDGE_SEIZED                                   :{BIG_FONT}{BLACK}Your Pledged Shares Seized!{}{}{NORMAL_FONT}{BLACK}A creditor seized {COMMA} shares of {RAW_STRING} you had pledged: they go to auction, and the proceeds pay your debt.
+STR_DEBT_ADVICE_COLLATERAL_TAKEN                                :{BIG_FONT}{BLACK}Collateral Taken{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} took {COMMA} of your shares of {RAW_STRING} for the loan you did not repay.
+STR_DEBT_ADVICE_COLLATERAL_KEPT                                 :{BIG_FONT}{BLACK}Collateral Kept{}{}{NORMAL_FONT}{BLACK}You took {COMMA} shares of {RAW_STRING} from {RAW_STRING}, which defaulted on your loan.
+STR_DEBT_ADVICE_AUCTION_WON                                     :{BIG_FONT}{BLACK}Auction Won!{}{}{NORMAL_FONT}{BLACK}You won {COMMA} shares of {RAW_STRING} for {CURRENCY_LONG}.
+STR_TENDER_ADVICE_OUTBID                                        :{BIG_FONT}{BLACK}Your Offer Is Outbid!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, above your {RAW_STRING}. Raise your offer ({NUM} raise{P "" s} left), or withdraw it for {CURRENCY_LONG}; outbid at the close it costs as much.
+STR_TENDER_ADVICE_YOU_WON                                       :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Succeeded!{}{}{NORMAL_FONT}{BLACK}You bought {NUM} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now hold {RAW_STRING}. With more than {NUM}% you may merge it into your company.
+STR_TENDER_ADVICE_TARGET_LOST                                   :{BIG_FONT}{BLACK}{RAW_STRING} Won Its Bid for Your Company{}{}{NORMAL_FONT}{BLACK}It bought {NUM} shares and now holds {RAW_STRING}. Above half it may merge your company: your founder's shares would be bought out into your fortune.
+STR_TENDER_ADVICE_YOU_FAILED                                    :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Failed{}{}{NORMAL_FONT}{BLACK}{NUM} shares were tendered, too few to take you above {RAW_STRING}: nothing was bought. It cost {CURRENCY_LONG}, and you wait {RAW_STRING} before bidding for it again.
+STR_TENDER_ADVICE_TARGET_SAFE                                   :{BIG_FONT}{BLACK}The Bid for Your Company Failed{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer closed with {NUM} shares tendered, too few for its condition: nothing was bought.
+STR_TENDER_ADVICE_YOU_OUTBID                                    :{BIG_FONT}{BLACK}Outbid at the Close{}{}{NORMAL_FONT}{BLACK}A rival's better offer for {RAW_STRING} succeeded; yours bought nothing. It cost {CURRENCY_LONG}, and you wait {RAW_STRING} before bidding for it again.
+STR_BANKING_BANK_COLUMN_TOOLTIP                                 :{BLACK}{RAW_STRING}
+STR_AUCTIONS_NOT_OFFERED_YET                                    :the liquidator offers the company to the rivals one at a time, and has not offered it to you yet.
+STR_COMPANY_LOANS_COLUMN_OFFERS_WITH                            :Offers: with
+STR_COMPANY_LOANS_COLUMN_LOANS_WITH                             :Loans: with
 ##### MAGNATE END

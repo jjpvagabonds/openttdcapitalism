@@ -100,6 +100,21 @@ bool IsTenderConditionReachable(ShareCount held, ShareCount sought, ShareCount t
 }
 
 /**
+ * Get the shares a bidder must buy to meet a condition: the fewest that take its holding above the
+ * condition's share of the target (MeetsTenderCondition()).
+ * @param held The bidder's holding now.
+ * @param total_shares The target's shares outstanding.
+ * @param condition The condition; zero asks for any holding at all.
+ * @return The shares; zero when the holding meets the condition already (or there are no shares).
+ */
+ShareCount GetTenderSharesForCondition(ShareCount held, ShareCount total_shares, BasisPoints condition)
+{
+	if (total_shares <= 0) return ShareCount{0};
+	const int64_t needed = condition <= 0 ? 1 : MulDivSaturating(total_shares.base(), condition.base(), BASIS_POINTS_PER_UNIT, Rounding::Down) + 1;
+	return ShareCount{std::max<int64_t>(needed - held.base(), 0)};
+}
+
+/**
  * Get how much more than the market price the public holds out for: loyal to a company that pays a
  * reliable dividend, eager to sell one whose rating is poor.
  * @param dividend_bonus What the target's dividend record adds to its multiple.
@@ -146,6 +161,19 @@ TenderAcceptanceEstimate EstimatePublicAcceptance(const TenderAcceptanceInputs &
 BasisPoints GetPublicAcceptance(const TenderAcceptanceInputs &inputs)
 {
 	return EstimatePublicAcceptance(inputs).expected;
+}
+
+/**
+ * Get the lowest price at which the public is expected to tender all it ever tenders (#TENDER_ACCEPTANCE_MAX):
+ * a bidder that pays more buys no more acceptance, only a better chance against the noise of the close and
+ * against rival offers.
+ * @param reservation_price The price the public weighs an offer against (TenderAcceptanceEstimate::reservation_price).
+ * @return The price; the premium over the reservation price that the acceptance's ceiling needs, rounded up.
+ */
+SharePrice GetTenderFullAcceptancePrice(SharePrice reservation_price)
+{
+	const int64_t premium = MulDivSaturating(TENDER_ACCEPTANCE_MAX.base() - TENDER_ACCEPTANCE_BASE.base(), BASIS_POINTS_PER_UNIT, TENDER_ACCEPTANCE_PER_PREMIUM.base(), Rounding::Up);
+	return ClampSharePrice(ScaleSharePrice(reservation_price, BasisPoints{static_cast<int32_t>(BASIS_POINTS_FULL.base() + premium)}, Rounding::Up));
 }
 
 /**

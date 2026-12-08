@@ -19,6 +19,8 @@
 #include "../company_func.h"
 #include "../core/geometry_func.hpp"
 #include "../core/string_consumer.hpp"
+#include "../dropdown_func.h"
+#include "../dropdown_type.h"
 #include "../gfx_func.h"
 #include "../querystring_gui.h"
 #include "../slider_func.h"
@@ -43,6 +45,10 @@ static constexpr uint16_t ORDER_AMOUNT_CHARS = 20;
 static constexpr int ORDER_PRICE_DECIMALS = 2;
 /** Lines of text the verdict has room for. */
 static constexpr uint ORDER_VERDICT_LINES = 2;
+
+static_assert(WID_CO_SEL_OPTION_5 - WID_CO_SEL_OPTION_0 + 1 == CORPORATE_ORDER_MAX_OPTIONS);
+static_assert(WID_CO_OPTION_LABEL_5 - WID_CO_OPTION_LABEL_0 + 1 == CORPORATE_ORDER_MAX_OPTIONS);
+static_assert(WID_CO_OPTION_5 - WID_CO_OPTION_0 + 1 == CORPORATE_ORDER_MAX_OPTIONS);
 
 int64_t CorporateOrder::GetDefaultAmount(const CorporateOrderRange &range) const
 {
@@ -70,6 +76,7 @@ struct CorporateOrderWindow : Window {
 	bool amount_valid = true; ///< Whether the typed amount could be read.
 	CorporateOrderRange range{}; ///< The amounts accepted now.
 	CorporateOrderQuote quote{}; ///< The quote of the amount.
+	std::vector<CorporateOrderOption> options{}; ///< The choices besides the amount, with the choice made.
 	std::string description{}; ///< What the order does.
 	std::optional<int> pending{}; ///< The most thorough invalidation not yet applied (#CorporateInvalidation): several in a tick quote once.
 	QueryString amount_editbox; ///< The typed amount.
@@ -92,15 +99,38 @@ struct CorporateOrderWindow : Window {
 		this->querystrings[WID_CO_AMOUNT] = &this->amount_editbox;
 
 		this->range = this->order->GetRange();
+		this->options = this->order->GetOptions();
 		this->amount = this->order->GetDefaultAmount(this->range);
 		this->UpdateEditbox();
 		this->Requote(CI_CHANGED);
 
 		this->CreateNestedTree();
 		this->GetWidget<NWidgetStacked>(WID_CO_SEL_AMOUNT)->SetDisplayedPlane(this->kind == CorporateAmountKind::None ? SZSP_NONE : 0);
+		this->SetupOptionRows();
 		this->FinishInitNested(0);
 		if (this->kind != CorporateAmountKind::None) this->SetFocusedWidget(WID_CO_AMOUNT);
 		this->UpdateConfirm();
+	}
+
+	/** Show a row for each option the order offers, and hide the others. */
+	void SetupOptionRows()
+	{
+		for (size_t i = 0; i < CORPORATE_ORDER_MAX_OPTIONS; i++) {
+			this->GetWidget<NWidgetStacked>(WID_CO_SEL_OPTION_0 + static_cast<WidgetID>(i))->SetDisplayedPlane(i < this->options.size() ? 0 : SZSP_NONE);
+		}
+	}
+
+	/**
+	 * Get the option of a widget of an option row.
+	 * @param widget The widget.
+	 * @param first The first widget of its kind (label or dropdown).
+	 * @return The option, or nullptr when the widget is not of that kind or its row is hidden.
+	 */
+	const CorporateOrderOption *GetOption(WidgetID widget, WidgetID first) const
+	{
+		if (widget < first || widget >= first + static_cast<WidgetID>(CORPORATE_ORDER_MAX_OPTIONS)) return nullptr;
+		const size_t index = widget - first;
+		return index < this->options.size() ? &this->options[index] : nullptr;
 	}
 
 	/** Write the amount into the editbox, in the player's currency where it is money. */
@@ -204,7 +234,12 @@ struct CorporateOrderWindow : Window {
 			case WID_CO_AMOUNT_LABEL: return this->order->GetAmountLabel();
 			case WID_CO_RANGE: return this->order->GetRangeText(this->range);
 			case WID_CO_CONFIRM: return this->order->GetConfirmLabel();
-			default: return this->Window::GetWidgetString(widget, stringid);
+			default:
+				if (const CorporateOrderOption *option = this->GetOption(widget, WID_CO_OPTION_LABEL_0); option != nullptr) return option->label;
+				if (const CorporateOrderOption *option = this->GetOption(widget, WID_CO_OPTION_0); option != nullptr) {
+					return option->choices.empty() ? std::string{} : option->choices[std::clamp<int>(option->selected, 0, static_cast<int>(option->choices.size()) - 1)];
+				}
+				return this->Window::GetWidgetString(widget, stringid);
 		}
 	}
 
@@ -229,7 +264,53 @@ struct CorporateOrderWindow : Window {
 			case WID_CO_RANGE:
 				size.height = std::max<uint>(size.height, GetCharacterHeight(FS_SMALL));
 				break;
+
+			default:
+				/* The labels of the options in one column, so their dropdowns line up. */
+				if (this->GetOption(widget, WID_CO_OPTION_LABEL_0) != nullptr) {
+					for (const CorporateOrderOption &option : this->options) size.width = std::max(size.width, GetStringBoundingBox(option.label).width);
+				}
+				break;
 		}
+	}
+
+	bool OnTooltip([[maybe_unused]] Point pt, WidgetID widget, TooltipCloseCondition close_cond) override
+	{
+		const CorporateOrderOption *option = this->GetOption(widget, WID_CO_OPTION_0);
+		if (option == nullptr) option = this->GetOption(widget, WID_CO_OPTION_LABEL_0);
+		if (option == nullptr || option->tooltip.empty()) return false;
+		GuiShowTooltips(this, GetEncodedString(STR_CORPORATE_ORDER_OPTION_TOOLTIP, option->tooltip), close_cond);
+		return true;
+	}
+
+	void OnDropdownSelect(WidgetID widget, int index, [[maybe_unused]] int click_result) override
+	{
+		if (this->GetOption(widget, WID_CO_OPTION_0) == nullptr) return;
+		this->order->SelectOption(widget - WID_CO_OPTION_0, index);
+		this->Reconsider(CI_CHANGED);
+	}
+
+	/**
+	 * Ask the order again for its range and options and quote again: a choice was made or the game changed.
+	 * @param invalidation Why (#CorporateInvalidation).
+	 */
+	void Reconsider(int invalidation)
+	{
+		const size_t shown = this->options.size();
+		this->range = this->order->GetRange();
+		this->options = this->order->GetOptions();
+		this->Requote(invalidation);
+		this->UpdateConfirm();
+		if (this->options.size() != shown) {
+			this->SetupOptionRows();
+			this->ReInit();
+			return;
+		}
+		if (this->OutgrewLayout()) {
+			this->ReInit();
+			return;
+		}
+		this->SetDirty();
 	}
 
 	void DrawWidget(const Rect &r, WidgetID widget) const override
@@ -271,6 +352,18 @@ struct CorporateOrderWindow : Window {
 
 			case WID_CO_CANCEL:
 				this->Close();
+				break;
+
+			default:
+				if (const CorporateOrderOption *option = this->GetOption(widget, WID_CO_OPTION_0); option != nullptr) {
+					DropDownList list;
+					uint width = 0;
+					for (size_t i = 0; i < option->choices.size(); i++) {
+						width = std::max(width, GetStringBoundingBox(option->choices[i]).width);
+						list.push_back(MakeDropDownListStringItem(std::string{option->choices[i]}, static_cast<int>(i)));
+					}
+					ShowDropDownList(this, std::move(list), option->selected, widget, width + WidgetDimensions::scaled.dropdowntext.Horizontal());
+				}
 				break;
 
 			case WID_CO_CONFIRM:
@@ -343,10 +436,13 @@ struct CorporateOrderWindow : Window {
 		if (this->pending.has_value()) {
 			const int invalidation = *this->pending;
 			this->pending.reset();
+			const size_t shown = this->options.size();
 			this->range = this->order->GetRange();
+			this->options = this->order->GetOptions();
 			this->Requote(invalidation);
 			this->UpdateConfirm();
-			if (this->OutgrewLayout()) {
+			if (this->options.size() != shown) this->SetupOptionRows();
+			if (this->options.size() != shown || this->OutgrewLayout()) {
 				this->ReInit();
 				return;
 			}
@@ -354,6 +450,34 @@ struct CorporateOrderWindow : Window {
 		this->DrawWidgets();
 	}
 };
+
+/**
+ * Make the option rows of the order dialog: per option a label and a dropdown, in a selection that hides
+ * the row when the order offers fewer options.
+ * @return The rows.
+ */
+static std::unique_ptr<NWidgetBase> MakeCorporateOrderOptionRows()
+{
+	auto rows = std::make_unique<NWidgetVertical>();
+	rows->SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0);
+	for (WidgetID i = 0; i < static_cast<WidgetID>(CORPORATE_ORDER_MAX_OPTIONS); i++) {
+		auto selection = std::make_unique<NWidgetStacked>(WID_CO_SEL_OPTION_0 + i);
+		auto row = std::make_unique<NWidgetHorizontal>();
+		row->SetPIP(0, WidgetDimensions::unscaled.hsep_wide, 0);
+		auto label = std::make_unique<NWidgetLeaf>(WWT_TEXT, INVALID_COLOUR, WID_CO_OPTION_LABEL_0 + i, WidgetData{}, STR_NULL);
+		label->SetTextStyle(TC_GOLD, FS_NORMAL);
+		label->SetAlignment(SA_LEFT | SA_VERT_CENTER);
+		label->SetFill(0, 1);
+		row->Add(std::move(label));
+		auto dropdown = std::make_unique<NWidgetLeaf>(WWT_DROPDOWN, COLOUR_GREY, WID_CO_OPTION_0 + i, WidgetData{}, STR_NULL);
+		dropdown->SetFill(1, 0);
+		dropdown->SetResize(1, 0);
+		row->Add(std::move(dropdown));
+		selection->Add(std::move(row));
+		rows->Add(std::move(selection));
+	}
+	return rows;
+}
 
 /** The widgets of the order dialog. */
 static constexpr std::initializer_list<NWidgetPart> _nested_corporate_order_widgets = {
@@ -374,6 +498,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_corporate_order_widg
 					NWidget(WWT_TEXT, INVALID_COLOUR, WID_CO_RANGE), SetTextStyle(TC_BLACK, FS_SMALL), SetFill(1, 0),
 				EndContainer(),
 			EndContainer(),
+			NWidgetFunction(MakeCorporateOrderOptionRows),
 			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CO_TERMS), SetFill(1, 0), SetToolTip(STR_CORPORATE_ORDER_TERMS_TOOLTIP),
 			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_CO_VERDICT), SetFill(1, 0),
 		EndContainer(),

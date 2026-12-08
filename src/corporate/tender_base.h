@@ -31,4 +31,8 @@ void RegisterTenderConsoleCommands();
 void AnnounceTenderEvent(const TenderEvent &event);
 void RemindTenderHolders();
 
+/** Number of sample items PostDealNewsSample() posts: the advice and news of deals between companies. */
+static constexpr uint DEAL_NEWS_SAMPLES = 4;
+void PostDealNewsSample(uint sample, CompanyID rival);
+
 #endif /* TENDER_BASE_H */

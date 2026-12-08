@@ -22,6 +22,7 @@
 #include "climate_type.h"
 #include "credit_type.h"
 #include "corporate_gui.h"
+#include "disclosure_func.h"
 #include "stock_type.h"
 
 /* Numbers as text. */
@@ -40,6 +41,11 @@ StringID GetSentimentLevelName(SentimentLevel level);
 StringID GetStockOrderDescription(StockOrder order);
 std::string GetSentimentText(CompanyID company);
 std::string GetCorporateDateString(TimerGameEconomy::Date date);
+std::string GetCorporateMonthsString(int months);
+std::string GetCorporateCompanyName(CompanyID company);
+std::string GetCorporateFigureString(const CompanyDisclosure &disclosure, Money amount);
+std::string GetCorporateShareFigureString(const CompanyDisclosure &disclosure, BasisPoints share);
+std::string GetChangeText(std::string before, std::string after);
 std::string GetCorporateGradeString(CreditGrade grade);
 TextColour GetCorporateGradeColour(CreditGrade grade);
 
@@ -163,8 +169,14 @@ PixelColour GetPublicShareholderColour();
 
 /* Price charts. */
 
+/** A horizontal line across a price chart at a price: an offer for the shares, in its bidder's colour. */
+struct PriceChartLine {
+	SharePrice price; ///< The price.
+	Colours colour; ///< The colour of its company.
+};
+
 Dimension GetStockPriceChartMinimalSize();
-void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour);
+void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour, std::span<const PriceChartLine> lines = {});
 
 /* Shareholder bars. */
 

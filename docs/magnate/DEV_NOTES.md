@@ -62,11 +62,13 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. It also writes the daily digest of the corporate state at desync debug level ≥ 1 (see "Multiplayer check"). |
 | `network/network_server.cpp` `NetworkServer_Tick()` | the sync packet is sent **before** the frame packet | Upstream sent the frame first. A client that polls faster than the two packets arrive (the headless client of `dev/multiplayer_check.sh`, whose null video driver never sleeps) played the checked frame before it learnt of the check, missed every check ("Missed frame for sync-test" at `net` level 1), never sent its first ack and was dropped after `max_join_time` ("processing map took too long"). Only the order changed; a GUI client, which reads the network once per tick, gets both packets before it plays the frame either way. `dev/multiplayer_check.sh` is the regression check: without the change its client never joins. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
-| `window_type.h` before `WC_INVALID` | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_CORPORATE_ORDER` (M2-D1: was `WC_STOCK_ORDER`), `WC_ECONOMIC_CLIMATE`, `WC_FOUNDERS_LEAGUE`, `WC_BANKING`, `WC_BALANCE_SHEET` | Window classes of the fork's windows (full rebuild). |
+| `window_type.h` before `WC_INVALID` | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_CORPORATE_ORDER` (M2-D1: was `WC_STOCK_ORDER`), `WC_ECONOMIC_CLIMATE`, `WC_FOUNDERS_LEAGUE`, `WC_BANKING`, `WC_BALANCE_SHEET`, `WC_TAKEOVERS`, `WC_COMPANY_LOANS`, `WC_AUCTIONS` (M2-D2) | Window classes of the fork's windows (full rebuild). |
+| `news_gui.cpp` `NewsWindow::OnClick()` default case (+ include) | `if (OpenCorporateNewsLink(this->ni->data.get())) break;` | A corporate news item opens the window it is about (`corporate_news.h`): its `NewsItem::data` is a `CorporateNewsLink`, the only other subclass of `NewsAllocatedData` than upstream's `CompanyNewsInformation`. |
+| `news_gui.cpp` `NewsItem::GetStatusText()` | `if (dynamic_cast<const CompanyNewsInformation *>(this->data.get()) != nullptr)` instead of `data != nullptr` | Upstream assumed any news data is a `CompanyNewsInformation`; the status bar's ticker read a `CorporateNewsLink` as one and crashed at random (when the ticker happened to show the item: wall-clock timing). |
 | `widgets/toolbar_widget.h` after `WID_TN_SWITCH_BAR` | `WID_TN_CORPORATE` | The Corporate button. After the switch bar, so upstream's widget numbers (which index two proc tables and the consecutive tooltip strings) do not move. |
 | `toolbar_gui.h` before `MTHK_SIGN_LIST` | `MTHK_CORPORATE` | Hotkey Ctrl+E (`hotkeys.cfg` name `corporate`); the values are not saved. |
 | `toolbar_gui.cpp` (12 lines) | include; a lambda each in `_toolbar_button_procs` and `_menu_clicked_procs` (+ `nullptr` for the switch bar); the sprite (`SPR_IMG_BUY_LAND`); the tooltip; `arrange_all`; the graphs menu of split toolbars (`AppendCorporateToolbarMenu`) and its click (`HandleCorporateToolbarMenu`); disabled while the corporate layer is off; the hotkey (case + definition) | See "GUI recipes". The scenario editor's toolbar is untouched: it has no companies. |
-| `widgets/CMakeLists.txt` | `stock_widget.h`, `climate_widget.h`, `banking_widget.h`, `corporate_widget.h` | Widget enums of fork windows are also scanned into the script API's `ScriptWindow`: their prefixes must not clash with upstream's (`WID_BS_` is upstream's build station; the balance sheet uses `WID_BSH_`). |
+| `widgets/CMakeLists.txt` | `stock_widget.h`, `climate_widget.h`, `banking_widget.h`, `corporate_widget.h`, `deal_widget.h` | Widget enums of fork windows are also scanned into the script API's `ScriptWindow`: their prefixes must not clash with upstream's (`WID_BS_` is upstream's build station; the balance sheet uses `WID_BSH_`). |
 | `timer/timer_game_common.h` | `Priority::CORPORATE` | Last priority, see "Timing" below. |
 | `saveload/saveload.cpp` | `_corporate_chunk_handlers` (extern + last table entry) | Last, so `PLYR` (companies) is loaded before fork chunks. |
 | `settings.cpp` (2 lists), `settings_table.cpp/.h`, `settings_type.h` (include + member), `table/settings/CMakeLists.txt` | settings table | `GenericSettingTables()` = config file + lookup by name (GUI, console); `GetSaveLoadSettingTable()` = savegame `PATS`. |
@@ -720,7 +722,8 @@ advance, appetite and grade factors, ceiling, other debt, line, limit —, drawn
 `BankRate` now — base, margin, spread, floor —, the rate charged this month, the monthly interest,
 `BankCovenantStatus` with headroom in grades and in net debt, review and due months and dates,
 called), `QuoteBankAction()`, `PreviewBankAction()` (after: drawn, total debt, available, monthly
-interest of every facility, grade and score of the review, arrears, a call it provokes),
+interest of every facility, grade and score of the review, arrears, a call it provokes, and since M2-D2
+every bank's covenants with their headroom, `covenants_after`),
 `GetBankActionRange()` (whole steps; empty with the reason), `GetBankRefusalReason()` (a sentence with
 the bank's own rules), `GetLenderNameString()`. `credit_func.h`: `GetCompanyBalanceSheet()`,
 `GetBalanceSheetSummary()`, `GetCreditRating()`, `GetCompanyCreditGrade()`,
@@ -748,6 +751,25 @@ liquidation, auctions, a sale, a winding-up; the local company reads the advice 
 and once when it falls into distress without arrears (`AdviseInsolvencyDistress()`, monthly; said again
 only after it was out of distress; local display state). Everything stays display: triggers are game
 state and dates.
+
+**News of deals between companies** (M2-D2; `tender_news.cpp`, `debt_news.cpp`, `insolvency_news.cpp`,
+`bank_news.cpp`). Every item of the corporate layer now **opens the window it is about when clicked**
+(`AddCorporateNewsItem()`, `corporate_news.h`): tender items the target's shares window; loan offers, requests,
+answers and lapses the loans window with the offer selected; auctions, seizures, a liquidation's sale and its
+auctions the auctions window (a selected lot); arrears, calls, line cuts, ratings, bond maturities and the
+court's steps the company's banking window. Tenders: the newspaper reports a launch, a rival offer, a raise, a
+success, a failure and a withdrawal to everyone **but the parties**; the target's owner gets advice at a launch,
+a rival offer and a raise (the stakes, the close, the defences), and the result (lost: the bidder's stake;
+safe: what was tendered); a bidder that a rival outbids is advised at once (raise or withdraw, what withdrawing
+costs), and at the close what it won (the stake, the merger it may now make) or what failing or being outbid
+cost and how long it waits; holders as before (at a launch or rival offer, and a month before the close).
+Loans: an offer or a request addressed to the local company is advice with all its terms and its lapse date
+(click: the loans window with it selected and evaluated), again **a fortnight before it lapses**
+(`RemindLoanOffersLapsing()`, daily, `COMPANY_LOAN_REMINDER_DAYS`); the proposer hears that its proposal was
+accepted, declined or lapsed; a lender that its borrower missed a payment (and when it may seize); a pledgor
+that its shares were seized (or kept); a lender that it kept a defaulter's shares. Auctions: opened, won by a
+rival, sold to the public are public news; the local company's win is advice. Dates in all of them use
+`GetCorporateDateString()` (wallclock: "in 3 minutes").
 
 **Debt is debt everywhere** — every consumer of upstream's loan was found by `git grep current_loan`:
 upstream's company value, hostile takeover price and performance rating (tagged hooks), the stock
@@ -982,7 +1004,19 @@ collateral, in default), `QuoteCompanyLoanAction()`, `PreviewCompanyLoanAction()
 stake, reserve, close, number of bids, own bid, whether the viewer may bid the reserve);
 `GetDebtMaturityLadder()` (overdue, revolving, by year: banks/bonds/loans and, since M2-D1, the
 installments of a restructured loan, spread by `GetRestructuredPrincipalByYear()`; `GetTotal()` per year);
-`GetCompanyDebtClaims()`.
+`GetCompanyDebtClaims()`. Added for the deal windows (M2-D2, `company_loan_query.cpp`, `auction_query.cpp`):
+`GetCompanyLoanTermsOnOffer()` (what a loan may be now: principal from the smallest to the lender's cash, an
+outsider's request seeing that cash coarsely; the rate band; `COMPANY_LOAN_USUAL_TERMS` and
+`COMPANY_LOAN_USUAL_MARGINS`, the dialog's choices; the borrower's free holdings the viewer may see, in full
+and in half; the lapse date), `EvaluateCompanyLoan()` (interest a month and over the term, the borrower's
+cheapest bank for as much, the security's value and stake, what the collateral brings on a default — pure
+`GetCompanyLoanCollateralRecovery()`, `GetCompanyLoanInterestOverTerm()` — the recovery at the borrower's
+grade and what is at risk), `GetCompanyLoanRepaymentRange()`, `PreviewAuctionBid()` (reserve, value, premium,
+cash after, stake and threshold before and after) and `GetAuctionResults(viewer)`. **The record of recent
+auctions** (`AuctionHouse::results`, the last `AUCTION_RESULTS_KEPT` = 16, saved in `CPAR`, dumped as `Debt
+loaded: auction result`): `DebtMarket::CloseAuction()` records every close (won, sold to the public,
+cancelled) with its bids, no longer sealed; a merger moves the record to the acquirer, a removal makes the
+company "a former company" (its number may be reused).
 For other systems: `GetPledgedShares()`, `GetCompanyLoanReceivablesValue()`,
 `GetCompanyInstrumentDebt()`/`Arrears()`, `AddDebtInstrumentsToAccounts()`,
 `TransferDebtInstruments()`, `SettleBoughtOutPledges()`, `GetMergerPledgeTerms()` and
@@ -1162,7 +1196,10 @@ possible, why filing is refused, what falls due soon, every restriction and unti
 claw-back, restructured debt); `PreviewRestructuring()` (per claim with the creditor named: swept,
 termed, converted, shares, written off; founder stake before/after; every holder's stake after; the
 new loan and its schedule; the claw-back and collateral expected; the settlement day);
-`GetCompaniesForSale(viewer)`; `GetRestructuredLoans()`; `QuoteInsolvencyAction()`;
+`GetCompaniesForSale(viewer)`; `GetCompanySaleTerms()` (M2-D2: the price, what the business is worth now
+part by part — `GoingConcernValue` from `InsolvencyCourt::GetGoingConcernValue()`, which `GetSalePrice()` now
+uses —, the price the court would ask now, the vehicles, the cash and debts left with the estate);
+`GetRestructuredLoans()`; `QuoteInsolvencyAction()`;
 `GetInsolvencyRefusalMessage/Reason/Name()`, `GetInsolvencyRungName()`. Added for the banking windows
 (M2-D1): `InsolvencyStatus::in_distress` (the court's own test, `InsolvencyCourt::IsInDistress()`, which
 `CheckFiling()` uses too), `next_grade_ceiling` and `grade_ceiling_rises` (the probation's ceiling with a
@@ -1319,7 +1356,17 @@ shares and tender, months left), `QuoteTenderAction()`, `PreviewTenderAction()` 
 financing breakdown — consideration, escrow added, fee, borrowed, the bank's limit, collateral counted,
 cash needed and available, closing day, failure cost — plus the acceptance, chance of success, stakes,
 the quoted price afterwards, the most each bank would lend, cash after), `GetTenderAcceptanceEstimate()`,
-`GetTenderDefenceCosts()`, `GetTenderHolderView()`, `GetTenderCooldownEnd()`. For other systems:
+`GetTenderDefenceCosts()`, `GetTenderHolderView()`, `GetTenderCooldownEnd()`. Added for the deal windows
+(M2-D2): `GetTenderBidRange()` (for a launch or a raise: the market price and fair value, the lowest price —
+the premium or the step over the best rival; a raise keeps its own price —, the price above which the public
+tenders no more, pure `GetTenderFullAcceptancePrice()`; the shares there are, the fewest and the step, those
+that give control, pure `GetTenderSharesForCondition()`; the stake now and the most a condition can ask),
+`GetTenderCooldowns()`, `GetTenderResults()`; `TenderOfferInfo::failure_cost`; `TenderPreview` premiums over
+market and fair value, and for a tender the proceeds if filled, the fill ratio and the expected proceeds.
+**The record of recent takeovers** (`TenderBook::results`, the last `TENDER_RESULTS_KEPT` = 12, saved in `CPTR`,
+dumped as `Tender loaded: result`): the shell records every end of an offer (succeeded, failed on its
+condition, outbid, withdrawn, void) from the settlement's events (`RecordResults()`); a removed company
+becomes "a former company". For other systems:
 `IsCompanyInTender()`, `GetTenderEscrow()`, `GetTenderCommittedCollateral()`, `VoidTenderBidsOf()`.
 
 **News and advice** (`tender_news.cpp`). Public: launched (price, premium, shares, condition, the close),
@@ -1622,6 +1669,13 @@ draws repaid in the same review; a bond's fee pushing the cash below the reserve
 | `balance_sheet_gui.cpp` | Balance sheet of one company (`WC_BALANCE_SHEET`, number = company), also from upstream's finance window |
 | `climate_gui.cpp` | Economy (`WC_ECONOMIC_CLIMATE`) |
 | `founders_league_gui.cpp` | Founders' league, the score (`WC_FOUNDERS_LEAGUE`) |
+| `deal_gui.h` | The parts of the deal windows: the shares window's tender panel (`SharesTenderView`, `BuildSharesTenderView()`), shared texts (`GetTenderConditionText()`, `GetTenderOutcomeText()`, `GetLoanSecurityText()`, `AddCompanyLoanEvaluation()`) and the `Show…OrderWindow()` of every deal order |
+| `tender_panel_gui.cpp`, `tender_order_gui.cpp` | The tender panel (the contest, the offers, the viewer's position: its holding, its own offer, or the owner's defences); launch/raise, tender/take back, withdraw |
+| `takeover_gui.cpp` | Takeovers (`WC_TAKEOVERS`, number 0): open offers, recent results, the viewer's waiting periods |
+| `company_loans_gui.cpp`, `company_loan_order_gui.cpp` | Loans between companies (`WC_COMPANY_LOANS`, number 0: the local company's): offers received and made, loans both ways, what the selected one means; offer/request, accept, repay (decline and withdraw post at once) |
+| `banking_collateral_gui.cpp`, `collateral_order_gui.cpp` | The banking window's Collateral tab (holdings: held, pledged, free; every pledge: to whom, for which debt, worth, lending value, owed, state); pledge, release |
+| `auction_gui.cpp`, `auction_order_gui.cpp` | Auctions and sales (`WC_AUCTIONS`, number 0): lots, companies for sale, past auctions the viewer took part in; bid/withdraw, buy a company |
+| `corporate_news.h/.cpp`, `corporate_news_gui.cpp` | Clickable news: `AddCorporateNewsItem(text, type, window, company, subject)`; `OpenCorporateNewsLink()` opens the window (hook in `news_gui.cpp`) |
 | `corporate_gui_console.cpp` | Console command `corporate`: `open`, `close`, `view`, `found`, `rename`, `give`, `tour` (`corporate` alone prints the usage) |
 
 **Window skeleton.** Copy `climate_gui.cpp` for a small window, `stock_exchange_gui.cpp` for a
@@ -1682,6 +1736,8 @@ sortable list, `company_shares_gui.cpp` for a window per company with buttons.
 | `stock.cpp` `InvalidateStockWindows()` | each daily price step (exchange open), month, quarter, year; every executed action; a company created, merged or removed | `WC_STOCK_EXCHANGE`, `WC_COMPANY_SHARES`, `WC_CORPORATE_ORDER`, `WC_FOUNDERS_LEAGUE` |
 | `bank.cpp` `InvalidateCreditWindows(data)` | every bank, debt and court settlement (`ApplyBankSettlement()`, `ApplyDebtSettlement()`, `ApplyInsolvencySettlement()`), the quarter's reviews, a company removed (`CI_CHANGED`); every day's accrual (`CI_DAY`); upstream's loan commands (`CorporateOnLoanChanged()`) | `WC_BANKING`, `WC_BALANCE_SHEET`, `WC_CORPORATE_ORDER` (and repaints `WC_FINANCES`) |
 | `climate.cpp` `AdvanceClimate()` | monthly | `WC_ECONOMIC_CLIMATE` (the exchange's climate strip follows with the stock month) |
+| `stock.cpp` `InvalidateStockWindows()`, `tender.cpp` `InvalidateTenderWindows()` | as above; every tender settlement | also `WC_TAKEOVERS` (M2-D2) |
+| `bank.cpp` `InvalidateCreditWindows(data)` | as above | also `WC_COMPANY_LOANS`, `WC_AUCTIONS` (M2-D2; they coalesce like the banking window) |
 
 A new system adds an `Invalidate…Windows()` to its shell, called where its state changes, and
 `InvalidateWindowClassesData()` for each class of its windows. The data says what changed
@@ -1710,6 +1766,16 @@ player's currency; month names (daily series) or years (monthly) on the time axi
 reference line (today's fair value); a young listing fills the right-hand part only. Reuse it for
 any series of prices.
 
+**Order dialog options** (M2-D2). Besides its amount an order may offer up to `CORPORATE_ORDER_MAX_OPTIONS`
+(6) choices, shown as rows of a label and a dropdown under the amount: `GetOptions()` returns them (label,
+tooltip, the choices as text, the choice made) and `SelectOption(option, choice)` records a choice; the dialog
+asks for the range, the options and the quote again after every choice and every invalidation (a counterparty
+may be gone), and lays out again when the number of options changes. The order keeps its choices and builds
+them from its system's queries (the companies, the rate band, the usual terms, the holdings, the banks that
+lend against shares, the shares a bid may seek). Examples: a tender bid (price as the amount; shares sought,
+condition, financing bank, part of the bank's limit borrowed), a loan proposal (principal; counterparty, rate,
+term, security, what happens to it on a default), a pledge (shares; holding, bank).
+
 **Order dialog pattern** (`corporate_order_gui.h`; M2-D1 made M1's stock dialog generic): one
 window for every system; a system's GUI implements `CorporateOrder` over its queries and opens it with
 `ShowCorporateOrderWindow(parent, std::make_unique<MyOrder>(…))` (one dialog at a time; it closes with
@@ -1729,6 +1795,34 @@ exchange's orders are `StockCorporateOrder` (`stock_order_gui.cpp`: a `StockOrde
 `_stock_order_texts`, its description in `GetStockOrderDescription()`); the credit orders are in
 `banking_order_gui.cpp` and `insolvency_order_gui.cpp`. A new order: a class, its strings, a `Show…()`.
 
+**What a viewer may see** (M2-D2; `disclosure_func.h`, the one rule): `GetCompanyDisclosure(viewer, company)`
+gives `Own`, `Insider` (a stake of `DISCLOSURE_INSIDER_LEVEL`, 10 %, GAME_PLAN §5.2) or `Outsider` (anyone else,
+spectators too). The company and insiders see everything. An outsider sees **public** facts exactly (name,
+listing, a listed company's market data and published accounts — price, value, earnings, book value, dividends,
+retained profits —, disclosed stakes of 5 %+, the grade and its date, announced events: arrears and their
+amount, the court's rung and deadlines, a call, offers, auctions, a sale and its price; bonds outstanding;
+the league), **coarse** figures (`GetCoarseMoney()`: two significant digits, shares to whole percent; drawn
+"~£1,200,000" by `GetCorporateFigureString()`/`GetCorporateShareFigureString()`, and exact below £100): the
+balance sheet's totals, what it owes each bank, what falls due, an unlisted company's value and accounts, the
+undisclosed stakes lumped together; and nothing **private**: the score and components and their levers, the
+banks' limits, build-up, covenants and headroom, the bonds it could issue, loans between companies, pledges,
+the court's plan, distress before arrears. Applied in the shares window (unlisted figures, the register), the
+exchange (an unlisted company's value), the banking window (summary, Rating, Banks, Bonds, Maturities,
+Collateral, Distress, footer) and the balance sheet. Display policy only: no game state reads it.
+
+**Dates** (M2-D2 replaces the note below): `GetCorporateDateString()` is upstream's way of showing a day of the
+economy: "Mar 1955" in calendar timekeeping, "in 3 minutes" / "2 minutes ago" in wallclock timekeeping (an
+economy month is a minute; the calendar may stand still); `GetCorporateMonthsString()` is
+`{UNITS_MONTHS_OR_MINUTES}`. Strings embed them as `{RAW_STRING}`, so write "closes {RAW_STRING}" or "due
+{RAW_STRING}", never "on {RAW_STRING}". The news items that used `{DATE_SHORT}` use it too. Durations of rules in
+older strings ("{NUM} months") were left alone.
+
+**Clickable advice** (M2-D2): post every news item of the corporate layer with `AddCorporateNewsItem()`, naming
+the window it opens (`CorporateNewsWindow`: shares, banking, takeovers, loans, auctions) and a company or a
+subject to select (an offer, an auction). `ShowCompanyLoansWindow(select)` and `ShowAuctionsWindow(select)`
+select in an open window too. `NewsItem::data` must never be read as `CompanyNewsInformation` unless it is one
+(see "Traps").
+
 **Tables and panels** (for the next windows of lists and reports). `CorporateTable`: a header row
 (titles in black, a rule) and rows of cells (`CorporateCell`: text and colour; labels `TC_GOLD`, figures
 `TC_WHITE`, problems orange or red); the first column is left-aligned and takes the space the others
@@ -1742,19 +1836,22 @@ panel is a whole tab in one `WWT_EMPTY`. Build them from queries once per invali
 
 **Tabs** (`banking_gui.cpp`): text buttons over an `NWID_SELECTION` of panels, the shown one lowered; a
 stacked widget takes the size of its largest plane, so the content widgets of the other tabs ask for
-no size (`GetWidgetTab()`) and the window is laid out again on a switch: it fits the tab shown. A tab
+no size (`GetWidgetTab()`) and the window is laid out again on a switch: it fits the tab shown in height,
+and since M2-D2 keeps its width (the summary asks for the widest tab's width, `GetWidestTab()`). The banks'
+characters moved into their columns' tooltips, so the Banks tab fits 1080 lines at 200 % (about 910). A tab
 that only matters sometimes (Distress) sits in a selection of its own and is the tab a window opens on
 while it matters. Buttons of a company's own orders sit in selections shown for its owner only; a
 disabled one says why in `OnTooltip()` (`STR_BANKING_TOOLTIP_REFUSED`).
 
 **Reaching windows**: the Corporate menu has Banking (the local company's; shaded for a spectator and
-while banking is off) after a divider: the credit block, where the next windows (deals between
-companies) belong. Another company's banking opens from its shares window ("Banking" in the chart row);
-a company's balance sheet from its banking window and from upstream's finance window.
+while banking is off) after a divider, then after another divider the deals: Takeovers (shaded while the
+exchange is closed), Loans between companies ("(2 awaiting your answer)" while offers wait; shaded for a
+spectator and while banking is off) and Auctions and sales. Another company's banking opens from its shares
+window ("Banking" in the chart row); a company's balance sheet from its banking window and from upstream's
+finance window. The tender panel opens in the target's shares window (offers listed in Takeovers open it;
+"Tender offer" / "Raise offer" in the trade row launches); the defences' buttons open the capital orders.
 
-**Dates** of dues are economy dates shown as month and year (`GetCorporateDateString()`, `{DATE_SHORT}`
-in news): every due falls on the first of a month. In wallclock timekeeping the economy's months are
-not the calendar's; the text then still names an economy month (not checked further).
+**Dates** of dues: see "Dates" above (M2-D2).
 
 **Visual verification** (GUI code that was never rendered is wrong in ways the source does not show):
 
@@ -1772,6 +1869,25 @@ sh dev/banking_scenario.sh  # ~30 s headless: build/banking_scenario/{healthy,ar
 sh dev/gui_screens.sh build/banking_scenario/court.sav build/shots/court 100 banking            # banking tour
 sh dev/gui_screens.sh build/banking_scenario/court.sav build/shots/court_200 200 banking 2560,1440
 ```
+**Staging deals** (`dev/deal_scenario.sh`, from `banking_scenario`'s `healthy.sav`, about a minute):
+month by month, each run from the middle of a month to the middle of the next with its orders on the first
+between, the human company 1 and the AIs act through the console (the money cheat for rich founders,
+`corporate drain` for companies that spend everything); the script then loads every month's save at debug
+level 2 and picks the first that shows what each save is for: `target.sav` (company 1 the target of a
+contested offer, company 12 over 25 % on its register), `bidder.sav` (company 1 bidding against company 14 for
+company 5, financed by Meridian Capital), `loans.sav` (offers received and made, loans both ways, one secured
+by 1,000 shares of company 12), `auction.sav` (a pledged holding, company 10's seized shares at auction, company
+7 for sale after a filing and a default on probation). Prints DEAL SCENARIO OK. Timing is found, not assumed:
+if a change of the economy moves a month, the picker still finds the save or says which is missing.
+`sh dev/gui_screens.sh build/deal_scenario/<save>.sav build/shots/<save> 100 deals` takes the deals tour
+(`AddDealTourSteps()`: the Corporate menu, the tender panel and every tender order the save allows, Takeovers,
+the loans window and its orders, the Collateral tab with pledge and release, a draw with the covenants
+afterwards, the auctions window with a bid and a purchase, an outsider's and an insider's banking, balance sheet
+and shares, the deal advice samples (`PostDealNewsSample()`), and the windows as a spectator); at 200 % pass
+`2560,1440`. `gui_crash_test.sh` runs `deals_<save>` (every deal window and order through four months),
+`deals_spectator`, `deals_rival`, `deals_gone` (a company for sale wound up under its buy dialog) and
+`deals_off`.
+
 **Staging credit states** (`dev/banking_scenario.sh`, from `gui.sav`): the human company first buys a
 business (tender offers and mergers of two AI companies: without vehicles there are no earnings, so no
 limits worth the name and no restructured loan), then borrows at the three banks and sells two bonds
@@ -1949,6 +2065,15 @@ reload during the game.
 * Strong types (`ShareCount`, `SharePrice`, `BasisPoints`) delete unary minus and `*`, `/` with their
   base type: write `BasisPoints{-x.base()}`, `shares.base() * 2`.
 * `printf`/`fprintf` are banned by `safeguards.h`; use `Debug(corporate, 0, …)` for temporary prints.
+* **News data**: `NewsItem::data` is any `NewsAllocatedData`; upstream's `GetStatusText()` cast it to
+  `CompanyNewsInformation` unchecked (fixed with a tagged hook). Never post news data elsewhere without
+  checking every reader. A crash that only the status bar's ticker triggers is timing-dependent: in a headless
+  run it shows as a random exit with `0xC0000409` (PowerShell) or 127 (Git Bash) and no `exit.sav`.
+* **The money cheat cannot push cash below zero** (a positive cost needs the money): to put a company in
+  arrears, borrow at a bank that collects (Union, Meridian) and `corporate drain` it, as the scenarios do.
+* **Scripting the scripts**: the Bash tool unescapes `\\` in heredocs passed to Python, so `\r\n` meant for a
+  shell `printf` becomes real CR LF characters; write such patches to a file with the Write tool first, and
+  open files with `newline=''` (Python on Windows otherwise writes CRLF).
 * **Unit tests cannot run code that formats company names** (`GetString(STR_COMPANY_NAME, …)`):
   without a language pack it does not return. Upstream's `DoAcquireCompany()` (its
   `CompanyNewsInformation`) does that, so a merger is verified headless, not in `openttd_test`. Fork
@@ -2003,7 +2128,8 @@ sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~
                                                        # versus save -> load in the middle, must end in identical states
                                                        # (tender offers open across the load in the middle since M2-C1)
 sh dev/tender_scenario.sh                              # TENDER SCENARIO OK; needs WrightAI in build/tender_scenario/ai
-sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK
+sh dev/deal_scenario.sh                                # DEAL SCENARIO OK (~1 min, needs banking_scenario's healthy.sav)
+sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK (needs the deal saves)
 sh dev/gui_screens.sh                                  # GUI SCREENS OK; look at build/gui_screens/screenshot/*.png
 sh dev/multiplayer_check.sh [seed]                     # MULTIPLAYER CHECK OK (~6 min, 127.0.0.1 only; needs the tender scenario's save): server + client,
                                                        # identical corporate state every day (see "Multiplayer check")

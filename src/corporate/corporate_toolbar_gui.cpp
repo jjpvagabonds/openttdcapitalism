@@ -17,12 +17,15 @@
 #include "../stdafx.h"
 #include "bank_func.h"
 #include "corporate_gui.h"
+#include "debt_func.h"
+#include "tender_func.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
 
 #include "../dropdown_func.h"
 #include "../settings_type.h"
+#include "../strings_func.h"
 
 #include "../table/strings.h"
 
@@ -36,8 +39,25 @@ enum CorporateMenuEntry : int {
 	CMN_STOCK_EXCHANGE = -101, ///< The stock exchange.
 	CMN_ECONOMY = -102, ///< The economic climate.
 	CMN_FOUNDERS_LEAGUE = -103, ///< The founders' league.
-	CMN_BANKING = -104, ///< The local company's banking (credit: banks, bonds, the court). Later credit windows (deals between companies) follow it.
+	CMN_BANKING = -104, ///< The local company's banking (credit: banks, bonds, the court).
+	CMN_TAKEOVERS = -105, ///< Deals between companies: tender offers, their results and the waiting periods.
+	CMN_COMPANY_LOANS = -106, ///< Deals between companies: the local company's loans between companies and their offers.
+	CMN_AUCTIONS = -107, ///< Deals between companies: auctions and companies for sale.
 };
+
+/**
+ * Count the offers and requests of loans that await the local company's answer, for the menu.
+ * @return The number; zero for a spectator.
+ */
+static uint CountLoanOffersAwaitingAnswer()
+{
+	if (!Company::IsValidID(_local_company)) return 0;
+	uint count = 0;
+	for (const LoanOfferInfo &info : GetLoanOffers(_local_company)) {
+		if (info.to == _local_company) count++;
+	}
+	return count;
+}
 
 /**
  * Check whether the Corporate menu has anything to show: the corporate layer is on in this game.
@@ -61,6 +81,13 @@ DropDownList GetCorporateToolbarMenu()
 	/* Credit: the local company's own finances; shaded for a spectator (another company's banking opens from its shares window) and while banking is off. */
 	list.push_back(MakeDropDownListDividerItem());
 	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_BANKING, CMN_BANKING, !IsBankingEnabled() || !Company::IsValidID(_local_company)));
+	/* Deals between companies: offers for control, loans, auctions; what awaits an answer says so in the menu. */
+	list.push_back(MakeDropDownListDividerItem());
+	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_TAKEOVERS, CMN_TAKEOVERS, !AreTenderOffersEnabled()));
+	const uint waiting = CountLoanOffersAwaitingAnswer();
+	list.push_back(MakeDropDownListStringItem(waiting > 0 ? GetString(STR_CORPORATE_MENU_COMPANY_LOANS_WAITING, waiting) : GetString(STR_CORPORATE_MENU_COMPANY_LOANS), CMN_COMPANY_LOANS,
+			!IsBankingEnabled() || !Company::IsValidID(_local_company)));
+	list.push_back(MakeDropDownListStringItem(STR_CORPORATE_MENU_AUCTIONS, CMN_AUCTIONS, !IsBankingEnabled()));
 	return list;
 }
 
@@ -96,6 +123,9 @@ bool HandleCorporateToolbarMenu(int index)
 		case CMN_ECONOMY: ShowEconomicClimateWindow(); return true;
 		case CMN_FOUNDERS_LEAGUE: ShowFoundersLeagueWindow(); return true;
 		case CMN_BANKING: if (IsBankingEnabled()) ShowBankingWindow(_local_company); return true;
+		case CMN_TAKEOVERS: ShowTakeoversWindow(); return true;
+		case CMN_COMPANY_LOANS: if (IsBankingEnabled() && Company::IsValidID(_local_company)) ShowCompanyLoansWindow(); return true;
+		case CMN_AUCTIONS: if (IsBankingEnabled()) ShowAuctionsWindow(); return true;
 		default: return false;
 	}
 }

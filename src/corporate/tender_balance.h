@@ -46,6 +46,8 @@ static constexpr uint TENDER_ANSWER_MONTHS = 2;
 static constexpr uint TENDER_CONTEST_MAX_MONTHS = 6;
 /** Months a bidder whose offer failed (condition, outbid, withdrawn) waits before it may bid for the same target again (a year). */
 static constexpr uint TENDER_COOLDOWN_MONTHS = 12;
+/** How many ended offers the record of recent takeovers keeps (the Takeovers window lists them), newest first. */
+static constexpr size_t TENDER_RESULTS_KEPT = 12;
 
 /* Costs. */
 

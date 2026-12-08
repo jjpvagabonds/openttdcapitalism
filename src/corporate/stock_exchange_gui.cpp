@@ -89,7 +89,8 @@ static std::string GetStockExchangeCell(const StockExchangeRow &row, StockExchan
 		case StockExchangeColumn::Status: return GetString(quote.listed ? STR_STOCK_EXCHANGE_LISTED : STR_STOCK_EXCHANGE_PRIVATE);
 		case StockExchangeColumn::Price: return GetStockPriceString(quote.price);
 		case StockExchangeColumn::Change: return quote.listed ? GetCorporateChangeString(quote.day_change) : GetCorporateNotApplicableString();
-		case StockExchangeColumn::Value: return GetCorporateMoneyString(quote.market_cap);
+		/* A listed company's market value is public; a private company's value is its accounts', which an outsider sees coarsely. */
+		case StockExchangeColumn::Value: return quote.listed ? GetCorporateMoneyString(quote.market_cap) : GetCorporateFigureString(GetCompanyDisclosure(viewer, row.company), quote.market_cap);
 		case StockExchangeColumn::PriceEarnings: return quote.listed && quote.price_earnings > 0 ? GetCorporateMultipleString(quote.price_earnings) : GetCorporateNotApplicableString();
 		case StockExchangeColumn::Yield: return quote.dividend_per_share > 0 ? GetCorporatePercentString(quote.dividend_yield) : GetCorporateNotApplicableString();
 		case StockExchangeColumn::Founder: return GetCorporatePercentString(row.founder_stake);

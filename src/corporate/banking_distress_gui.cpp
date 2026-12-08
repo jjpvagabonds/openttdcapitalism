@@ -230,6 +230,13 @@ void BuildDistressPanel(BankingView &view, bool with_preview)
 	}
 
 	AddDistressStatus(panel, s);
+	if (!view.disclosure.IsFull()) {
+		/* The rung and its deadline are announced; the creditors' claims and the court's plan are the company's and its insiders' business. */
+		view.has_preview = false;
+		view.file_refusal = GetString(STR_BANKING_ONLY_OWNER, view.company);
+		panel.AddText(GetString(STR_BANKING_PRIVATE_NOTE, view.company, GetStockStakeThreshold(StakeLevel::Insider).base() / BASIS_POINTS_PER_PERCENT), TC_BLACK, FS_SMALL);
+		return;
+	}
 	AddArrears(panel, view);
 
 	/* What the court would do: in proceedings its settlement, before them a filing (in arrears, or in distress). */

@@ -114,6 +114,21 @@ struct RestructuringInputs {
 	bool exchange_open = true; ///< Whether shares can be issued at all (the stock exchange is open).
 };
 
+/** What the business of a company in liquidation is worth as a whole, before the discount of a forced sale. Its cash and its debts stay with the estate. */
+struct GoingConcernValue {
+	Money vehicles = 0; ///< Its vehicles at what they would fetch.
+	Money receivables = 0; ///< Its loans to other companies at what they are worth.
+	Money holdings = 0; ///< Its shareholdings at the market.
+	Money annual_earnings = 0; ///< Its trailing earnings (none counted when negative).
+	Money earnings_value = 0; ///< What the earnings are worth at its multiple.
+
+	/**
+	 * Get the whole value.
+	 * @return The sum of the parts.
+	 */
+	Money GetTotal() const { return this->vehicles + this->receivables + this->holdings + this->earnings_value; }
+};
+
 /** What a restructuring does to one claim. owed = swept + termed + converted + written_off. */
 struct RestructuringClaimOutcome {
 	Money owed = 0; ///< What was owed.

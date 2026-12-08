@@ -110,6 +110,7 @@ public:
 	Money GetEquity(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const;
 	Money GetClawback(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const;
 	Money GetSalePrice(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const;
+	GoingConcernValue GetGoingConcernValue(CompanyID company, const InsolvencyModels &models, const InsolvencyEnvironment &env) const;
 
 	/* The ladder. */
 	InsolvencySettlement OpenRestructuring(CompanyID company, bool voluntary, const InsolvencyModels &models, const InsolvencyEnvironment &env, const CreditContext &context);

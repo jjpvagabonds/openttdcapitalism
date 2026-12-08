@@ -1366,6 +1366,115 @@ struct CPTCChunkHandler : ChunkHandler {
 	}
 };
 
+/** The revealed bids of a closed auction, as a list. */
+class SlAuctionResultBids : public DefaultSaveLoadHandler<SlAuctionResultBids, AuctionResult> {
+public:
+	/** Fields of one bid. */
+	static inline const SaveLoad description[] = {
+		SLEG_VAR("bidder", _sl_auction_bid.bidder, SLE_UINT8),
+		SLEG_VAR("amount", _sl_auction_bid.amount, SLE_INT64),
+		SLEG_VAR("placed", _sl_auction_bid.placed, SLE_INT32),
+	};
+	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
+
+	void Save(AuctionResult *result) const override
+	{
+		SlSetStructListLength(result->bids.size());
+		for (const AuctionBid &bid : result->bids) {
+			_sl_auction_bid = bid;
+			SlObject(nullptr, this->GetDescription());
+		}
+	}
+
+	void Load(AuctionResult *result) const override
+	{
+		const size_t count = SlGetStructListLength(MAX_COMPANIES);
+		for (size_t i = 0; i < count; i++) {
+			_sl_auction_bid = {};
+			SlObject(nullptr, this->GetLoadDescription());
+			if (_sl_auction_bid.bidder >= MAX_COMPANIES) SlErrorCorrupt("Invalid bid in CPAR");
+			result->bids.push_back(_sl_auction_bid);
+		}
+	}
+};
+
+/** Description of a closed auction in the record of recent auctions. */
+static const SaveLoad _auction_result_desc[] = {
+	SLE_VAR(AuctionResult, id, SLE_UINT32),
+	SLE_VAR(AuctionResult, reason, SLE_UINT8),
+	SLE_VARNAME(AuctionResult, asset.kind, "asset_kind", SLE_UINT8),
+	SLE_VARNAME(AuctionResult, asset.issuer, "asset_issuer", SLE_UINT8),
+	SLE_VARNAME(AuctionResult, asset.quantity, "asset_quantity", SLE_INT64),
+	SLE_VAR(AuctionResult, seller, SLE_UINT8),
+	SLE_VAR(AuctionResult, reserve, SLE_INT64),
+	SLE_VAR(AuctionResult, closed, SLE_INT32),
+	SLE_VAR(AuctionResult, winner, SLE_UINT8),
+	SLE_VAR(AuctionResult, price, SLE_INT64),
+	SLE_VAR(AuctionResult, cancelled, SLE_BOOL),
+	SLEG_STRUCTLIST("bids", SlAuctionResultBids),
+};
+
+/** The record of recent auctions: how the last ones closed. Absent from older savegames: the record starts empty. */
+struct CPARChunkHandler : ChunkHandler {
+	CPARChunkHandler() : ChunkHandler('CPAR', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_debt_market.auctions.results, _auction_result_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_auction_result_desc);
+		while (SlIterateArray() != -1) {
+			AuctionResult &result = _debt_market.auctions.results.emplace_back();
+			SlObject(&result, slt);
+			const bool seller_ok = result.seller == CompanyID::Invalid() || result.seller < MAX_COMPANIES;
+			const bool winner_ok = result.winner == CompanyID::Invalid() || result.winner < MAX_COMPANIES;
+			if (!seller_ok || !winner_ok || to_underlying(result.reason) >= to_underlying(AuctionReason::End) || _debt_market.auctions.results.size() > AUCTION_RESULTS_KEPT) {
+				SlErrorCorrupt("Invalid result in CPAR");
+			}
+		}
+	}
+};
+
+/** Description of the end of an offer in the record of recent takeovers. */
+static const SaveLoad _tender_result_desc[] = {
+	SLE_VAR(TenderResult, offer, SLE_UINT32),
+	SLE_VAR(TenderResult, kind, SLE_UINT8),
+	SLE_VAR(TenderResult, bidder, SLE_UINT8),
+	SLE_VAR(TenderResult, target, SLE_UINT8),
+	SLE_VAR(TenderResult, price, SLE_INT64),
+	SLE_VAR(TenderResult, bought, SLE_INT64),
+	SLE_VAR(TenderResult, tendered, SLE_INT64),
+	SLE_VAR(TenderResult, condition, SLE_INT32),
+	SLE_VAR(TenderResult, stake_after, SLE_INT32),
+	SLE_VAR(TenderResult, amount, SLE_INT64),
+	SLE_VAR(TenderResult, ended, SLE_INT32),
+};
+
+/** The record of recent takeovers: how the last offers ended. Absent from older savegames: the record starts empty. */
+struct CPTRChunkHandler : ChunkHandler {
+	CPTRChunkHandler() : ChunkHandler('CPTR', CH_TABLE) {}
+
+	void Save() const override
+	{
+		SaveDebtList(_tender_book.results, _tender_result_desc);
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_tender_result_desc);
+		while (SlIterateArray() != -1) {
+			TenderResult &result = _tender_book.results.emplace_back();
+			SlObject(&result, slt);
+			const bool bidder_ok = result.bidder == CompanyID::Invalid() || result.bidder < MAX_COMPANIES;
+			const bool target_ok = result.target == CompanyID::Invalid() || result.target < MAX_COMPANIES;
+			if (!bidder_ok || !target_ok || result.kind >= TenderEventKind::End || _tender_book.results.size() > TENDER_RESULTS_KEPT) SlErrorCorrupt("Invalid result in CPTR");
+		}
+	}
+};
+
 static const CPHDChunkHandler CPHD;
 static const CPLGChunkHandler CPLG;
 static const CPCLChunkHandler CPCL;
@@ -1384,6 +1493,8 @@ static const CPINChunkHandler CPIN;
 static const CPTBChunkHandler CPTB;
 static const CPTOChunkHandler CPTO;
 static const CPTCChunkHandler CPTC;
+static const CPTRChunkHandler CPTR;
+static const CPARChunkHandler CPAR;
 static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPHD,
 	CPLG,
@@ -1403,6 +1514,8 @@ static const ChunkHandlerRef corporate_chunk_handlers[] = {
 	CPTB,
 	CPTO,
 	CPTC,
+	CPTR,
+	CPAR,
 };
 
 extern const ChunkHandlerTable _corporate_chunk_handlers(corporate_chunk_handlers);

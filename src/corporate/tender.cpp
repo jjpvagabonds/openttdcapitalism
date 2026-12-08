@@ -171,6 +171,10 @@ static void DumpTenderBook(std::vector<std::string> &lines)
 	for (const TenderCooldown &cooldown : _tender_book.cooldowns) {
 		lines.push_back(fmt::format("Tender loaded: cooldown bidder {} target {} until {}", cooldown.bidder, cooldown.target, cooldown.until));
 	}
+	for (const TenderResult &result : _tender_book.results) {
+		lines.push_back(fmt::format("Tender loaded: result offer {} {} bidder {} target {} price {} bought {} tendered {} condition {} stake after {} amount {} ended {}", result.offer, to_underlying(result.kind),
+				result.bidder, result.target, result.price.base(), result.bought.base(), result.tendered.base(), result.condition.base(), result.stake_after.base(), result.amount, result.ended));
+	}
 }
 
 /* Settlements. */
@@ -183,6 +187,7 @@ static void InvalidateTenderWindows()
 	InvalidateWindowClassesData(WC_STOCK_EXCHANGE);
 	InvalidateWindowClassesData(WC_COMPANY_SHARES);
 	InvalidateWindowClassesData(WC_CORPORATE_ORDER);
+	InvalidateWindowClassesData(WC_TAKEOVERS);
 }
 
 /**
@@ -203,6 +208,7 @@ void ApplyTenderSettlement(const TenderSettlement &settlement)
 		RevalueStockCompanyNow(event.target);
 	}
 	for (const TenderEvent &event : settlement.events) LogTenderEvent(event);
+	_tender_book.RecordResults(settlement.events, TimerGameEconomy::date);
 	for (const TenderEvent &event : settlement.events) AnnounceTenderEvent(event);
 	InvalidateTenderWindows();
 	CheckTenderConsistency("after an operation");

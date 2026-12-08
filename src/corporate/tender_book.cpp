@@ -77,7 +77,43 @@ void TenderBook::Clear()
 {
 	this->offers.clear();
 	this->cooldowns.clear();
+	this->results.clear();
 	this->next_id = 1;
+}
+
+/**
+ * Keep the ends of offers in the record of recent takeovers: the newest #TENDER_RESULTS_KEPT, oldest first.
+ * @param events The events of a settlement; those that end an offer are kept.
+ * @param today The day they happened.
+ */
+void TenderBook::RecordResults(std::span<const TenderEvent> events, TimerGameEconomy::Date today)
+{
+	for (const TenderEvent &event : events) {
+		switch (event.kind) {
+			case TenderEventKind::Succeeded:
+			case TenderEventKind::ConditionFailed:
+			case TenderEventKind::Outbid:
+			case TenderEventKind::Withdrawn:
+			case TenderEventKind::Void:
+				break;
+			default:
+				continue;
+		}
+		TenderResult result;
+		result.offer = event.offer;
+		result.kind = event.kind;
+		result.bidder = event.bidder;
+		result.target = event.target;
+		result.price = event.price;
+		if (event.kind == TenderEventKind::Succeeded) result.bought = event.shares;
+		result.tendered = event.public_tendered + event.companies_tendered;
+		result.condition = event.condition;
+		result.stake_after = event.stake_after;
+		result.amount = event.amount;
+		result.ended = today;
+		this->results.push_back(result);
+	}
+	if (this->results.size() > TENDER_RESULTS_KEPT) this->results.erase(this->results.begin(), this->results.end() - TENDER_RESULTS_KEPT);
 }
 
 /**
@@ -1019,6 +1055,11 @@ void TenderBook::RemoveCompany(CompanyID company)
 	for (TenderOffer &offer : this->offers) {
 		if (company < MAX_COMPANIES) offer.tendered[company] = ShareCount{0};
 	}
+	/* The record keeps what happened, but no longer names a company that is gone: its number may be reused. */
+	for (TenderResult &result : this->results) {
+		if (result.bidder == company) result.bidder = CompanyID::Invalid();
+		if (result.target == company) result.target = CompanyID::Invalid();
+	}
 }
 
 /**
@@ -1029,6 +1070,7 @@ void TenderBook::RemoveCompany(CompanyID company)
  */
 std::optional<std::string> TenderBook::FindInconsistency() const
 {
+	if (this->results.size() > TENDER_RESULTS_KEPT) return fmt::format("{} results kept", this->results.size());
 	uint32_t previous = 0;
 	for (const TenderOffer &offer : this->offers) {
 		if (offer.id <= previous || offer.id >= this->next_id) return fmt::format("offer {}: number out of order", offer.id);

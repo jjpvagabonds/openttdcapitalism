@@ -45,6 +45,7 @@ struct TenderOfferInfo {
 	ShareCount viewer_free{0}; ///< The part of it free of pledges, which it may tender.
 	ShareCount viewer_tendered{0}; ///< What the viewing company tendered to this offer.
 	uint months_left = 0; ///< Months to the close (at least one).
+	Money failure_cost = 0; ///< What the bidder pays if the offer ends without buying (TENDER_FAILURE_COST of its escrow).
 };
 
 /** A tender action and what it would leave behind. */
@@ -57,6 +58,11 @@ struct TenderPreview {
 	SharePrice quoted_price_after{0}; ///< The target's quoted price afterwards (the market's reaction).
 	std::array<Money, LENDER_COUNT> financing_limits{}; ///< Launch, raise: the most each bank that lends against shares would lend for the offer.
 	Money cash_after = 0; ///< Launch, raise: the bidder's spendable cash afterwards (the escrow is held).
+	BasisPoints premium_market{0}; ///< Launch, raise: the price's premium over the market price without any offer.
+	BasisPoints premium_fair{0}; ///< Launch, raise: the price's premium over the fair value.
+	Money proceeds_if_filled = 0; ///< Tender: what the shares tendered bring if every one is bought.
+	BasisPoints fill_ratio{0}; ///< Tender: the share of a tendered share the offer is expected to buy afterwards (pro rata when over-subscribed).
+	Money expected_proceeds = 0; ///< Tender: what the shares tendered are expected to bring.
 };
 
 /** What each defence would cost a company in play now. */
@@ -96,7 +102,29 @@ struct TenderHolderView {
 	BasisPoints success_chance{0}; ///< The offer's chance of success.
 };
 
+/** The prices and the shares a bid (a launch or a raise) may name now: the limits of its order dialog. */
+struct TenderBidRange {
+	TenderRefusal refusal = TenderRefusal::None; ///< Why no bid is possible now whatever its terms (no stake, cooling off, arrears, ...); TenderRefusal::None when one may be.
+	TenderOffer offer{}; ///< A raise: the offer as it stands.
+	SharePrice market_price{0}; ///< The target's market price without any offer.
+	SharePrice fair_value{0}; ///< The target's fair value per share.
+	SharePrice min_price{0}; ///< The lowest price a launch may name (the minimum premium, or the step over the best rival); a raise: its own price, which a raise of the shares or the condition keeps.
+	SharePrice raise_price{0}; ///< A raise: the lowest new price (the step over its own and every rival's).
+	SharePrice full_price{0}; ///< The lowest price at which the public is expected to tender all it ever tenders; a higher price buys no more acceptance. At least #min_price.
+	ShareCount total_shares{0}; ///< The target's shares outstanding.
+	ShareCount held{0}; ///< The bidder's holding.
+	ShareCount available{0}; ///< The shares a bid may seek: the public's and the other holders' (the founder's never tender).
+	ShareCount min_sought{0}; ///< The fewest shares the bid may seek (a raise: those its offer seeks).
+	ShareCount step{0}; ///< The fewest shares a launch seeks: a natural step for seeking more.
+	ShareCount control_shares{0}; ///< The shares the bidder must buy to hold more than half (control); zero when it does already.
+	BasisPoints stake_now{0}; ///< The bidder's stake now.
+	BasisPoints max_stake{0}; ///< The bidder's stake if it bought every available share: the most a condition can ask.
+};
+
 std::vector<TenderOfferInfo> GetTenderOffers(CompanyID viewer);
+TenderBidRange GetTenderBidRange(CompanyID company, TenderAction action, CompanyID target, uint32_t offer);
+std::vector<TenderCooldown> GetTenderCooldowns(CompanyID bidder);
+std::span<const TenderResult> GetTenderResults();
 TenderQuote QuoteTenderAction(CompanyID company, const TenderRequest &request);
 TenderPreview PreviewTenderAction(CompanyID company, const TenderRequest &request);
 TenderAcceptanceEstimate GetTenderAcceptanceEstimate(CompanyID target, SharePrice price);

@@ -27,6 +27,7 @@ class AuctionHouse {
 public:
 	std::vector<Auction> auctions; ///< The open auctions, in the order of their numbers. Change only through the operations below; the savegame code loads it directly.
 	uint32_t next_id = DEBT_FIRST_ID; ///< Number of the next auction.
+	std::vector<AuctionResult> results; ///< The record of recent auctions: how the last #AUCTION_RESULTS_KEPT closed, oldest first.
 
 	void Clear();
 	const Auction *Find(uint32_t id) const;
@@ -40,6 +41,7 @@ public:
 	const AuctionBid *FindBid(uint32_t id, CompanyID bidder) const;
 
 	std::vector<uint32_t> GetDue(TimerGameEconomy::Date today) const;
+	void RecordResult(const Auction &auction, CompanyID winner, Money price, bool cancelled, TimerGameEconomy::Date today);
 	Auction Take(uint32_t id);
 	void ReplaceCompany(CompanyID from, CompanyID to);
 	void DropBidder(CompanyID company);

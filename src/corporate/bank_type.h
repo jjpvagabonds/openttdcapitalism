@@ -255,6 +255,7 @@ struct BankPreview {
 	int score_after = 0; ///< The score of that review.
 	Money arrears_after = 0; ///< The company's arrears afterwards.
 	bool loan_called = false; ///< Whether the action would make a bank call its loan (a covenant breached by the new grade).
+	std::array<BankCovenantStatus, LENDER_COUNT> covenants_after{}; ///< Every bank's covenants afterwards, with their headroom (only a bank with covenants applies them).
 };
 
 #endif /* BANK_TYPE_H */

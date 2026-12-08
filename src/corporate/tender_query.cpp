@@ -72,9 +72,91 @@ std::vector<TenderOfferInfo> GetTenderOffers(CompanyID viewer)
 			info.viewer_tendered = offer.tendered[viewer];
 		}
 		info.months_left = GetTenderMonthsTo(offer.closes);
+		info.failure_cost = GetTenderFailureCost(offer.escrow);
 		infos.push_back(info);
 	}
 	return infos;
+}
+
+/**
+ * Get the prices and the shares a bid may name now: for a launch, the minimum premium (or the step over the
+ * best rival), the shares there are to seek, the fewest it must seek, and those that give control; for a
+ * raise, its offer as it stands and the lowest new price. The highest price worth naming is the one at
+ * which the public is expected to tender all it ever tenders (GetTenderFullAcceptancePrice()).
+ * @param company The bidder.
+ * @param action TenderAction::Launch or TenderAction::Raise.
+ * @param target The target (launch).
+ * @param offer The offer (raise).
+ * @return The range; with the refusal when no bid is possible whatever its terms.
+ */
+TenderBidRange GetTenderBidRange(CompanyID company, TenderAction action, CompanyID target, uint32_t offer)
+{
+	TenderBidRange range;
+	TenderRequest probe;
+	probe.action = action;
+	probe.target = target;
+	probe.offer = offer;
+	/* The lowest price and one share: every check before the price runs, and the price itself is refused with the minimum filled in. */
+	probe.price = SharePrice{1};
+	probe.shares = ShareCount{1};
+	if (action == TenderAction::Raise) {
+		const TenderOffer *open = _tender_book.Find(offer);
+		if (open == nullptr || !AreTenderOffersEnabled()) {
+			range.refusal = TenderRefusal::UnknownOffer;
+			return range;
+		}
+		range.offer = *open;
+		target = open->target;
+		probe.shares = open->sought;
+		probe.condition = open->condition;
+	} else if (action != TenderAction::Launch) {
+		range.refusal = TenderRefusal::InvalidAction;
+		return range;
+	}
+	const TenderQuote quote = QuoteTenderAction(company, probe);
+	if (quote.min_price <= 0) {
+		range.refusal = quote.refusal == TenderRefusal::None ? TenderRefusal::InvalidAction : quote.refusal;
+		return range;
+	}
+	const StockIssuer &issuer = _stock_market.Get(target);
+	range.market_price = quote.market_price;
+	range.fair_value = issuer.valuation.fair_value;
+	range.raise_price = quote.min_price;
+	range.min_price = action == TenderAction::Raise ? range.offer.price : quote.min_price;
+	range.full_price = std::max(range.min_price, GetTenderFullAcceptancePrice(GetTenderAcceptanceEstimate(target, range.min_price).reservation_price));
+	range.total_shares = issuer.total_shares;
+	range.held = issuer.holdings[company];
+	range.available = quote.available;
+	range.step = GetTenderMinimumSought(range.total_shares, range.available);
+	range.min_sought = action == TenderAction::Raise ? range.offer.sought : range.step;
+	range.control_shares = GetTenderSharesForCondition(range.held, range.total_shares, GetStakeThreshold(StakeLevel::Control));
+	range.stake_now = GetStakeShare(range.held, range.total_shares);
+	range.max_stake = GetStakeShare(range.held + range.available, range.total_shares);
+	return range;
+}
+
+/**
+ * Get the waiting periods of a bidder whose offers failed: the targets it may not bid for yet, and until when.
+ * @param bidder The bidder.
+ * @return The waiting periods, in the order they began.
+ */
+std::vector<TenderCooldown> GetTenderCooldowns(CompanyID bidder)
+{
+	std::vector<TenderCooldown> list;
+	if (!AreTenderOffersEnabled()) return list;
+	for (const TenderCooldown &cooldown : _tender_book.cooldowns) {
+		if (cooldown.bidder == bidder && cooldown.until > TimerGameEconomy::date) list.push_back(cooldown);
+	}
+	return list;
+}
+
+/**
+ * Get the record of recent takeovers: how the last offers ended (bought, failed, outbid, withdrawn, void).
+ * @return The results, oldest first; public facts every company may see.
+ */
+std::span<const TenderResult> GetTenderResults()
+{
+	return _tender_book.results;
 }
 
 /**
@@ -136,8 +218,15 @@ TenderPreview PreviewTenderAction(CompanyID company, const TenderRequest &reques
 		preview.stake_if_filled = GetStakeShare(issuer.holdings[offer->bidder] + offer->sought, issuer.total_shares);
 	}
 	if (stock.HasCompany(target)) preview.quoted_price_after = stock.Get(target).GetSettledPrice();
+	if (request.action == TenderAction::Tender && offer != nullptr) {
+		preview.proceeds_if_filled = GetSharesValue(request.shares, offer->price, Rounding::Down);
+		preview.fill_ratio = GetTenderFillRatio(book.GetOutcomeInputs(*offer, models));
+		preview.expected_proceeds = ApplyBasisPoints(preview.proceeds_if_filled, preview.fill_ratio, Rounding::Down);
+	}
 	if (request.action == TenderAction::Launch || request.action == TenderAction::Raise) {
 		preview.cash_after = preview.quote.cash_available - preview.quote.cash_needed;
+		preview.premium_market = GetPriceGap(request.price, preview.quote.market_price);
+		if (stock.HasCompany(target)) preview.premium_fair = GetPriceGap(request.price, stock.Get(target).valuation.fair_value);
 		for (const LenderProfile &profile : _lender_profiles) {
 			if (profile.collateral_advance <= BASIS_POINTS_NONE || !IsBankingEnabled()) continue;
 			TenderRequest probe = executed;

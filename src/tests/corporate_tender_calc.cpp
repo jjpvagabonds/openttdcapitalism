@@ -283,3 +283,53 @@ TEST_CASE("Tender calc - the directors tender when the offer pays well and they 
 	view.raid_target = true;
 	CHECK(DecideDirectorTender(view) == ShareCount{0});
 }
+
+TEST_CASE("Tender calc - the price at which the public tenders all it ever tenders", "[corporate]")
+{
+	/* Ten pounds without loyalty: 30 % over the reservation price reaches the ceiling (20 % + 2.5 % per 1 %). */
+	CHECK(GetTenderFullAcceptancePrice(Pounds(10)) == Pounds(13));
+	CHECK(GetPublicAcceptance(TenPoundTarget(Pounds(13))) == TENDER_ACCEPTANCE_MAX);
+	CHECK(GetPublicAcceptance(TenPoundTarget(Pounds(13) - SharePrice{1})) < TENDER_ACCEPTANCE_MAX);
+
+	/* The lowest such price, for any reservation price: at it the ceiling, a unit below short of it. */
+	Randomizer random;
+	random.SetSeed(1208);
+	for (int trial = 0; trial < 2'000; trial++) {
+		const SharePrice reservation{STOCK_MIN_PRICE.base() + static_cast<int64_t>(random.Next(1'000'000'000))};
+		TenderAcceptanceInputs inputs;
+		inputs.market_price = reservation;
+		inputs.fair_value = reservation;
+		const SharePrice full = GetTenderFullAcceptancePrice(reservation);
+		REQUIRE(EstimatePublicAcceptance(inputs).reservation_price == reservation);
+		inputs.offer_price = full;
+		REQUIRE(GetPublicAcceptance(inputs) == TENDER_ACCEPTANCE_MAX);
+		inputs.offer_price = full - SharePrice{1};
+		REQUIRE(GetPublicAcceptance(inputs) < TENDER_ACCEPTANCE_MAX);
+	}
+}
+
+TEST_CASE("Tender calc - the shares a condition needs", "[corporate]")
+{
+	/* More than half of 10,000 shares: 5,001; a holder of 2,500 needs 2,501 more. */
+	CHECK(GetTenderSharesForCondition(ShareCount{2'500}, ShareCount{10'000}, BasisPoints{5'000}) == ShareCount{2'501});
+	CHECK(GetTenderSharesForCondition(ShareCount{5'001}, ShareCount{10'000}, BasisPoints{5'000}) == ShareCount{0});
+	CHECK(GetTenderSharesForCondition(ShareCount{0}, ShareCount{10'000}, BasisPoints{0}) == ShareCount{1});
+	CHECK(GetTenderSharesForCondition(ShareCount{0}, ShareCount{0}, BasisPoints{5'000}) == ShareCount{0});
+
+	/* The fewest: with them the condition is met, with one fewer it is not. */
+	Randomizer random;
+	random.SetSeed(812);
+	for (int trial = 0; trial < 5'000; trial++) {
+		const ShareCount total{1 + static_cast<int64_t>(random.Next(1'000'000))};
+		const ShareCount held{static_cast<int64_t>(random.Next(static_cast<uint32_t>(total.base()) + 1))};
+		const BasisPoints condition{static_cast<int32_t>(random.Next(BASIS_POINTS_FULL.base()))};
+		const ShareCount needed = GetTenderSharesForCondition(held, total, condition);
+		REQUIRE(needed >= 0);
+		if (needed > 0) {
+			REQUIRE(MeetsTenderCondition(held + needed, total, condition));
+			REQUIRE_FALSE(MeetsTenderCondition(held + needed - ShareCount{1}, total, condition));
+		} else {
+			REQUIRE(MeetsTenderCondition(held, total, condition));
+		}
+	}
+}

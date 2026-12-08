@@ -9,16 +9,26 @@
  * @file debt_news.cpp What the debt instruments tell the players: the whole newspaper policy of
  * bonds, loans between companies, liens and auctions.
  *
- * Public news (NewsType::Economy), for every player: an auction of seized shares opens (a rival's
- * default is everybody's opportunity), is won, or sells to the public. Advice (NewsType::Advice), only
- * for the local company: another company offers it a loan, or asks it for one; a bond of its own falls
- * due within a year, and again within the distress horizon, while its cash does not cover it
- * (AdviseDebtMaturities(), monthly). Issues, coupons paid, redemptions and repayments are no news; a
- * coupon or principal missed is arrears, which the banks' newspaper reports. Everything here is display:
- * triggers are events and dates of the game state, so every client reports the same.
+ * Public news (NewsType::Economy), for every player, opening the auctions window when clicked: an auction
+ * of seized shares opens (a rival's default is everybody's opportunity), is won by a rival, or sells to
+ * the public. Advice (NewsType::Advice), only for the local company, with the deadline and the options,
+ * opening the window to act in:
+ *  - loans between companies (the loans window, the offer selected): another company offers it a loan or
+ *    asks for one (the terms and when it lapses), again a fortnight before it lapses unanswered; its own
+ *    offer is accepted, declined or lapses; a borrower misses a payment on its loan, or it misses one;
+ *  - collateral: its pledged shares are seized (or kept by a lending company), or it seizes or keeps a
+ *    borrower's (the loans window); it wins an auction (the auctions window);
+ *  - bonds: one falls due within a year, and again within the distress horizon, while its cash does not
+ *    cover it (the banking window).
+ * Issues, coupons paid, redemptions and repayments, bids (sealed) and withdrawals are no news; a missed
+ * coupon or principal is arrears, which the banks' newspaper reports. Everything here is display:
+ * triggers are events and dates of the game state, so every client reports the same, each worded for its
+ * own local company.
  */
 
 #include "../stdafx.h"
+#include "corporate_gui_common.h"
+#include "corporate_news.h"
 #include "debt_base.h"
 #include "debt_func.h"
 
@@ -35,11 +45,41 @@
 /**
  * Get a company's name for a newspaper item.
  * @param company The company.
- * @return The name in the local language; empty for a company that does not exist.
+ * @return The name in the local language; "a former company" for one that does not exist.
  */
 static std::string GetDebtNewsCompanyName(CompanyID company)
 {
-	return Company::IsValidID(company) ? GetString(STR_COMPANY_NAME, company) : std::string{};
+	return GetCorporateCompanyName(company);
+}
+
+/**
+ * Find an open offer of a loan by its number, as the local company sees it.
+ * @param offer The offer.
+ * @return The offer, if it is open and concerns the local company.
+ */
+static std::optional<LoanOfferInfo> FindLocalLoanOffer(uint32_t offer)
+{
+	if (!Company::IsValidID(_local_company)) return std::nullopt;
+	for (const LoanOfferInfo &info : GetLoanOffers(_local_company)) {
+		if (info.id == offer) return info;
+	}
+	return std::nullopt;
+}
+
+/**
+ * Advise the local company of an offer or a request addressed to it: who, how much, at what rate, for how
+ * long, against what security, and until when it may answer.
+ * @param info The offer.
+ * @param reminder Whether this is the reminder before it lapses.
+ */
+static void AdviseLoanOffer(const LoanOfferInfo &info, bool reminder)
+{
+	const CompanyLoanTerms &t = info.proposal.terms;
+	StringID text = info.proposal.by_lender ? STR_DEBT_ADVICE_LOAN_OFFERED : STR_DEBT_ADVICE_LOAN_REQUESTED;
+	if (reminder) text = info.proposal.by_lender ? STR_DEBT_ADVICE_LOAN_OFFER_LAPSING : STR_DEBT_ADVICE_LOAN_REQUEST_LAPSING;
+	AddCorporateNewsItem(GetEncodedString(text, GetDebtNewsCompanyName(info.from), t.principal, GetCorporatePercentString(t.rate), GetCorporateMonthsString(t.term_months),
+			GetString(t.security.IsValid() ? STR_DEBT_ADVICE_LOAN_SECURED : STR_DEBT_ADVICE_LOAN_UNSECURED, t.security.quantity, GetDebtNewsCompanyName(t.security.issuer)),
+			GetCorporateDateString(info.expires)), NewsType::Advice, CorporateNewsWindow::CompanyLoans, CompanyID::Invalid(), info.id);
 }
 
 /**
@@ -49,31 +89,84 @@ static std::string GetDebtNewsCompanyName(CompanyID company)
 void AnnounceDebtEvent(const DebtEvent &event)
 {
 	if (_game_mode == GM_MENU) return;
+	const CompanyID local = _local_company;
+	const bool playing = Company::IsValidID(local);
 	switch (event.kind) {
 		case DebtEventKind::AuctionOpened:
 			if (event.asset.kind != AssetKind::Shares) break;
-			AddNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_OPENED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), GetDebtNewsCompanyName(event.company), event.amount),
-					NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_OPENED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), GetDebtNewsCompanyName(event.company), event.amount),
+					NewsType::Economy, CorporateNewsWindow::Auctions, CompanyID::Invalid(), event.id);
 			break;
 		case DebtEventKind::AuctionAwarded:
 			if (event.asset.kind != AssetKind::Shares) break;
-			AddNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_AWARDED, GetDebtNewsCompanyName(event.other), event.amount, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)),
-					NewsType::Economy, NewsStyle::Normal, {});
+			if (playing && event.other == local) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_AUCTION_WON, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), event.amount), NewsType::Advice, CorporateNewsWindow::Auctions);
+				break;
+			}
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_AWARDED, GetDebtNewsCompanyName(event.other), event.amount, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)),
+					NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case DebtEventKind::SoldToPublic:
 			if (event.asset.kind != AssetKind::Shares) break;
-			AddNewsItem(GetEncodedString(STR_DEBT_NEWS_SOLD_TO_PUBLIC, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), event.amount), NewsType::Economy, NewsStyle::Normal, {});
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_SOLD_TO_PUBLIC, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), event.amount), NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case DebtEventKind::LoanOffered:
-			if (event.other != _local_company) break;
-			AddNewsItem(GetEncodedString(STR_DEBT_ADVICE_LOAN_OFFERED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, NewsStyle::Normal, {});
-			break;
 		case DebtEventKind::LoanRequested:
-			if (event.other != _local_company) break;
-			AddNewsItem(GetEncodedString(STR_DEBT_ADVICE_LOAN_REQUESTED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, NewsStyle::Normal, {});
+			if (!playing || event.other != local) break;
+			if (const std::optional<LoanOfferInfo> info = FindLocalLoanOffer(event.id); info.has_value()) AdviseLoanOffer(*info, false);
+			break;
+		case DebtEventKind::OfferAccepted:
+			/* The proposer hears that its offer (or request) was taken up; the acceptor acted itself. */
+			if (!playing || event.other != local) break;
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_OFFER_ACCEPTED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, CorporateNewsWindow::CompanyLoans);
+			break;
+		case DebtEventKind::OfferDeclined:
+			if (!playing || event.other != local) break;
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_OFFER_DECLINED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, CorporateNewsWindow::CompanyLoans);
+			break;
+		case DebtEventKind::OfferLapsed:
+			if (!playing || (event.company != local && event.other != local)) break;
+			AddCorporateNewsItem(GetEncodedString(event.company == local ? STR_DEBT_ADVICE_OWN_OFFER_LAPSED : STR_DEBT_ADVICE_OFFER_LAPSED, GetDebtNewsCompanyName(event.company == local ? event.other : event.company), event.amount),
+					NewsType::Advice, CorporateNewsWindow::CompanyLoans);
+			break;
+		case DebtEventKind::PaymentMissed:
+			/* Only loans between companies name a lending company; a missed coupon or bank payment is arrears (bank_news.cpp). */
+			if (!playing || !Company::IsValidID(event.other) || event.other == event.company) break;
+			if (event.other == local) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_BORROWER_MISSED, GetDebtNewsCompanyName(event.company), event.amount, COMPANY_LOAN_SEIZURE_MONTHS), NewsType::Advice, CorporateNewsWindow::CompanyLoans, CompanyID::Invalid(), event.id);
+			}
+			break;
+		case DebtEventKind::Seized:
+			if (!playing || event.asset.kind != AssetKind::Shares) break;
+			if (event.company == local) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_PLEDGE_SEIZED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)), NewsType::Advice, CorporateNewsWindow::Auctions);
+			}
+			break;
+		case DebtEventKind::CollateralKept:
+			if (!playing || event.asset.kind != AssetKind::Shares) break;
+			if (event.company == local) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_COLLATERAL_TAKEN, GetDebtNewsCompanyName(event.other), event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)), NewsType::Advice,
+						CorporateNewsWindow::CompanyLoans);
+			} else if (event.other == local) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_COLLATERAL_KEPT, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), GetDebtNewsCompanyName(event.company)), NewsType::Advice,
+						CorporateNewsWindow::CompanyShares, event.asset.issuer);
+			}
 			break;
 		default:
 			break;
+	}
+}
+
+/**
+ * Remind the local company, a fortnight before it lapses (#COMPANY_LOAN_REMINDER_DAYS), of an offer or a
+ * request addressed to it that it has not answered. Display only, from the debt market's daily work.
+ */
+void RemindLoanOffersLapsing()
+{
+	if (_game_mode == GM_MENU || !Company::IsValidID(_local_company)) return;
+	for (const LoanOfferInfo &info : GetLoanOffers(_local_company)) {
+		if (info.to != _local_company || info.expires != TimerGameEconomy::date + COMPANY_LOAN_REMINDER_DAYS) continue;
+		AdviseLoanOffer(info, true);
 	}
 }
 
@@ -106,6 +199,7 @@ void AdviseDebtMaturities(CompanyID company)
 		if (std::ranges::find(BOND_MATURITY_WARNING_MONTHS, months) == BOND_MATURITY_WARNING_MONTHS.end()) continue;
 		const Money owed = bond.face + bond.coupons_overdue;
 		if (owed <= cash) continue;
-		AddNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, months, owed, bond.id, bond.maturity.base(), cash), NewsType::Advice, NewsStyle::Normal, {});
+		AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, GetCorporateMonthsString(months), owed, bond.id, GetCorporateDateString(bond.maturity), cash), NewsType::Advice,
+				CorporateNewsWindow::Banking, company);
 	}
 }

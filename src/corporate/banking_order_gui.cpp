@@ -39,17 +39,6 @@
 #include "../safeguards.h"
 
 /**
- * Format a change of a figure, e.g. "£8,400 → £9,100".
- * @param before The figure now.
- * @param after The figure afterwards.
- * @return The text.
- */
-std::string GetChangeText(std::string before, std::string after)
-{
-	return GetString(STR_BANKING_CHANGE, std::move(before), std::move(after));
-}
-
-/**
  * Format a grade with the score of its review, e.g. "BBB (score 612)".
  * @param grade The grade.
  * @param score The score.
@@ -171,6 +160,14 @@ public:
 		const bool worse = quote.allowed && IsValidCreditGrade(preview.grade_after) && !IsCreditGradeAtLeast(preview.grade_after, grade);
 		add(STR_BANKING_TERM_GRADE, quote.allowed ? GetChangeText(GetGradeScoreText(grade, rating.score), GetGradeScoreText(preview.grade_after, preview.score_after)) : na, worse ? TC_ORANGE : TC_WHITE);
 		if (quote.allowed && (preview.arrears_after > 0 || summary.arrears > 0)) add(STR_BANKING_TERM_ARREARS, GetCorporateMoneyString(preview.arrears_after), preview.arrears_after > 0 ? TC_RED : TC_WHITE);
+		/* The headroom every bank with covenants leaves afterwards: how far the company is from a call. */
+		for (Lender bank = Lender::CrownSavings; bank != Lender::End; bank = static_cast<Lender>(to_underlying(bank) + 1)) {
+			const BankCovenantStatus &c = preview.covenants_after[to_underlying(bank)];
+			if (!quote.allowed || !c.applies) continue;
+			const bool broken = c.grade_headroom < 0 || (c.max_leverage > 0 && c.debt_headroom <= 0);
+			quote.terms.push_back({GetString(STR_BANKING_TERM_COVENANTS, GetLenderNameString(bank)),
+					broken ? GetString(STR_BANKING_TERM_COVENANTS_BROKEN) : GetString(STR_BANKING_TERM_COVENANTS_VALUE, c.grade_headroom, c.debt_headroom), broken ? TC_RED : TC_WHITE});
+		}
 
 		quote.verdict_colour = TC_RED;
 		if (q.refusal == BankRefusal::NotEnoughCash) {

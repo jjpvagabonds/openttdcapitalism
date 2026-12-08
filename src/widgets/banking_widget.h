@@ -20,6 +20,7 @@ enum BankingWidgets : WidgetID {
 	WID_BK_TAB_BANKS, ///< Shows the banks.
 	WID_BK_TAB_BONDS, ///< Shows the bonds.
 	WID_BK_TAB_MATURITIES, ///< Shows the maturity ladder.
+	WID_BK_TAB_COLLATERAL, ///< Shows the holdings and what is pledged.
 	WID_BK_TAB_DISTRESS, ///< Shows the insolvency panel.
 	WID_BK_SEL_DISTRESS_TAB, ///< Selection of the distress tab: shown only while the company is on the ladder, in distress or restructured.
 	WID_BK_BALANCE_SHEET, ///< Opens the balance sheet.
@@ -52,6 +53,11 @@ enum BankingWidgets : WidgetID {
 	WID_BK_FILE, ///< File for restructuring.
 	WID_BK_REPAY_RESTRUCTURED, ///< Repay the restructured loan early.
 	WID_BK_STATUS, ///< What the viewer may do here.
+	WID_BK_COLLATERAL, ///< The holdings: pledged, free, and the liens on them.
+	WID_BK_LIENS, ///< The pledges; a click selects one.
+	WID_BK_SEL_COLLATERAL_ACTIONS, ///< Selection of the collateral buttons: own company only.
+	WID_BK_PLEDGE, ///< Pledge shares to a bank.
+	WID_BK_RELEASE, ///< Release the selected pledge.
 };
 
 /** Widgets of the #BalanceSheetWindow class. */

@@ -23,6 +23,7 @@
 #include "bank_func.h"
 #include "banking_gui.h"
 #include "corporate_gui.h"
+#include "deal_gui.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -43,6 +44,8 @@
 static constexpr int BANKING_TEXT_WIDTH = 460;
 /** Lines of text the footer has room for. */
 static constexpr uint BANKING_FOOTER_LINES = 2;
+/** Rows the list of pledges has room for at least, so the tab does not jump at a pledge. */
+static constexpr size_t BANKING_MIN_LIEN_ROWS = 2;
 
 static_assert(WID_BK_TAB_DISTRESS - WID_BK_TAB_RATING + 1 == to_underlying(BankingTab::End));
 static_assert(WID_BK_BANK_MERIDIAN - WID_BK_BANK_CROWN + 1 == LENDER_COUNT);
@@ -58,6 +61,7 @@ struct BankingWindow : Window {
 	BankingView view{}; ///< Everything shown.
 	int pending = BANKING_NOTHING_PENDING; ///< The most thorough invalidation not yet applied (#CorporateInvalidation).
 	int selected_bond = -1; ///< The bond selected in the list, or -1.
+	int selected_lien = -1; ///< The pledge selected in the list, or -1.
 	std::map<WidgetID, Dimension> laid_out{}; ///< The size each content widget asked for at the last layout.
 
 	/**
@@ -97,43 +101,49 @@ struct BankingWindow : Window {
 		v.company = this->GetCompany();
 		v.viewer = _local_company;
 		v.own = Company::IsValidID(v.viewer) && v.viewer == v.company;
+		v.disclosure = GetCompanyDisclosure(v.viewer, v.company);
 		BuildBankingSummary(v);
 		BuildCreditRatingPanel(v);
 		BuildBankPanel(v);
 		BuildBondPanel(v);
 		BuildMaturityPanel(v);
+		BuildCollateralPanel(v);
 		BuildDistressPanel(v, invalidation != CI_DAY);
+		const uint insider = GetStockStakeThreshold(StakeLevel::Insider).base() / BASIS_POINTS_PER_PERCENT;
 		if (!v.banking) {
 			v.footer = GetString(STR_BANKING_FOOTER_OFF);
 		} else if (v.own) {
 			v.footer = GetString(STR_BANKING_FOOTER_OWN);
+		} else if (v.disclosure.IsFull()) {
+			v.footer = GetString(STR_BANKING_FOOTER_INSIDER, v.company, insider);
 		} else if (Company::IsValidID(v.viewer)) {
-			v.footer = GetString(STR_BANKING_FOOTER_RIVAL, v.company);
+			v.footer = GetString(STR_BANKING_FOOTER_OUTSIDER, v.company, insider);
 		} else {
-			v.footer = GetString(STR_BANKING_FOOTER_SPECTATOR);
+			v.footer = GetString(STR_BANKING_FOOTER_SPECTATOR_OUTSIDER, insider);
 		}
 		if (this->tab == BankingTab::Distress && !v.distress) this->tab = BankingTab::Rating;
 		if (this->selected_bond >= static_cast<int>(v.bond_ids.size())) this->selected_bond = -1;
+		if (this->selected_lien >= static_cast<int>(v.lien_ids.size())) this->selected_lien = -1;
 	}
 
 	/**
 	 * Get the planes the selections should show now.
 	 * @return The planes, in the order SetupPlanes() sets them.
 	 */
-	std::array<int, 8> GetPlanes() const
+	std::array<int, 9> GetPlanes() const
 	{
 		const int actions = this->view.own ? 0 : SZSP_NONE;
-		return {to_underlying(this->tab), this->view.alert.empty() ? SZSP_NONE : 0, this->view.distress ? 0 : SZSP_NONE, actions, actions, actions, actions, actions};
+		return {to_underlying(this->tab), this->view.alert.empty() ? SZSP_NONE : 0, this->view.distress ? 0 : SZSP_NONE, actions, actions, actions, actions, actions, actions};
 	}
 
 	/** The selections in the order of GetPlanes(). */
-	static constexpr std::array<WidgetID, 8> SELECTIONS{WID_BK_SEL_TAB, WID_BK_SEL_ALERT, WID_BK_SEL_DISTRESS_TAB, WID_BK_SEL_ACTIONS_CROWN, WID_BK_SEL_ACTIONS_UNION, WID_BK_SEL_ACTIONS_MERIDIAN,
-			WID_BK_SEL_BOND_ACTIONS, WID_BK_SEL_DISTRESS_ACTIONS};
+	static constexpr std::array<WidgetID, 9> SELECTIONS{WID_BK_SEL_TAB, WID_BK_SEL_ALERT, WID_BK_SEL_DISTRESS_TAB, WID_BK_SEL_ACTIONS_CROWN, WID_BK_SEL_ACTIONS_UNION, WID_BK_SEL_ACTIONS_MERIDIAN,
+			WID_BK_SEL_BOND_ACTIONS, WID_BK_SEL_DISTRESS_ACTIONS, WID_BK_SEL_COLLATERAL_ACTIONS};
 
 	/** Show the tab, the alert, the distress tab and the order buttons as the view wants them. */
 	void SetupPlanes()
 	{
-		const std::array<int, 8> planes = this->GetPlanes();
+		const std::array<int, 9> planes = this->GetPlanes();
 		for (size_t i = 0; i < SELECTIONS.size(); i++) this->GetWidget<NWidgetStacked>(SELECTIONS[i])->SetDisplayedPlane(planes[i]);
 	}
 
@@ -143,7 +153,7 @@ struct BankingWindow : Window {
 	 */
 	bool PlanesChanged() const
 	{
-		const std::array<int, 8> planes = this->GetPlanes();
+		const std::array<int, 9> planes = this->GetPlanes();
 		for (size_t i = 0; i < SELECTIONS.size(); i++) {
 			if (this->GetWidget<NWidgetStacked>(SELECTIONS[i])->shown_plane != planes[i]) return true;
 		}
@@ -160,6 +170,8 @@ struct BankingWindow : Window {
 		this->SetWidgetDisabledState(WID_BK_REDEEM, !v.own || this->selected_bond < 0 || !v.redeem_refusals[this->selected_bond].empty());
 		this->SetWidgetDisabledState(WID_BK_FILE, !v.own || !v.file_refusal.empty());
 		this->SetWidgetDisabledState(WID_BK_REPAY_RESTRUCTURED, !v.own || v.restructured_loan == 0 || !v.repay_refusal.empty());
+		this->SetWidgetDisabledState(WID_BK_PLEDGE, !v.own || !v.pledge_refusal.empty());
+		this->SetWidgetDisabledState(WID_BK_RELEASE, !v.own || this->selected_lien < 0 || !v.release_refusals[this->selected_lien].empty());
 		this->SetWidgetDisabledState(WID_BK_BALANCE_SHEET, !_settings_game.corporate.enabled);
 	}
 
@@ -180,6 +192,8 @@ struct BankingWindow : Window {
 			case WID_BK_BOND_OFFERS:
 			case WID_BK_BONDS: return BankingTab::Bonds;
 			case WID_BK_LADDER: return BankingTab::Maturities;
+			case WID_BK_COLLATERAL:
+			case WID_BK_LIENS: return BankingTab::Collateral;
 			case WID_BK_DISTRESS: return BankingTab::Distress;
 			default: return BankingTab::End;
 		}
@@ -193,23 +207,51 @@ struct BankingWindow : Window {
 	 */
 	Dimension GetContentSize(WidgetID widget) const
 	{
-		const BankingView &v = this->view;
-		const int text_width = ScaleGUITrad(BANKING_TEXT_WIDTH);
 		const BankingTab tab = GetWidgetTab(widget);
 		if (tab != BankingTab::End && tab != this->tab) return {0, 0};
+		if (widget == WID_BK_SUMMARY) {
+			/* The summary spans the window: as wide as the widest tab, so the window keeps its width when the tab changes. */
+			const BankingView &v = this->view;
+			const Dimension left = GetCorporateFiguresSize(v.summary_left);
+			const Dimension right = GetCorporateFiguresSize(v.summary_right);
+			return {std::max<uint>(left.width + right.width + WidgetDimensions::scaled.hsep_wide * 4, this->GetWidestTab()), std::max(left.height, right.height)};
+		}
+		return this->GetNaturalSize(widget);
+	}
+
+	/**
+	 * Get the width of the widest tab, whichever is shown.
+	 * @return The width of its content.
+	 */
+	uint GetWidestTab() const
+	{
+		const int bank_gap = WidgetDimensions::scaled.hsep_wide * 2;
+		uint banks = 0;
+		for (WidgetID column = WID_BK_BANK_LABELS; column <= WID_BK_BANK_MERIDIAN; column++) banks += this->GetNaturalSize(column).width + (column > WID_BK_BANK_LABELS ? bank_gap : 0);
+		uint widest = banks;
+		for (WidgetID widget : {WID_BK_RATING, WID_BK_BANK_NOTES, WID_BK_BOND_OFFERS, WID_BK_BONDS, WID_BK_LADDER, WID_BK_COLLATERAL, WID_BK_LIENS, WID_BK_DISTRESS}) {
+			widest = std::max(widest, this->GetNaturalSize(widget).width);
+		}
+		return widest;
+	}
+
+	/**
+	 * Get the size a content widget needs for the data shown, whether or not its tab is shown.
+	 * @param widget The widget.
+	 * @return The size; zero for widgets without content of their own.
+	 */
+	Dimension GetNaturalSize(WidgetID widget) const
+	{
+		const BankingView &v = this->view;
+		const int text_width = ScaleGUITrad(BANKING_TEXT_WIDTH);
 		switch (widget) {
-			case WID_BK_SUMMARY: {
-				const Dimension left = GetCorporateFiguresSize(v.summary_left);
-				const Dimension right = GetCorporateFiguresSize(v.summary_right);
-				return {left.width + right.width + WidgetDimensions::scaled.hsep_wide * 4, std::max(left.height, right.height)};
-			}
 			case WID_BK_ALERT: return {static_cast<uint>(text_width), static_cast<uint>(GetStringHeight(v.alert, text_width))};
 			case WID_BK_RATING: return GetCorporatePanelSize(v.rating, text_width);
 			case WID_BK_BANK_LABELS:
 			case WID_BK_BANK_CROWN:
 			case WID_BK_BANK_UNION:
 			case WID_BK_BANK_MERIDIAN: return GetCorporateTableColumnSize(v.banks, widget - WID_BK_BANK_LABELS);
-			case WID_BK_BANK_NOTES: return GetCorporatePanelSize(v.bank_notes, text_width);
+			case WID_BK_BANK_NOTES: return v.bank_notes.blocks.empty() ? Dimension{0, 0} : GetCorporatePanelSize(v.bank_notes, text_width);
 			case WID_BK_BOND_OFFERS: return GetCorporatePanelSize(v.bond_offers, text_width);
 			case WID_BK_BONDS: {
 				/* Room for every bond a company may have, so the window does not jump at an issue. */
@@ -218,6 +260,13 @@ struct BankingWindow : Window {
 				return GetCorporateTableSize(sample);
 			}
 			case WID_BK_LADDER: return GetCorporatePanelSize(v.ladder, text_width);
+			case WID_BK_COLLATERAL: return GetCorporatePanelSize(v.collateral, text_width);
+			case WID_BK_LIENS: {
+				if (!v.disclosure.IsFull()) return {0, 0};
+				CorporateTable sample = v.liens;
+				while (sample.rows.size() < BANKING_MIN_LIEN_ROWS) sample.AddRow({});
+				return GetCorporateTableSize(sample);
+			}
 			case WID_BK_DISTRESS: return GetCorporatePanelSize(v.distress_panel, text_width);
 			case WID_BK_STATUS: return {static_cast<uint>(text_width), BANKING_FOOTER_LINES * GetCharacterHeight(FS_NORMAL)};
 			default: return {0, 0};
@@ -290,6 +339,12 @@ struct BankingWindow : Window {
 				}
 				break;
 			case WID_BK_LADDER: DrawCorporatePanel(r, v.ladder); break;
+			case WID_BK_COLLATERAL: DrawCorporatePanel(r, v.collateral); break;
+			case WID_BK_LIENS:
+				if (!v.disclosure.IsFull()) break;
+				DrawCorporateTable(r, v.liens, this->selected_lien);
+				if (v.liens.rows.empty()) DrawString(r.left, r.right, r.top + GetCorporateFigureLineHeight() + WidgetDimensions::scaled.vsep_normal, STR_BANKING_COLLATERAL_NO_PLEDGES, TC_BLACK);
+				break;
 			case WID_BK_DISTRESS: DrawCorporatePanel(r, v.distress_panel); break;
 			case WID_BK_STATUS: DrawStringMultiLine(r, v.footer, TC_BLACK); break;
 		}
@@ -313,6 +368,11 @@ struct BankingWindow : Window {
 	bool OnTooltip([[maybe_unused]] Point pt, WidgetID widget, TooltipCloseCondition close_cond) override
 	{
 		const BankingView &v = this->view;
+		if (IsInsideMM(widget, WID_BK_BANK_CROWN, WID_BK_BANK_MERIDIAN + 1)) {
+			/* Each bank's character with its own rules filled in, where the column is. */
+			GuiShowTooltips(this, GetEncodedString(STR_BANKING_BANK_COLUMN_TOOLTIP, v.bank_characters[widget - WID_BK_BANK_CROWN]), close_cond);
+			return true;
+		}
 		if (IsInsideMM(widget, WID_BK_DRAW_CROWN, WID_BK_REPAY_MERIDIAN + 1)) {
 			const int index = widget - WID_BK_DRAW_CROWN;
 			const Lender lender = static_cast<Lender>(index / 2);
@@ -333,6 +393,14 @@ struct BankingWindow : Window {
 			case WID_BK_FILE:
 				this->ShowOrderTooltip(GetString(STR_BANKING_FILE_DESCRIPTION), v.file_refusal, close_cond);
 				return true;
+			case WID_BK_PLEDGE:
+				this->ShowOrderTooltip(GetString(STR_BANKING_PLEDGE_DESCRIPTION), v.pledge_refusal, close_cond);
+				return true;
+			case WID_BK_RELEASE: {
+				std::string refusal = this->selected_lien < 0 ? GetString(STR_BANKING_RELEASE_SELECT) : v.release_refusals[this->selected_lien];
+				this->ShowOrderTooltip(GetString(STR_BANKING_RELEASE_DESCRIPTION), refusal, close_cond);
+				return true;
+			}
 			case WID_BK_REPAY_RESTRUCTURED:
 				this->ShowOrderTooltip(GetString(STR_BANKING_REPAY_RESTRUCTURED_DESCRIPTION), v.restructured_loan == 0 ? GetString(STR_BANKING_NO_RESTRUCTURED_LOAN) : v.repay_refusal, close_cond);
 				return true;
@@ -374,6 +442,22 @@ struct BankingWindow : Window {
 				this->SetDirty();
 				break;
 			}
+
+			case WID_BK_LIENS: {
+				const int row = GetCorporateTableRowAt(this->GetWidget<NWidgetBase>(widget)->GetCurrentRect(), this->view.liens, pt.y);
+				this->selected_lien = row == this->selected_lien ? -1 : row;
+				this->UpdateButtons();
+				this->SetDirty();
+				break;
+			}
+
+			case WID_BK_PLEDGE:
+				ShowCollateralOrderWindow(this, CollateralAction::Pledge, 0, CompanyID::Invalid());
+				break;
+
+			case WID_BK_RELEASE:
+				if (this->selected_lien >= 0) ShowCollateralOrderWindow(this, CollateralAction::Release, this->view.lien_ids[this->selected_lien], CompanyID::Invalid());
+				break;
 
 			case WID_BK_FILE:
 				ShowInsolvencyOrderWindow(this, company, InsolvencyAction::File, 0);
@@ -446,6 +530,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_banking_widgets = {
 		NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_BK_TAB_BANKS), SetStringTip(STR_BANKING_TAB_BANKS, STR_BANKING_TAB_BANKS_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
 		NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_BK_TAB_BONDS), SetStringTip(STR_BANKING_TAB_BONDS, STR_BANKING_TAB_BONDS_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
 		NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_BK_TAB_MATURITIES), SetStringTip(STR_BANKING_TAB_MATURITIES, STR_BANKING_TAB_MATURITIES_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
+		NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_BK_TAB_COLLATERAL), SetStringTip(STR_BANKING_TAB_COLLATERAL, STR_BANKING_TAB_COLLATERAL_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
 		NWidget(NWID_SELECTION, INVALID_COLOUR, WID_BK_SEL_DISTRESS_TAB),
 			NWidget(WWT_TEXTBTN, COLOUR_RED, WID_BK_TAB_DISTRESS), SetStringTip(STR_BANKING_TAB_DISTRESS, STR_BANKING_TAB_DISTRESS_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
 		EndContainer(),
@@ -510,6 +595,19 @@ static constexpr std::initializer_list<NWidgetPart> _nested_banking_widgets = {
 		/* The maturity ladder. */
 		NWidget(WWT_PANEL, COLOUR_GREY),
 			NWidget(WWT_EMPTY, INVALID_COLOUR, WID_BK_LADDER), SetPadding(WidgetDimensions::unscaled.sparse), SetFill(1, 1), SetResize(1, 0), SetToolTip(STR_BANKING_LADDER_TOOLTIP),
+		EndContainer(),
+		/* The holdings and the pledges. */
+		NWidget(WWT_PANEL, COLOUR_GREY),
+			NWidget(NWID_VERTICAL), SetPadding(WidgetDimensions::unscaled.sparse), SetPIP(0, WidgetDimensions::unscaled.vsep_wide, 0),
+				NWidget(WWT_EMPTY, INVALID_COLOUR, WID_BK_COLLATERAL), SetFill(1, 0), SetResize(1, 0), SetToolTip(STR_BANKING_COLLATERAL_TOOLTIP),
+				NWidget(WWT_EMPTY, INVALID_COLOUR, WID_BK_LIENS), SetFill(1, 1), SetResize(1, 0), SetToolTip(STR_BANKING_LIENS_TOOLTIP),
+				NWidget(NWID_SELECTION, INVALID_COLOUR, WID_BK_SEL_COLLATERAL_ACTIONS),
+					NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+						NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_BK_PLEDGE), SetStringTip(STR_BANKING_PLEDGE), SetFill(1, 0), SetResize(1, 0),
+						NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_BK_RELEASE), SetStringTip(STR_BANKING_RELEASE), SetFill(1, 0), SetResize(1, 0),
+					EndContainer(),
+				EndContainer(),
+			EndContainer(),
 		EndContainer(),
 		/* The insolvency ladder. */
 		NWidget(WWT_PANEL, COLOUR_GREY),

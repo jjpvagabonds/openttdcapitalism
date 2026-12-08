@@ -738,6 +738,9 @@ enum WindowClass : uint16_t {
 	WC_FOUNDERS_LEAGUE, ///< MAGNATE: founders' league (corporate/founders_league_gui.cpp); window number 0, #FoundersLeagueWidgets.
 	WC_BANKING, ///< MAGNATE: banking of one company (corporate/banking_gui.cpp); window number = #CompanyID, #BankingWidgets.
 	WC_BALANCE_SHEET, ///< MAGNATE: balance sheet of one company (corporate/balance_sheet_gui.cpp); window number = #CompanyID, #BalanceSheetWidgets.
+	WC_TAKEOVERS, ///< MAGNATE: tender offers, results and cooldowns (corporate/takeover_gui.cpp); window number 0, #TakeoverWidgets.
+	WC_COMPANY_LOANS, ///< MAGNATE: the local company's loans between companies and their offers (corporate/company_loans_gui.cpp); window number 0, #CompanyLoanWidgets.
+	WC_AUCTIONS, ///< MAGNATE: auctions and companies for sale (corporate/auction_gui.cpp); window number 0, #AuctionWidgets.
 
 	WC_INVALID = 0xFFFF, ///< Invalid window.
 };

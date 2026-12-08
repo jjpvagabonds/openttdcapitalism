@@ -16,7 +16,34 @@
 void AuctionHouse::Clear()
 {
 	this->auctions.clear();
+	this->results.clear();
 	this->next_id = DEBT_FIRST_ID;
+}
+
+/**
+ * Keep a closed auction in the record of recent auctions, with its bids, which are no longer sealed:
+ * the newest #AUCTION_RESULTS_KEPT, oldest first.
+ * @param auction The auction, taken out of the house.
+ * @param winner The buyer; invalid for the public.
+ * @param price What the buyer paid.
+ * @param cancelled Whether it ended without a sale.
+ * @param today The day it closed.
+ */
+void AuctionHouse::RecordResult(const Auction &auction, CompanyID winner, Money price, bool cancelled, TimerGameEconomy::Date today)
+{
+	AuctionResult result;
+	result.id = auction.id;
+	result.reason = auction.reason;
+	result.asset = auction.asset;
+	result.seller = auction.seller;
+	result.reserve = auction.reserve;
+	result.closed = today;
+	result.winner = winner;
+	result.price = cancelled ? Money{0} : price;
+	result.cancelled = cancelled;
+	result.bids = auction.bids;
+	this->results.push_back(std::move(result));
+	if (this->results.size() > AUCTION_RESULTS_KEPT) this->results.erase(this->results.begin(), this->results.end() - AUCTION_RESULTS_KEPT);
 }
 
 /**
@@ -210,6 +237,14 @@ void AuctionHouse::ReplaceCompany(CompanyID from, CompanyID to)
 		}
 		std::erase_if(auction.bids, [&](const AuctionBid &bid) { return bid.bidder == from || IsExcluded(auction, bid.bidder); });
 	}
+	/* The record follows the company into the acquirer, as its other dealings do. */
+	for (AuctionResult &result : this->results) {
+		if (result.seller == from) result.seller = to;
+		if (result.winner == from) result.winner = to;
+		for (AuctionBid &bid : result.bids) {
+			if (bid.bidder == from) bid.bidder = to;
+		}
+	}
 }
 
 /**
@@ -221,6 +256,12 @@ void AuctionHouse::DropBidder(CompanyID company)
 	for (Auction &auction : this->auctions) {
 		std::erase_if(auction.bids, [company](const AuctionBid &bid) { return bid.bidder == company; });
 	}
+	/* The record keeps what happened, but no longer names a company that is gone: its number may be reused. */
+	for (AuctionResult &result : this->results) {
+		if (result.seller == company) result.seller = CompanyID::Invalid();
+		if (result.winner == company) result.winner = CompanyID::Invalid();
+		std::erase_if(result.bids, [company](const AuctionBid &bid) { return bid.bidder == company; });
+	}
 }
 
 /**
@@ -230,6 +271,7 @@ void AuctionHouse::DropBidder(CompanyID company)
  */
 std::optional<std::string> AuctionHouse::FindInconsistency() const
 {
+	if (this->results.size() > AUCTION_RESULTS_KEPT) return fmt::format("{} results kept", this->results.size());
 	uint32_t previous = 0;
 	for (const Auction &auction : this->auctions) {
 		if (auction.id <= previous || auction.id >= this->next_id) return fmt::format("auction {}: number out of order", auction.id);
