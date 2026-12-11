@@ -5989,7 +5989,7 @@ STR_CORPORATE_CONFIG_SETTING_BUSINESS_CYCLE_HELPTEXT            :Let the economy
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE                     :Stock exchange: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_STOCK_EXCHANGE_HELPTEXT            :Let companies go public, issue and buy back shares, trade in each other's shares, pay dividends into their founders' fortunes and take each other over. When off, every company stays private and a founder's net worth is the company's private value. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_BANKING                            :Banking and credit: {STRING2}
-STR_CORPORATE_CONFIG_SETTING_BANKING_HELPTEXT                   :Three banks lend at variable rates that follow the business cycle: the Crown Savings Bank (the loan of the finance window, which lends to anyone up to the maximum loan), the Union Commercial Bank and Meridian Capital, which lend more against a company's assets, priced and limited by its credit rating, and more still against pledged shareholdings. Listed companies may issue bonds. A company that cannot pay what is due falls into arrears, and its creditors seize and auction what it pledged. When off, the loan works as in stock OpenTTD at the fixed interest rate. Can only be changed before a game is started
+STR_CORPORATE_CONFIG_SETTING_BANKING_HELPTEXT                   :Three banks lend at variable rates that follow the business cycle: the Crown Savings Bank (the loan of the Finances window, which lends to anyone up to the maximum loan), the Union Commercial Bank and Meridian Capital, which lend more against a company's assets, priced and limited by its credit rating, and more still against pledged shareholdings. Listed companies may issue bonds. A company that cannot pay what is due falls into arrears, and its creditors seize and auction what it pledged. When off, the loan works as in stock OpenTTD at the fixed interest rate. Can only be changed before a game is started
 STR_CORPORATE_CONFIG_SETTING_COMPANY_LOANS                      :Loans between companies: {STRING2}
 STR_CORPORATE_CONFIG_SETTING_COMPANY_LOANS_HELPTEXT             :Let companies offer each other loans at a fixed rate for a term, optionally secured by shares the borrower pledges, and ask each other for loans. Needs banking. When switched off during a game, no new loan is made; loans already made run to maturity
 STR_CORPORATE_CONFIG_SETTING_FINANCE_DIRECTOR                   :Finance directors for AI companies: {STRING2}
@@ -6066,7 +6066,7 @@ STR_STOCK_SENTIMENT_ENTHUSIASTIC                                :Enthusiastic
 STR_STOCK_SENTIMENT_NEWS_ITEM                                   :{RAW_STRING} ({RAW_STRING}, {RAW_STRING})
 STR_STOCK_SENTIMENT_NEWS_LIST                                   :{RAW_STRING}; {RAW_STRING}
 STR_STOCK_SENTIMENT_NEWS_THIS_MONTH                             :this month
-STR_STOCK_SENTIMENT_NEWS_MONTHS_AGO                             :{NUM} month{P "" s} ago
+STR_STOCK_SENTIMENT_NEWS_MONTHS_AGO                             :{UNITS_MONTHS_OR_MINUTES} ago
 STR_STOCK_SENTIMENT_NEWS_DIVIDEND_RAISED                        :dividend raised
 STR_STOCK_SENTIMENT_NEWS_DIVIDEND_CUT                           :dividend cut
 STR_STOCK_SENTIMENT_NEWS_DIVIDEND_MISSED                        :dividend missed
@@ -6092,8 +6092,8 @@ STR_CLIMATE_MEANING_DEPRESSION                                  :The trough of t
 STR_CLIMATE_WINDOW_CAPTION                                      :{WHITE}Economy
 STR_CLIMATE_WINDOW_PHASE                                        :{BIG_FONT}{BLACK}{STRING}{}{NORMAL_FONT}{BLACK}{STRING}
 STR_CLIMATE_WINDOW_CYCLE_OFF                                    :{BIG_FONT}{BLACK}Steady economy{}{NORMAL_FONT}{BLACK}The business cycle is switched off in this game: interest rates, share valuations and demand stay where they are.
-STR_CLIMATE_WINDOW_MONTHS                                       :Months in this phase
-STR_CLIMATE_WINDOW_MONTHS_VALUE                                 :{NUM}
+STR_CLIMATE_WINDOW_MONTHS                                       :Time in this phase
+STR_CLIMATE_WINDOW_MONTHS_VALUE                                 :{UNITS_MONTHS_OR_MINUTES}
 STR_CLIMATE_WINDOW_BASE_RATE                                    :Base interest rate
 STR_CLIMATE_WINDOW_BASE_RATE_VALUE                              :{RAW_STRING} a year
 STR_CLIMATE_WINDOW_MULTIPLE                                     :Shares valued at
@@ -6106,7 +6106,7 @@ STR_CLIMATE_WINDOW_FIGURES_TOOLTIP                              :{BLACK}The base
 STR_STOCK_EXCHANGE_CAPTION                                      :{WHITE}Stock exchange
 STR_STOCK_EXCHANGE_CLIMATE                                      :{BLACK}Economy: {STRING}, base rate {RAW_STRING}, shares valued at {RAW_STRING} earnings
 STR_STOCK_EXCHANGE_CLIMATE_STEADY                               :{BLACK}Economy: steady, base rate {RAW_STRING}, shares valued at {RAW_STRING} earnings
-STR_STOCK_EXCHANGE_CLIMATE_TOOLTIP                              :{BLACK}The economic climate moves every share price. Click for the economy window
+STR_STOCK_EXCHANGE_CLIMATE_TOOLTIP                              :{BLACK}The economic climate moves every share price. Click for the Economy window
 STR_STOCK_EXCHANGE_COLUMN_NAME                                  :{BLACK}Company
 STR_STOCK_EXCHANGE_COLUMN_NAME_TOOLTIP                          :{BLACK}Company name. Click to sort by name
 STR_STOCK_EXCHANGE_COLUMN_STATUS                                :{BLACK}Status
@@ -6125,7 +6125,7 @@ STR_STOCK_EXCHANGE_COLUMN_FOUNDER                               :{BLACK}Founder
 STR_STOCK_EXCHANGE_COLUMN_FOUNDER_TOOLTIP                       :{BLACK}The founder's share of all shares. While it is more than half, nobody can take the company over. Click to sort
 STR_STOCK_EXCHANGE_COLUMN_STAKE                                 :{BLACK}Your stake
 STR_STOCK_EXCHANGE_COLUMN_STAKE_TOOLTIP                         :{BLACK}Your company's share of the company's shares. Larger stakes are announced in the newspaper; with more than half you may merge the company into yours. Click to sort
-STR_STOCK_EXCHANGE_LIST_TOOLTIP                                 :{BLACK}Click a company for its shares window: key figures, price chart, shareholders and orders
+STR_STOCK_EXCHANGE_LIST_TOOLTIP                                 :{BLACK}Click a company for its Shares window: key figures, price chart, shareholders and orders
 STR_STOCK_EXCHANGE_LISTED                                       :Listed
 STR_STOCK_EXCHANGE_PRIVATE                                      :Private
 STR_STOCK_EXCHANGE_NO_COMPANIES                                 :{BLACK}No companies
@@ -6301,11 +6301,11 @@ STR_STOCK_REFUSAL_INVALID_ACTION                                :The stock excha
 STR_STOCK_REFUSAL_INVALID_AMOUNT                                :Choose an amount above zero.
 STR_STOCK_REFUSAL_ALREADY_LISTED                                :The company is already listed.
 STR_STOCK_REFUSAL_NOT_LISTED                                    :The company is not listed on the stock exchange.
-STR_STOCK_REFUSAL_ACCOUNTS_TOO_SHORT                            :A listing needs {NUM} full years of accounts.
+STR_STOCK_REFUSAL_ACCOUNTS_TOO_SHORT                            :A listing needs complete accounts for {UNITS_YEARS_OR_MINUTES}.
 STR_STOCK_REFUSAL_BOOK_VALUE_NOT_POSITIVE                       :A listing needs a positive book value: the company owes more than it owns.
 STR_STOCK_REFUSAL_IPO_SIZE                                      :A listing sells between {NUM}% and {NUM}% of the shares.
 STR_STOCK_REFUSAL_ISSUE_ALLOWANCE                               :A company may issue at most {NUM}% new shares a year, and this year's allowance does not leave that many.
-STR_STOCK_REFUSAL_COOLING_OFF                                   :Issues and buybacks must be {NUM} months apart.
+STR_STOCK_REFUSAL_COOLING_OFF                                   :Issues and buybacks must be {UNITS_MONTHS_OR_MINUTES} apart.
 STR_STOCK_REFUSAL_TOO_MANY_SHARES                               :The company would have too many shares.
 STR_STOCK_REFUSAL_NOT_ENOUGH_FLOAT                              :The public does not hold that many shares.
 STR_STOCK_REFUSAL_MONTHLY_VOLUME                                :Each month a company may trade at most {NUM}% of a company's shares, and this month's limit is reached.
@@ -6331,7 +6331,7 @@ STR_FOUNDERS_LEAGUE_EXIT_MERGER                                 :Taken over in {
 STR_FOUNDERS_LEAGUE_EXIT_ACQUISITION                            :Sold off in {NUM}
 STR_FOUNDERS_LEAGUE_EXIT_BANKRUPTCY                             :Bankrupt in {NUM}
 STR_FOUNDERS_LEAGUE_EXIT_CLOSURE                                :Closed in {NUM}
-STR_FOUNDERS_LEAGUE_FOOTER                                      :{BLACK}Net worth is the score: the founder's banked fortune plus the founder's shares at the share price (while private, the fair value less a discount on the earnings part). A founder who is taken over keeps the payout
+STR_FOUNDERS_LEAGUE_FOOTER                                      :{BLACK}Net worth is the score: the founder's banked fortune plus the founder's shares at the share price (while private, the fair value less a discount on the earnings part). A founder who is taken over keeps the payout as fortune.
 STR_FOUNDERS_LEAGUE_LIST_TOOLTIP                                :{BLACK}Every founder of the game by net worth, also those whose companies are gone
 
 # Stock exchange advice: shown to the local company only
@@ -6341,7 +6341,7 @@ STR_STOCK_ADVICE_RIVAL_TENDER                                   :{BIG_FONT}{BLAC
 STR_STOCK_ADVICE_RIVAL_CONTROL                                  :{BIG_FONT}{BLACK}{RAW_STRING} Controls Your Company!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} holds more than {NUM}% of your shares and may merge your company into its own at any time. Your founder's shares would be bought at the share price plus {NUM}% (never below fair value), and you would retire with your fortune. To fight back, bring its stake below half: issue new shares or inject your fortune.
 STR_STOCK_ADVICE_RIVAL_REDUCED                                  :{BIG_FONT}{BLACK}Stake Reduced{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} now holds less than {NUM}% of your company.
 STR_STOCK_ADVICE_RIVAL_CONTROL_LOST                             :{BIG_FONT}{BLACK}Control Regained!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} no longer holds more than {NUM}% of your company and cannot merge it any more.
-STR_STOCK_ADVICE_MAY_LIST                                       :{BIG_FONT}{BLACK}Your Company Can Go Public!{}{}{NORMAL_FONT}{BLACK}After {NUM} years of accounts {RAW_STRING} may list on the stock exchange: sell {NUM}% to {NUM}% of the company in new shares to the public, at its fair value less {NUM}% and a {NUM}% fee, for cash to grow. The price: the public shares the dividends, and whoever gathers more than {NUM}% of the shares can take your company over. See Corporate, Stock exchange.
+STR_STOCK_ADVICE_MAY_LIST                                       :{BIG_FONT}{BLACK}Your Company Can Go Public!{}{}{NORMAL_FONT}{BLACK}After {UNITS_YEARS_OR_MINUTES} of accounts {RAW_STRING} may list on the stock exchange: sell {NUM}% to {NUM}% of the company in new shares to the public, at its fair value less {NUM}% and a {NUM}% fee, for cash to grow. The price: the public shares the dividends, and whoever gathers more than {NUM}% of the shares can take your company over. See Corporate, Stock exchange.
 STR_STOCK_ADVICE_DIVIDEND_MISSED                                :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not have the {CURRENCY_LONG} to pay its dividend of {RAW_STRING} per share. The market punishes a missed dividend harder than a cut, and the dividend record starts again: lower the dividend or keep more cash.
 STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED                           :{BIG_FONT}{BLACK}Dividend Missed!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} could not pay its dividend of {CURRENCY_LONG} ({RAW_STRING} per share): dividends are paid out of retained profits only, and losses or earlier dividends have used them up. The market punishes a missed dividend harder than a cut: lower the dividend.
 
@@ -6380,7 +6380,7 @@ STR_ERROR_BANK_REPAY_TOO_MUCH                                   :{WHITE}... the 
 STR_ERROR_BANK_TOO_MUCH_CASH                                    :{WHITE}... the company's cash would overflow
 
 # Bank refusals, as sentences for windows and tooltips
-STR_BANK_REFUSAL_DISABLED                                       :Banking is switched off in this game: only the loan of the finance window exists.
+STR_BANK_REFUSAL_DISABLED                                       :Banking is switched off in this game: only the loan of the Finances window exists.
 STR_BANK_REFUSAL_INVALID_COMPANY                                :There is no such company.
 STR_BANK_REFUSAL_INVALID_LENDER                                 :There is no such bank.
 STR_BANK_REFUSAL_INVALID_ACTION                                 :The bank does not know this order.
@@ -6400,12 +6400,12 @@ STR_BANK_REFUSAL_TOO_MUCH_CASH                                  :The company's c
 
 # Bank news
 STR_BANK_NEWS_ARREARS                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Arrears!{}{}It could not pay {CURRENCY_LONG} due to its creditors. Until it does, it borrows nothing more and pays no dividends
-STR_BANK_NEWS_DEFAULT                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Default!{}{}{CURRENCY_LONG} has been overdue for {NUM} months: its credit rating is D
+STR_BANK_NEWS_DEFAULT                                           :{BIG_FONT}{BLACK}{RAW_STRING} in Default!{}{}{CURRENCY_LONG} has been overdue for {UNITS_MONTHS_OR_MINUTES}: its credit rating is D
 STR_BANK_NEWS_ARREARS_CURED                                     :{BIG_FONT}{BLACK}{RAW_STRING} Settles Its Arrears{}{}Every overdue payment is made; its credit rating recovers with its record
-STR_BANK_NEWS_CALL                                              :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{RAW_STRING} broke its covenants: {CURRENCY_LONG} is due within {NUM} months
+STR_BANK_NEWS_CALL                                              :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{RAW_STRING} broke its covenants: {CURRENCY_LONG} is due within {UNITS_MONTHS_OR_MINUTES}
 
 # Bank advice: shown to the local company only
-STR_BANK_ADVICE_LINE_CUT                                        :{BIG_FONT}{BLACK}Credit Line Cut!{}{}{NORMAL_FONT}{BLACK}{STRING} reviewed your credit line and cut it to {CURRENCY_LONG}. Repay the {CURRENCY_LONG} you drew above it within {NUM} months, or it falls into arrears: your rating drops to C, and you can neither borrow from the other banks nor pay dividends.
+STR_BANK_ADVICE_LINE_CUT                                        :{BIG_FONT}{BLACK}Credit Line Cut!{}{}{NORMAL_FONT}{BLACK}{STRING} reviewed your credit line and cut it to {CURRENCY_LONG}. Repay the {CURRENCY_LONG} you drew above it within {UNITS_MONTHS_OR_MINUTES}, or it falls into arrears: your rating drops to C, and you can neither borrow from the other banks nor pay dividends.
 STR_BANK_ADVICE_RATING_DOWN                                     :{BIG_FONT}{BLACK}Credit Rating Cut to {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}Your company was rated {RAW_STRING} before. Banks that price by rating add {RAW_STRING} a year to their rates from next month, and the stock exchange values your earnings lower. Less debt, more cash and steady earnings raise the rating again.
 STR_BANK_ADVICE_RATING_UP                                       :{BIG_FONT}{BLACK}Credit Rating Raised to {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}Your company was rated {RAW_STRING} before. Banks that price by rating add only {RAW_STRING} a year to their rates from next month, and the stock exchange values your earnings higher.
 
@@ -6464,12 +6464,12 @@ STR_ERROR_DEBT_EXCLUDED_BIDDER                                  :{WHITE}... this
 STR_ERROR_DEBT_NO_BID                                           :{WHITE}... the company has no bid in this auction
 
 # Bonds, loans between companies, liens and auctions: refusals, as sentences for windows and tooltips
-STR_DEBT_REFUSAL_BANKING_DISABLED                               :Banking is switched off in this game: there are no bonds, liens or loans between companies.
+STR_DEBT_REFUSAL_BANKING_DISABLED                               :Banking is switched off in this game: there are no bonds, pledges or loans between companies.
 STR_DEBT_REFUSAL_COMPANY_LOANS_DISABLED                         :Loans between companies are switched off in this game. Loans already made run to maturity.
 STR_DEBT_REFUSAL_INVALID_COMPANY                                :There is no such company.
 STR_DEBT_REFUSAL_INVALID_ACTION                                 :This order is unknown.
 STR_DEBT_REFUSAL_INVALID_AMOUNT                                 :Choose an amount above zero.
-STR_DEBT_REFUSAL_INVALID_TERM                                   :Bonds are issued for {NUM}, {NUM} or {NUM} years; loans between companies run {NUM} to {NUM} months.
+STR_DEBT_REFUSAL_INVALID_TERM                                   :Bonds are issued for {UNITS_YEARS_OR_MINUTES}, {UNITS_YEARS_OR_MINUTES} or {UNITS_YEARS_OR_MINUTES}; loans between companies run {UNITS_MONTHS_OR_MINUTES} to {UNITS_MONTHS_OR_MINUTES}.
 STR_DEBT_REFUSAL_INVALID_RATE                                   :A loan between companies charges at least the central bank's base rate and at most {DECIMAL}% above it.
 STR_DEBT_REFUSAL_OWN_COMPANY                                    :A company cannot lend to, borrow from or bid against itself.
 STR_DEBT_REFUSAL_NOT_LISTED                                     :Only companies listed on the stock exchange issue bonds.
@@ -6508,9 +6508,9 @@ STR_DEBT_REFUSAL_EXCLUDED_BIDDER                                :This company ma
 STR_DEBT_REFUSAL_NO_BID                                         :The company has no bid in this auction.
 
 # Bonds, loans between companies, liens and auctions: news
-STR_DEBT_NEWS_AUCTION_OPENED                                    :{BIG_FONT}{BLACK}Seized Shares Auctioned!{}{}{NUM} shares of {RAW_STRING} seized from {RAW_STRING}: sealed bids from {CURRENCY_LONG}, for a month
-STR_DEBT_NEWS_AUCTION_AWARDED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wins an Auction{}{}It pays {CURRENCY_LONG} for {NUM} shares of {RAW_STRING} seized from a defaulter
-STR_DEBT_NEWS_SOLD_TO_PUBLIC                                    :{BIG_FONT}{BLACK}Seized Shares Sold{}{}Nobody bid: {NUM} shares of {RAW_STRING} went to the public for {CURRENCY_LONG}
+STR_DEBT_NEWS_AUCTION_OPENED                                    :{BIG_FONT}{BLACK}Seized Shares Auctioned!{}{}{COMMA} shares of {RAW_STRING} seized from {RAW_STRING}: sealed bids from {CURRENCY_LONG}, for a month
+STR_DEBT_NEWS_AUCTION_AWARDED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wins an Auction{}{}It pays {CURRENCY_LONG} for {COMMA} shares of {RAW_STRING} seized from a defaulter
+STR_DEBT_NEWS_SOLD_TO_PUBLIC                                    :{BIG_FONT}{BLACK}Seized Shares Sold{}{}Nobody bid: {COMMA} shares of {RAW_STRING} went to the public for {CURRENCY_LONG}
 STR_DEBT_ADVICE_LOAN_OFFERED                                    :{BIG_FONT}{BLACK}Loan Offered!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers to lend your company {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}. It lapses {RAW_STRING}. Click to compare it with your banks and answer.
 STR_DEBT_ADVICE_LOAN_REQUESTED                                  :{BIG_FONT}{BLACK}Loan Requested!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} asks your company to lend it {CURRENCY_LONG} at {RAW_STRING} for {RAW_STRING}, {RAW_STRING}. It lapses {RAW_STRING}. Lending to a weak rival can win you its pledged shares. Click to see what a default would cost you, and answer.
 # Insolvency ladder: errors
@@ -6541,29 +6541,30 @@ STR_INSOLVENCY_REFUSAL_INVALID_COMPANY                          :There is no suc
 STR_INSOLVENCY_REFUSAL_INVALID_ACTION                           :The court does not know this order.
 STR_INSOLVENCY_REFUSAL_IN_PROCEEDINGS                           :The company is in proceedings already: the court decides.
 STR_INSOLVENCY_REFUSAL_ON_PROBATION                             :The company is on probation after a restructuring: a default now means liquidation.
-STR_INSOLVENCY_REFUSAL_RESTRUCTURED_RECENTLY                    :A company is restructured at most once in {NUM} years; a default before then means liquidation.
-STR_INSOLVENCY_REFUSAL_NOT_IN_DISTRESS                          :A company may file when it is in arrears, or when what falls due within {NUM} months exceeds its cash and what the Crown Savings Bank would still lend.
+STR_INSOLVENCY_REFUSAL_RESTRUCTURED_RECENTLY                    :A company is restructured at most once in {UNITS_YEARS_OR_MINUTES}; a default before then means liquidation.
+STR_INSOLVENCY_REFUSAL_NOT_IN_DISTRESS                          :A company may file when it is in arrears, or when what falls due within {UNITS_MONTHS_OR_MINUTES} exceeds its cash and what the Crown Savings Bank would still lend.
 STR_INSOLVENCY_REFUSAL_NOTHING_OWED                             :The company owes nothing: there is nothing to restructure.
 
 # Insolvency ladder: news
 STR_INSOLVENCY_NEWS_FILED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Files for Restructuring!{}{}The court settles at once every claim of its creditors, who were owed {CURRENCY_LONG}
-STR_INSOLVENCY_NEWS_OPENED                                      :{BIG_FONT}{BLACK}{RAW_STRING} Before the Court!{}{}It defaulted on debts of {CURRENCY_LONG}: the court restructures it in {NUM} month{P "" s}
+STR_INSOLVENCY_NEWS_OPENED                                      :{BIG_FONT}{BLACK}{RAW_STRING} Before the Court!{}{}It defaulted on debts of {CURRENCY_LONG}: the court restructures it in {UNITS_MONTHS_OR_MINUTES}
 STR_INSOLVENCY_NEWS_SETTLED                                     :{BIG_FONT}{BLACK}{RAW_STRING} Restructured{}{}Its creditors take new shares worth {CURRENCY_LONG} and lose {CURRENCY_LONG}; its founder now holds {RAW_STRING}
-STR_INSOLVENCY_NEWS_LIQUIDATION                                 :{BIG_FONT}{BLACK}{RAW_STRING} in Liquidation!{}{}The whole company is for sale at {CURRENCY_LONG} for {NUM} month{P "" s}; then its assets are auctioned
-STR_INSOLVENCY_NEWS_AUCTIONS                                    :{BIG_FONT}{BLACK}{RAW_STRING}'s Assets Auctioned{}{}Nobody bought it whole: {NUM} lot{P "" s} from {CURRENCY_LONG} in all, sealed bids for {NUM} month{P "" s}
+STR_INSOLVENCY_NEWS_LIQUIDATION                                 :{BIG_FONT}{BLACK}{RAW_STRING} in Liquidation!{}{}The whole company is for sale at {CURRENCY_LONG} for {UNITS_MONTHS_OR_MINUTES}; then its assets are auctioned
+STR_INSOLVENCY_NEWS_AUCTIONS                                    :{BIG_FONT}{BLACK}{RAW_STRING}'s Assets Auctioned{}{}Nobody bought it whole: {NUM} lot{P "" s} from {CURRENCY_LONG} in all, sealed bids for {UNITS_MONTHS_OR_MINUTES}
 STR_INSOLVENCY_NEWS_SOLD                                        :{BIG_FONT}{BLACK}{RAW_STRING} Sold!{}{}{RAW_STRING} paid {CURRENCY_LONG}; the creditors recovered {CURRENCY_LONG} and lost {CURRENCY_LONG}
 STR_INSOLVENCY_NEWS_DISSOLVED                                   :{BIG_FONT}{BLACK}{RAW_STRING} Wound Up{}{}Its estate of {CURRENCY_LONG} paid the creditors {CURRENCY_LONG}; they lost {CURRENCY_LONG}, the shareholders got {CURRENCY_LONG}
 
 # Insolvency ladder: advice, shown to the local company only
-STR_INSOLVENCY_ADVICE_ARREARS_RESTRUCTURE                       :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s} or the court restructures your company: your creditors' claims become a long loan and new shares that dilute you, possibly out of control. Until it is paid you pay no dividends and borrow only from the Crown Savings Bank. Raise cash: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan. Or file for restructuring at once: a known settlement now instead of more arrears.
-STR_INSOLVENCY_ADVICE_ARREARS_LIQUIDATE                         :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s}: your company was restructured less than a decade ago, so a default now means liquidation, and your company is sold or wound up. Raise cash at any price: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
-STR_INSOLVENCY_ADVICE_ARREARS_PROBATION                         :{BIG_FONT}{BLACK}In Arrears on Probation!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {NUM} month{P "" s} or your company is liquidated: a default on probation is the end. Sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
+STR_INSOLVENCY_ADVICE_ARREARS_RESTRUCTURE                       :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {UNITS_MONTHS_OR_MINUTES} or the court restructures your company: your creditors' claims become a restructured loan and new shares that dilute you, possibly out of control. Until it is paid you pay no dividends and borrow only from the Crown Savings Bank. Raise cash: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan. Or file for restructuring at once: a known settlement now instead of more arrears.
+STR_INSOLVENCY_ADVICE_ARREARS_LIQUIDATE                         :{BIG_FONT}{BLACK}Your Company Is in Arrears!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {UNITS_MONTHS_OR_MINUTES}: your company was restructured less than a decade ago, so a default now means liquidation, and your company is sold or wound up. Raise cash at any price: sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
+STR_INSOLVENCY_ADVICE_ARREARS_PROBATION                         :{BIG_FONT}{BLACK}In Arrears on Probation!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is overdue. Pay it within {UNITS_MONTHS_OR_MINUTES} or your company is liquidated: a default on probation is the end. Sell vehicles or shareholdings, inject your fortune, ask a rival for a loan.
 STR_INSOLVENCY_ADVICE_LAST_MONTH_RESTRUCTURE                    :{BIG_FONT}{BLACK}One Month to the Court!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is still overdue. Next month the court restructures your company unless it is paid. You can still pay it, or file now to have the settlement sooner.
 STR_INSOLVENCY_ADVICE_LAST_MONTH_LIQUIDATE                      :{BIG_FONT}{BLACK}One Month to Liquidation!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} is still overdue. Next month your company is put into liquidation unless it is paid: it may not be restructured again.
-STR_INSOLVENCY_ADVICE_PROCEEDINGS                               :{BIG_FONT}{BLACK}Your Company Is Before the Court{}{}{NORMAL_FONT}{BLACK}In {NUM} month{P "" s} the court settles every claim: as things stand {CURRENCY_LONG} becomes a restructured loan, {CURRENCY_LONG} is paid in new shares (your stake falls from {RAW_STRING} to {RAW_STRING}) and {CURRENCY_LONG} is written off. Pledged assets are auctioned meanwhile. Until then your company does nothing on the capital markets; cash it earns pays the creditors.
-STR_INSOLVENCY_ADVICE_SETTLED                                   :{BIG_FONT}{BLACK}Restructuring Settled{}{}{NORMAL_FONT}{BLACK}You now hold {RAW_STRING} of your company. The restructured loan of {CURRENCY_LONG} asks nothing for {NUM} months, then about {CURRENCY_LONG} a month. For {NUM} months you are on probation: no dividends, buybacks, mergers or unsecured borrowing, the Crown Savings Bank lends only a working line, and your rating is held low until your record is clean. A default within {NUM} years means liquidation.
-STR_INSOLVENCY_ADVICE_PROBATION_ENDED                           :{BIG_FONT}{BLACK}Probation Over{}{}{NORMAL_FONT}{BLACK}Your company may pay dividends, buy back shares, merge and borrow again. Remember: a company is restructured once in {NUM} years.
-STR_INSOLVENCY_ADVICE_LIQUIDATION                               :{BIG_FONT}{BLACK}Your Company Is in Liquidation!{}{}{NORMAL_FONT}{BLACK}It defaulted and may not be restructured again. The liquidator runs it now and offers it to your rivals for {CURRENCY_LONG} for {NUM} month{P "" s}; then its assets are auctioned and the company is removed. Its estate pays the creditors first, the shareholders last. You keep your fortune of {CURRENCY_LONG} and retire with it.
+STR_INSOLVENCY_ADVICE_PROCEEDINGS                               :{BIG_FONT}{BLACK}Your Company Is Before the Court{}{}{NORMAL_FONT}{BLACK}In {UNITS_MONTHS_OR_MINUTES} the court settles every claim: as things stand {CURRENCY_LONG} becomes a restructured loan, {CURRENCY_LONG} is paid in new shares (your stake falls from {RAW_STRING} to {RAW_STRING}) and {CURRENCY_LONG} is written off. Pledged assets are auctioned meanwhile. Until then your company does nothing on the capital markets; cash it earns pays the creditors.
+STR_INSOLVENCY_ADVICE_SETTLED                                   :{BIG_FONT}{BLACK}Restructuring Settled{}{}{NORMAL_FONT}{BLACK}You now hold {RAW_STRING} of your company. The restructured loan of {CURRENCY_LONG} asks nothing for {UNITS_MONTHS_OR_MINUTES}, then about {CURRENCY_LONG} a month. For {UNITS_MONTHS_OR_MINUTES} you are on probation: no dividends, buybacks, mergers or unsecured borrowing, the Crown Savings Bank lends only a working line, and your rating is held low until your record is clean. A default within {UNITS_YEARS_OR_MINUTES} means liquidation.
+STR_INSOLVENCY_ADVICE_PROBATION_ENDED                           :{BIG_FONT}{BLACK}Probation Over{}{}{NORMAL_FONT}{BLACK}Your company may pay dividends, buy back shares, merge and borrow again. Remember: a company is restructured once in {UNITS_YEARS_OR_MINUTES}.
+STR_INSOLVENCY_ADVICE_HOLIDAY_ENDS                              :{BIG_FONT}{BLACK}Installments Begin {RAW_STRING}{}{}{NORMAL_FONT}{BLACK}The holiday of your restructured loan of {CURRENCY_LONG} ends: from then on every month pays an installment of about {CURRENCY_LONG} with the interest. Your cash is {CURRENCY_LONG}. An installment unpaid is arrears, and on probation a default is liquidation.
+STR_INSOLVENCY_ADVICE_LIQUIDATION                               :{BIG_FONT}{BLACK}Your Company Is in Liquidation!{}{}{NORMAL_FONT}{BLACK}It defaulted and may not be restructured again. The liquidator runs it now and offers it to your rivals for {CURRENCY_LONG} for {UNITS_MONTHS_OR_MINUTES}; then its assets are auctioned and the company is removed. Its estate pays the creditors first, the shareholders last. You keep your fortune of {CURRENCY_LONG} and retire with it.
 STR_INSOLVENCY_ADVICE_WOUND_UP                                  :{BIG_FONT}{BLACK}Your Company Is Gone{}{}{NORMAL_FONT}{BLACK}Its estate paid the creditors {CURRENCY_LONG}; the shareholders received {CURRENCY_LONG}. You retire with a fortune of {CURRENCY_LONG} and watch as a spectator.
 STR_INSOLVENCY_ADVICE_CLAWBACK                                  :{BIG_FONT}{BLACK}Dividends Taken Back!{}{}{NORMAL_FONT}{BLACK}The court took {CURRENCY_LONG} back from your fortune: the dividends you banked in the last {NUM} quarters, up to what your creditors would lose. A company that cannot pay its creditors does not pay its founder first.
 # Tender offers: errors
@@ -6578,7 +6579,7 @@ STR_ERROR_TENDER_ALREADY_BIDDING                                :{WHITE}... the 
 STR_ERROR_TENDER_TOO_MANY_OFFERS                                :{WHITE}... the company has as many open offers as allowed
 STR_ERROR_TENDER_COOLING_OFF                                    :{WHITE}... the company's last offer for this target failed recently
 STR_ERROR_TENDER_PRICE_TOO_LOW                                  :{WHITE}... the price is below the minimum premium over the market
-STR_ERROR_TENDER_PRICE_TOO_HIGH                                 :{WHITE}... the price is above the one at which the whole float tenders
+STR_ERROR_TENDER_PRICE_TOO_HIGH                                 :{WHITE}... the price is above the one at which the public tenders every share
 STR_ERROR_TENDER_BELOW_RIVAL                                    :{WHITE}... the price does not beat the best rival offer by enough
 STR_ERROR_TENDER_TOO_FEW_SHARES                                 :{WHITE}... the offer seeks too few shares
 STR_ERROR_TENDER_TOO_MANY_SHARES                                :{WHITE}... the public and the other holders do not own that many shares
@@ -6594,6 +6595,7 @@ STR_ERROR_TENDER_IS_BIDDER                                      :{WHITE}... a bi
 STR_ERROR_TENDER_NO_SHARES                                      :{WHITE}... the company does not hold that many shares of the target
 STR_ERROR_TENDER_NOTHING_TENDERED                               :{WHITE}... the company has tendered nothing to this offer
 STR_ERROR_STOCK_TENDER_OPEN                                     :{WHITE}... a tender offer for the company is open
+STR_ERROR_STOCK_MERGER_IN_ARREARS                               :{WHITE}... a company in arrears merges no other company until it has paid what is overdue
 
 # Tender offers: refusals as sentences
 STR_TENDER_REFUSAL_INVALID_ACTION                               :There is no such tender action.
@@ -6605,16 +6607,16 @@ STR_TENDER_REFUSAL_IN_ARREARS                                   :A company in ar
 STR_TENDER_REFUSAL_STAKE_TOO_SMALL                              :Only a holder of at least {NUM}% of the shares may put a company in play. Once an offer is open, anyone may make a rival offer.
 STR_TENDER_REFUSAL_ALREADY_BIDDING                              :The company has an open offer for this target already: raise that one.
 STR_TENDER_REFUSAL_TOO_MANY_OFFERS                              :A company may have at most {NUM} open offers.
-STR_TENDER_REFUSAL_COOLING_OFF                                  :The company's last offer for this target failed: it waits {NUM} months before bidding for it again.
-STR_TENDER_REFUSAL_PRICE_TOO_HIGH                               :At this price the whole float is expected to tender already: a higher price buys no more shares, it only gives money away. Beating a rival offer by {NUM}% is always allowed.
-STR_TENDER_REFUSAL_PRICE_TOO_LOW                                :An offer pays at least {NUM}% above the market price: it skips the monthly trading limit and the broker fee, so it must be worth the public's while.
+STR_TENDER_REFUSAL_COOLING_OFF                                  :The company's last offer for this target failed: it waits {UNITS_MONTHS_OR_MINUTES} before bidding for it again.
+STR_TENDER_REFUSAL_PRICE_TOO_HIGH                               :At this price the public is expected to tender every share already: a higher price buys no more shares, it only gives money away. Beating a rival offer by {NUM}% is always allowed.
+STR_TENDER_REFUSAL_PRICE_TOO_LOW                                :An offer pays at least {NUM}% above the market price: it skips the monthly trading limit and the broker's fee, so it must be worth the public's while.
 STR_TENDER_REFUSAL_BELOW_RIVAL                                  :A rival offer or a raise must beat the best other offer by at least {NUM}%.
 STR_TENDER_REFUSAL_TOO_FEW_SHARES                               :An offer seeks at least {NUM}% of the shares, or every share there is to buy if fewer are left.
 STR_TENDER_REFUSAL_TOO_MANY_SHARES                              :The public and the other holders do not own that many shares; the founder's shares never tender.
 STR_TENDER_REFUSAL_CONDITION_UNREACHABLE                        :Even if every share sought is bought, the bidder does not reach the condition.
 STR_TENDER_REFUSAL_NOT_ENOUGH_CASH                              :Every offer is paid for in advance: the cash and the bank's financing must cover the escrow (the price of every share sought) and the advisers' fee of {DECIMAL}%.
 STR_TENDER_REFUSAL_FINANCING_REFUSED                            :The bank does not finance that much: {RAW_STRING}
-STR_TENDER_REFUSAL_NO_PLEDGES_TAKEN                             :Only a bank that lends against shares (Union Commercial, Meridian Capital) finances an offer against the shares it buys.
+STR_TENDER_REFUSAL_NO_PLEDGES_TAKEN                             :Only a bank that lends against shares (the Union Commercial Bank or Meridian Capital) finances an offer against the shares it buys.
 STR_TENDER_REFUSAL_UNKNOWN_OFFER                                :There is no such open offer.
 STR_TENDER_REFUSAL_NOT_BIDDER                                   :Only the bidder may raise or withdraw its offer.
 STR_TENDER_REFUSAL_NO_RAISES_LEFT                               :An offer may be raised at most {NUM} times.
@@ -6625,21 +6627,23 @@ STR_TENDER_REFUSAL_NO_SHARES                                    :The company doe
 STR_TENDER_REFUSAL_PLEDGED                                      :Shares pledged as security cannot be tendered: they are the creditor's. End the pledge first.
 STR_TENDER_REFUSAL_NOTHING_TENDERED                             :The company has tendered nothing to this offer.
 STR_STOCK_REFUSAL_TENDER_OPEN                                   :A tender offer for the company is open: until it closes, holders tender or wait instead of trading its shares, the company issues no shares, and nobody may merge it.
+STR_STOCK_REFUSAL_MERGER_IN_ARREARS                             :A company in arrears merges no other company: the buy-out would spend its creditors' money. Pay what is overdue first.
 
 # Tender offers: newspaper
 STR_TENDER_NEWS_CONDITION_CONTROL                               :, if it wins control
 STR_TENDER_NEWS_CONDITION_STAKE                                 :, if it ends above {RAW_STRING}
-STR_TENDER_NEWS_LAUNCHED                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for {RAW_STRING}!{}{}{RAW_STRING} a share, {RAW_STRING} above the market, for {NUM} shares{RAW_STRING}; it closes {RAW_STRING}
+STR_TENDER_NEWS_LAUNCHED                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for {RAW_STRING}!{}{}{RAW_STRING} a share, {RAW_STRING} above the market, for {COMMA} shares{RAW_STRING}; it closes {RAW_STRING}
 STR_TENDER_NEWS_CONTESTED                                       :{BIG_FONT}{BLACK}Rival Bid for {RAW_STRING}!{}{}{RAW_STRING} offers {RAW_STRING} a share against {RAW_STRING}; every offer now closes {RAW_STRING}
-STR_TENDER_NEWS_RAISED                                          :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Bid{}{}For {RAW_STRING}: {RAW_STRING} a share for {NUM} shares; the offers close {RAW_STRING}
-STR_TENDER_NEWS_SUCCEEDED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Wins Its Bid for {RAW_STRING}!{}{}It buys {NUM} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now holds {RAW_STRING}
-STR_TENDER_NEWS_FAILED                                          :{BIG_FONT}{BLACK}{RAW_STRING}'s Bid for {RAW_STRING} Fails{}{}{NUM} shares were tendered, too few to take it above {RAW_STRING}: nothing is bought
+STR_TENDER_NEWS_RAISED                                          :{BIG_FONT}{BLACK}{RAW_STRING} Raises Its Bid{}{}For {RAW_STRING}: {RAW_STRING} a share for {COMMA} shares; the offers close {RAW_STRING}
+STR_TENDER_NEWS_SUCCEEDED                                       :{BIG_FONT}{BLACK}{RAW_STRING} Wins Its Bid for {RAW_STRING}!{}{}It buys {COMMA} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now holds {RAW_STRING}
+STR_TENDER_NEWS_FAILED                                          :{BIG_FONT}{BLACK}{RAW_STRING}'s Bid for {RAW_STRING} Fails{}{}{COMMA} shares were tendered, too few to take it above {RAW_STRING}: nothing is bought
 STR_TENDER_NEWS_WITHDRAWN                                       :{BIG_FONT}{BLACK}{RAW_STRING} Steps Aside{}{}Outbid by a rival, it withdraws its offer for {RAW_STRING}
+STR_TENDER_NEWS_VOID                                            :{BIG_FONT}{BLACK}Offer for {1:RAW_STRING} Void{}{}{0:RAW_STRING}'s offer ended without a purchase: a party merged or went before the court. Tendered shares stay with their holders
 
 # Tender offers: advice to the local company
-STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {NUM} shares{RAW_STRING}; the offers close {RAW_STRING}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the bid lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes. Click to see each defence's cost.
-STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {NUM} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes {RAW_STRING}. Until then nobody trades {RAW_STRING}'s shares. Click to tender.
-STR_TENDER_ADVICE_REMINDER                                      :{BIG_FONT}{BLACK}Offer Closes Next Month{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer of {RAW_STRING} a share for {RAW_STRING} closes on the first of next month. You hold {NUM} shares and have tendered {NUM}.
+STR_TENDER_ADVICE_TARGET                                        :{BIG_FONT}{BLACK}{RAW_STRING} Bids for Your Company!{}{}{NORMAL_FONT}{BLACK}It offers {RAW_STRING} a share ({RAW_STRING} above the market) for {COMMA} shares{RAW_STRING}; the offers close {RAW_STRING}. It holds {RAW_STRING}, {RAW_STRING} if all it seeks is tendered; above half it may merge you. Your founder's shares never tender. Defend: inject your fortune (at the price the offer lifted), buy back up to {NUM}% a month, raise the dividend, or find a rival to bid higher. No issues until it closes. Click to see each defence's cost.
+STR_TENDER_ADVICE_HOLDER                                        :{BIG_FONT}{BLACK}Tender Offer for Your Shares{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, {RAW_STRING} above the market. You hold {COMMA} shares, {NUM} free to tender. If it succeeds it buys what was tendered at its price (pro rata if more is tendered than it seeks); it closes {RAW_STRING}. Until then nobody trades {RAW_STRING}'s shares. Click to tender.
+STR_TENDER_ADVICE_REMINDER                                      :{BIG_FONT}{BLACK}Offer Closes Next Month{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer of {RAW_STRING} a share for {RAW_STRING} closes on the first of next month. You hold {COMMA} shares and have tendered {NUM}.
 # Order dialog of every system
 STR_CORPORATE_ORDER_AMOUNT_OSKTITLE                             :Enter the amount
 STR_CORPORATE_ORDER_AMOUNT_TOOLTIP                              :{BLACK}Type the amount, or choose it with the slider below
@@ -6658,22 +6662,22 @@ STR_CORPORATE_ORDER_VERDICT_READY                               :Confirm to plac
 # Banking: menu, shares window, measures of the rating, the banks' characters
 STR_CORPORATE_MENU_BANKING                                      :Banking
 STR_COMPANY_SHARES_BANKING                                      :{BLACK}Banking
-STR_COMPANY_SHARES_BANKING_TOOLTIP                              :{BLACK}Open this company's banking: its credit rating, its banks, bonds and debts, and where it stands with its creditors
+STR_COMPANY_SHARES_BANKING_TOOLTIP                              :{BLACK}Open this company's Banking window: its credit rating, its banks, bonds and debts, and where it stands with its creditors
 STR_CREDIT_MEASURE_NOT_NEEDED                                   :not needed
 STR_CREDIT_MEASURE_UNKNOWN                                      :too young
 STR_CREDIT_MEASURE_UNBACKED                                     :no assets
 STR_CREDIT_MEASURE_MONTHS                                       :{DECIMAL} months
 STR_CREDIT_MEASURE_YEARS                                        :{DECIMAL} years
-STR_BANK_CHARACTER_CROWN                                        :Conservative. Lends to anyone up to the maximum loan, also in arrears, at a variable rate below the others'; never calls. Its loan is the finance window's.
-STR_BANK_CHARACTER_UNION                                        :Relationship lender. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better, on a committed line reviewed every {NUM} months; an excess over a cut line is due within {NUM} months.
-STR_BANK_CHARACTER_MERIDIAN                                     :Aggressive and dear. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better. Covenants: rating {RAW_STRING} or better, leverage at most {NUM}%; on a breach it calls the whole loan, due within {NUM} months.
+STR_BANK_CHARACTER_CROWN                                        :Conservative. Lends to anyone up to the maximum loan, also in arrears, at a variable rate below the others'; never calls. Its loan is the Finances window's.
+STR_BANK_CHARACTER_UNION                                        :Relationship lender. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better, on a committed line reviewed every {UNITS_MONTHS_OR_MINUTES}; an excess over a cut line is due within {UNITS_MONTHS_OR_MINUTES}.
+STR_BANK_CHARACTER_MERIDIAN                                     :Aggressive and dear. Lends while the total debt stays within {NUM}% of the asset value, to companies rated {RAW_STRING} or better. Covenants: rating {RAW_STRING} or better, leverage at most {NUM}%; on a breach it calls the whole loan, due within {UNITS_MONTHS_OR_MINUTES}.
 
 # Credit advice and news, added with the banking windows
-STR_BANK_ADVICE_CALL                                            :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{NORMAL_FONT}{BLACK}Your company broke the bank's covenants. The whole loan, {CURRENCY_LONG}, is due {RAW_STRING}; unpaid then, it is arrears. Repay it, refinance at another bank or with a bond, or raise equity: the Banking window shows your room.
+STR_BANK_ADVICE_CALL                                            :{BIG_FONT}{BLACK}{STRING} Calls Its Loan!{}{}{NORMAL_FONT}{BLACK}Your company broke the bank's covenants. The whole loan, {CURRENCY_LONG}, is due {RAW_STRING}; unpaid then, it is arrears. Repay it, refinance at another bank or with a bond, or raise equity: the Banking window shows what the banks would still lend.
 STR_BANK_ADVICE_ARREARS_CURED                                   :{BIG_FONT}{BLACK}Arrears Paid{}{}{NORMAL_FONT}{BLACK}Nothing is overdue any more: the court's deadline is lifted and the banks lend again. Your rating recovers with your track record, which starts again from nothing.
 STR_DEBT_ADVICE_BOND_MATURES                                    :{BIG_FONT}{BLACK}Bond Due in {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} of bond #{NUM} falls due {RAW_STRING}, and your cash is {CURRENCY_LONG}. Save it up, issue a new bond, draw on the banks or raise equity in time: a principal unpaid at maturity is arrears.
-STR_INSOLVENCY_ADVICE_DISTRESS                                  :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. Raise cash, refinance or sell holdings now: unpaid, it becomes arrears. You may also file for restructuring; the Banking window shows its terms.
-STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION                        :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {NUM} months, more than your cash and what the Crown Savings Bank still lends. On probation a default is liquidation: raise cash or sell holdings now.
+STR_INSOLVENCY_ADVICE_DISTRESS                                  :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {UNITS_MONTHS_OR_MINUTES}, more than your cash and what the Crown Savings Bank still lends. Raise cash, refinance or sell shareholdings now: unpaid, it becomes arrears. You may also file for restructuring; the Banking window shows its terms.
+STR_INSOLVENCY_ADVICE_DISTRESS_PROBATION                        :{BIG_FONT}{BLACK}Payments Due You Cannot Meet!{}{}{NORMAL_FONT}{BLACK}{CURRENCY_LONG} falls due within {UNITS_MONTHS_OR_MINUTES}, more than your cash and what the Crown Savings Bank still lends. On probation a default is liquidation: raise cash or sell shareholdings now.
 
 # Banking window
 STR_BANKING_CAPTION                                             :{WHITE}Banking of {COMPANY} {BLACK}{COMPANY_NUM}
@@ -6691,12 +6695,12 @@ STR_BANKING_ALERT_TOOLTIP                                       :{BLACK}Where th
 STR_BANKING_ALERT_ARREARS_RESTRUCTURE                           :In arrears: {CURRENCY_LONG} overdue. Unless it is paid by {RAW_STRING}, the court restructures the company.
 STR_BANKING_ALERT_ARREARS_LIQUIDATE                             :In arrears: {CURRENCY_LONG} overdue. Unless it is paid by {RAW_STRING}, the company is liquidated: it may not be restructured again yet.
 STR_BANKING_ALERT_PROCEEDINGS                                   :Before the court: every claim is settled on {RAW_STRING}. Until then nothing is charged, collected or borrowed.
-STR_BANKING_ALERT_PROBATION                                     :On probation until {RAW_STRING}: no dividends, buybacks, mergers or new borrowing but the Crown's working line.
+STR_BANKING_ALERT_PROBATION                                     :On probation until {RAW_STRING}: no dividends, buybacks, mergers or new borrowing but the Crown Savings Bank's working line.
 STR_BANKING_ALERT_PROBATION_ARREARS                             :On probation and in arrears: pay {CURRENCY_LONG} by {RAW_STRING}, or the company is liquidated.
 STR_BANKING_ALERT_LIQUIDATION                                   :In liquidation: offered to the other companies for {CURRENCY_LONG} until {RAW_STRING}, then its assets are auctioned.
-STR_BANKING_ALERT_DISTRESS                                      :{CURRENCY_LONG} falls due within {NUM} months, more than the cash and the Crown's room: raise cash or refinance now.
+STR_BANKING_ALERT_DISTRESS                                      :{CURRENCY_LONG} falls due within {UNITS_MONTHS_OR_MINUTES}, more than the cash and what the Crown Savings Bank still lends: raise cash or refinance now.
 STR_BANKING_TAB_RATING                                          :{BLACK}Rating
-STR_BANKING_TAB_RATING_TOOLTIP                                  :{BLACK}The credit rating: each part of the score, what moves it, and what earns the next grade
+STR_BANKING_TAB_RATING_TOOLTIP                                  :{BLACK}The credit rating: each part of the score, what moves it, and what earns the next rating
 STR_BANKING_TAB_BANKS                                           :{BLACK}Banks
 STR_BANKING_TAB_BANKS_TOOLTIP                                   :{BLACK}The three banks: what each lends and why, at what rate, its covenants and dates; draw and repay
 STR_BANKING_TAB_BONDS                                           :{BLACK}Bonds
@@ -6707,9 +6711,9 @@ STR_BANKING_TAB_DISTRESS                                        :{WHITE}Distress
 STR_BANKING_TAB_DISTRESS_TOOLTIP                                :{BLACK}Arrears, the court and the probation: what happens next and when, and what the company can still do
 STR_BANKING_BALANCE_SHEET                                       :{BLACK}Balance sheet
 STR_BANKING_BALANCE_SHEET_TOOLTIP                               :{BLACK}Every asset and every debt in one place
-STR_BANKING_FOOTER_OFF                                          :Banking is switched off in this game: only the loan of the finance window exists.
+STR_BANKING_FOOTER_OFF                                          :Banking is switched off in this game: only the loan of the Finances window exists.
 STR_BANKING_FOOTER_OWN                                          :Your company. Every order shows its terms and what it does to your rating before you confirm; a greyed button says why when you point at it.
-STR_BANKING_FOOTER_RIVAL                                        :{COMPANY}'s finances, as anyone may see them.
+STR_BANKING_FOOTER_RIVAL                                        :The finances of {COMPANY}, as anyone may see them.
 STR_BANKING_FOOTER_SPECTATOR                                    :Watching as a spectator.
 STR_BANKING_TOOLTIP                                             :{BLACK}{RAW_STRING}
 STR_BANKING_TOOLTIP_REFUSED                                     :{BLACK}{RAW_STRING}{}Not possible now: {RAW_STRING}
@@ -6728,15 +6732,15 @@ STR_BANKING_RATING_COLUMN_TODAY                                 :Today
 STR_BANKING_RATING_COLUMN_POINTS_TODAY                          :Points
 STR_BANKING_POINTS                                              :{NUM} / {NUM}
 STR_BANKING_RATING_SCORE                                        :Score
-STR_BANKING_RATING_ARREARS                                      :In arrears: the grade is {RAW_STRING} at best, and D once the arrears are {NUM} months old. Paying what is overdue lifts the cap; the track record then starts again.
-STR_BANKING_RATING_DEFAULT                                      :In default: the grade stays D until everything overdue is paid, then it is {RAW_STRING} at best until the next review (the arrears lasted over {NUM} months).
-STR_BANKING_RATING_NEXT                                         :The next review is on {RAW_STRING}: a score of {NUM} or more raises the grade to {RAW_STRING}, below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
-STR_BANKING_RATING_NEXT_BEST                                    :The next review is on {RAW_STRING}. AAA is the best grade; below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
+STR_BANKING_RATING_ARREARS                                      :In arrears: the rating is {RAW_STRING} at best, and D once the arrears are {UNITS_MONTHS_OR_MINUTES} old. Paying what is overdue lifts the cap; the track record then starts again.
+STR_BANKING_RATING_DEFAULT                                      :In default: the rating stays D until everything overdue is paid, then it is {RAW_STRING} at best until the next review (the arrears lasted over {UNITS_MONTHS_OR_MINUTES}).
+STR_BANKING_RATING_NEXT                                         :The next review is on {RAW_STRING}: a score of {NUM} or more raises the rating to {RAW_STRING}, below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
+STR_BANKING_RATING_NEXT_BEST                                    :The next review is on {RAW_STRING}. AAA is the best rating; below {NUM} it falls to {RAW_STRING}. Today's figures give {NUM}.
 STR_BANKING_RATING_EARN_BOTH                                    :New cash of {CURRENCY_LONG} (profits, new shares, the founder), or repaying {CURRENCY_LONG} of debt from cash, would earn {RAW_STRING} now.
 STR_BANKING_RATING_EARN_CASH                                    :New cash of {CURRENCY_LONG} (profits, new shares, the founder) would earn {RAW_STRING} now.
 STR_BANKING_RATING_EARN_REPAYMENT                               :Repaying {CURRENCY_LONG} of debt from cash would earn {RAW_STRING} now.
 STR_BANKING_RATING_EARN_NONE                                    :No cash or repayment alone earns {RAW_STRING} now: it takes earnings.
-STR_BANKING_RATING_CEILING                                      :On probation the court caps the grade at {RAW_STRING}.
+STR_BANKING_RATING_CEILING                                      :On probation the court caps the rating at {RAW_STRING}.
 STR_BANKING_RATING_EFFECT                                       :{RAW_STRING} adds {RAW_STRING} a year to the rates of the banks that price by rating and to bond coupons, and moves the share valuation's earnings multiple by {RAW_STRING}.
 STR_BANKING_RATING_SEASONING                                    :A young company: its measures count {RAW_STRING} so far, the rest is a newcomer's assumption, until it has two years of accounts.
 STR_BANKING_RATING_LEVER                                        :{STRING}: {STRING}
@@ -6745,12 +6749,12 @@ STR_BANKING_RATING_LEVER                                        :{STRING}: {STRI
 STR_BANKING_BANKS_TOOLTIP                                       :{BLACK}Each bank's limit and how it is arrived at, the debt, the rate and its build-up, the covenants and the dates. The limits apply to the total debt, so the banks cannot be stacked
 STR_BANKING_BANK_NOTE                                           :{STRING}: {RAW_STRING}
 STR_BANKING_BANK_LENDS_TO                                       :Lends to
-STR_BANKING_BANK_ANY_GRADE                                      :any grade
+STR_BANKING_BANK_ANY_GRADE                                      :any rating
 STR_BANKING_BANK_GRADE_OR_BETTER                                :{RAW_STRING} or better
 STR_BANKING_BANK_ASSET_VALUE                                    :Asset value
 STR_BANKING_BANK_ADVANCE                                        :Lends against
 STR_BANKING_BANK_APPETITE                                       :Credit appetite
-STR_BANKING_BANK_GRADE_FACTOR                                   :Grade factor
+STR_BANKING_BANK_GRADE_FACTOR                                   :Rating factor
 STR_BANKING_BANK_SECURED                                        :Collateral adds
 STR_BANKING_BANK_CEILING                                        :Ceiling, total debt
 STR_BANKING_BANK_OTHER_DEBT                                     :Owed elsewhere
@@ -6772,7 +6776,7 @@ STR_BANKING_BANK_REVIEW                                         :Line review
 STR_BANKING_BANK_NOTICE                                         :Due by notice
 STR_BANKING_COVENANT_GRADE                                      :{RAW_STRING} ({NUM} to spare)
 STR_BANKING_COVENANT_BROKEN                                     :{RAW_STRING}: broken
-STR_BANKING_COVENANT_LEVERAGE                                   :{RAW_STRING} ({RAW_STRING} room)
+STR_BANKING_COVENANT_LEVERAGE                                   :{RAW_STRING} ({RAW_STRING} to spare)
 STR_BANKING_NOTICE_CALLED                                       :called: {RAW_STRING} by {RAW_STRING}
 STR_BANKING_NOTICE_DUE                                          :{RAW_STRING} by {RAW_STRING}
 STR_BANKING_DRAW                                                :{BLACK}Draw
@@ -6795,13 +6799,13 @@ STR_BANKING_BONDS_COLUMN_FACE                                   :Face value
 STR_BANKING_BONDS_COLUMN_NEXT_COUPON                            :Next coupon
 STR_BANKING_BONDS_COLUMN_OVERDUE                                :Overdue
 STR_BANKING_BONDS_COLUMN_REDEEM                                 :Redeem now
-STR_BANKING_BONDS_TERM                                          :{NUM} years
-STR_BANKING_BONDS_ID                                            :#{NUM}, {NUM} years
+STR_BANKING_BONDS_TERM                                          :{UNITS_YEARS_OR_MINUTES}
+STR_BANKING_BONDS_ID                                            :#{NUM}, {UNITS_YEARS_OR_MINUTES}
 STR_BANKING_BONDS_NOT_AVAILABLE                                 :Not available now: {RAW_STRING}
 STR_BANKING_BONDS_RULES                                         :Coupons every six months and the whole face value at maturity. The underwriters keep {RAW_STRING}; at least {CURRENCY_LONG} a bond; total debt after an issue at most {NUM}% of the asset value; at most {NUM} bonds.
 STR_BANKING_BONDS_NONE                                          :No bonds outstanding.
-STR_BANKING_ISSUE_BUTTON                                        :{BLACK}Issue {NUM}-year
-STR_BANKING_ISSUE_DESCRIPTION                                   :Sell a {NUM}-year bond to the public: choose the face value and see the coupon and its consequences first.
+STR_BANKING_ISSUE_BUTTON                                        :{BLACK}Issue for {UNITS_YEARS_OR_MINUTES}
+STR_BANKING_ISSUE_DESCRIPTION                                   :Sell the public a bond for {UNITS_YEARS_OR_MINUTES}: choose the face value and see the coupon and its consequences first.
 STR_BANKING_REDEEM                                              :{BLACK}Redeem early
 STR_BANKING_REDEEM_DESCRIPTION                                  :Repay the selected bond before its maturity, at a premium.
 STR_BANKING_REDEEM_SELECT                                       :select a bond in the list first.
@@ -6824,17 +6828,17 @@ STR_BANKING_CREDITOR_PUBLIC                                     :The public
 STR_BANKING_CREDITOR_COMPANY_LOAN                               :{COMPANY} (loan #{NUM})
 STR_BANKING_CREDITOR_FORMER                                     :A former company
 STR_BANKING_CREDITOR_RESTRUCTURED                               :{RAW_STRING}, restructured
-STR_BANKING_CREDITOR_OVERDRAFT                                  :Overdraft beyond the Crown's room
-STR_BANKING_DISTRESS_ARREARS_RESTRUCTURE                        :{CURRENCY_LONG} has been overdue for {NUM} month{P "" s}. Unless it is paid by {RAW_STRING}, the company defaults and the court restructures it: part of its debt becomes a term loan, part new shares for its creditors.
-STR_BANKING_DISTRESS_ARREARS_LIQUIDATE                          :{CURRENCY_LONG} has been overdue for {NUM} month{P "" s}. Unless it is paid by {RAW_STRING}, the company defaults and is liquidated: it was restructured too recently to be restructured again.
+STR_BANKING_CREDITOR_OVERDRAFT                                  :Overdraft beyond what the Crown Savings Bank lends
+STR_BANKING_DISTRESS_ARREARS_RESTRUCTURE                        :{CURRENCY_LONG} has been overdue for {UNITS_MONTHS_OR_MINUTES}. Unless it is paid by {RAW_STRING}, the company defaults and the court restructures it: part of its debt becomes a restructured loan, part new shares for its creditors.
+STR_BANKING_DISTRESS_ARREARS_LIQUIDATE                          :{CURRENCY_LONG} has been overdue for {UNITS_MONTHS_OR_MINUTES}. Unless it is paid by {RAW_STRING}, the company defaults and is liquidated: it was restructured too recently to be restructured again.
 STR_BANKING_DISTRESS_PROCEEDINGS                                :The company defaulted and is before the court. On {RAW_STRING} the court settles every claim at once, as shown below; until then nothing is charged, collected, accrued or borrowed, and its shares do not trade.
 STR_BANKING_DISTRESS_FILED                                      :The company filed for restructuring; the court settles on {RAW_STRING}.
 STR_BANKING_DISTRESS_PROBATION                                  :Restructured; on probation until {RAW_STRING}. Its restrictions end then; a default before is liquidation.
 STR_BANKING_DISTRESS_PROBATION_ARREARS                          :{CURRENCY_LONG} is overdue. On probation a default is liquidation: pay it by {RAW_STRING}.
-STR_BANKING_DISTRESS_LIQUIDATION_SALE                           :In liquidation. The whole company is offered to the other companies for {CURRENCY_LONG} until {RAW_STRING}; unsold, its holdings are auctioned and it is wound up. The price pays the creditors first.
+STR_BANKING_DISTRESS_LIQUIDATION_SALE                           :In liquidation. The whole company is offered to the other companies for {CURRENCY_LONG} until {RAW_STRING}; unsold, its assets are auctioned and it is wound up. The price pays the creditors first.
 STR_BANKING_DISTRESS_LIQUIDATION_AUCTIONS                       :In liquidation. Its assets are at auction until {RAW_STRING}; then the estate pays the creditors by seniority and the company is wound up.
-STR_BANKING_DISTRESS_DUE                                        :{CURRENCY_LONG} falls due within {NUM} months, more than the cash and what the Crown Savings Bank still lends. Raise cash or refinance now; unpaid, it becomes arrears.
-STR_BANKING_DISTRESS_RESTRUCTURED_DEBT                          :The company still owes {CURRENCY_LONG} on the loan its restructuring left.
+STR_BANKING_DISTRESS_DUE                                        :{CURRENCY_LONG} falls due within {UNITS_MONTHS_OR_MINUTES}, more than the cash and what the Crown Savings Bank still lends. Raise cash or refinance now; unpaid, it becomes arrears.
+STR_BANKING_DISTRESS_RESTRUCTURED_DEBT                          :The company still owes {CURRENCY_LONG} on its restructured loan.
 STR_BANKING_DISTRESS_COLUMN_CREDITOR                            :Creditor
 STR_BANKING_DISTRESS_COLUMN_OVERDUE                             :Overdue
 STR_BANKING_DISTRESS_TO_CURE                                    :To pay to cure
@@ -6846,7 +6850,7 @@ STR_BANKING_PREVIEW_SETTLEMENT                                  :At the settleme
 STR_BANKING_PREVIEW_FILING                                      :Were the company to file today, the court would settle at once:
 STR_BANKING_PREVIEW_COLUMN_OWED                                 :Owed
 STR_BANKING_PREVIEW_COLUMN_CASH                                 :Cash
-STR_BANKING_PREVIEW_COLUMN_TERMED                               :Term loan
+STR_BANKING_PREVIEW_COLUMN_TERMED                               :Restructured
 STR_BANKING_PREVIEW_COLUMN_SHARES                               :New shares
 STR_BANKING_PREVIEW_COLUMN_LOST                                 :Written off
 STR_BANKING_PREVIEW_SHARES                                      :{RAW_STRING}: {COMMA} shares
@@ -6859,7 +6863,7 @@ STR_BANKING_PROBATION_COLUMN_UNTIL                              :Until
 STR_BANKING_PROBATION_DIVIDENDS                                 :Dividends
 STR_BANKING_PROBATION_BUYBACKS                                  :Share buybacks
 STR_BANKING_PROBATION_MERGERS                                   :Mergers, buying companies
-STR_BANKING_PROBATION_BORROWING                                 :Borrowing beyond the Crown's working line
+STR_BANKING_PROBATION_BORROWING                                 :Borrowing beyond the Crown Savings Bank's working line
 STR_BANKING_PROBATION_RATING                                    :Rating ceiling
 STR_BANKING_PROBATION_LIFTED                                    :allowed
 STR_BANKING_PROBATION_CEILING_RISES                             :{RAW_STRING}, {RAW_STRING} from {RAW_STRING}
@@ -6902,15 +6906,15 @@ STR_BANKING_TERM_GRADE                                          :Credit rating
 STR_BANKING_TERM_ARREARS                                        :Overdue afterwards
 STR_BANKING_TERM_OWED_NOW                                       :Owed now
 STR_BANKING_TERM_NEXT_INSTALLMENT                               :Next installment
-STR_BANKING_ORDER_VERDICT_CALL                                  :{STRING} would call its loan: afterwards the rating, {RAW_STRING}, breaks its covenants, and its whole loan falls due within {NUM} months.
+STR_BANKING_ORDER_VERDICT_CALL                                  :{STRING} would call its loan: afterwards the rating, {RAW_STRING}, breaks its covenants, and its whole loan falls due within {UNITS_MONTHS_OR_MINUTES}.
 STR_BANKING_ORDER_VERDICT_DOWNGRADE                             :The rating falls to {RAW_STRING}: the banks that price by rating add {RAW_STRING} a year from next month, and new bonds cost as much more.
 STR_BANKING_ORDER_VERDICT_DRAW                                  :Confirm to draw at these terms.
 STR_BANKING_ORDER_VERDICT_REPAY                                 :Confirm to repay.
 STR_BANKING_ORDER_VERDICT_CASH                                  :Not enough cash: this needs {CURRENCY_LONG}.
-STR_BANKING_ORDER_ISSUE_CAPTION                                 :{WHITE}Issue a {NUM}-year bond
+STR_BANKING_ORDER_ISSUE_CAPTION                                 :{WHITE}Issue a bond for {UNITS_YEARS_OR_MINUTES}
 STR_BANKING_ORDER_ISSUE_CONFIRM                                 :{BLACK}Issue
 STR_BANKING_ORDER_FACE_VALUE                                    :Face value
-STR_BANKING_ORDER_ISSUE_DESCRIPTION                             :Sell a bond to the public: a fixed coupon every six months for {NUM} years, then the whole face value at maturity, wherever rates and your rating stand then. The underwriters keep {RAW_STRING} of the face value. It may be redeemed early at a premium.
+STR_BANKING_ORDER_ISSUE_DESCRIPTION                             :Sell a bond to the public: a fixed coupon every six months for {UNITS_YEARS_OR_MINUTES}, then the whole face value at maturity, wherever rates and your rating stand then. The underwriters keep {RAW_STRING} of the face value. It may be redeemed early at a premium.
 STR_BANKING_TERM_BASE_RATE                                      :Base rate
 STR_BANKING_TERM_SPREAD                                         :Rating spread
 STR_BANKING_TERM_TERM_PREMIUM                                   :Term premium
@@ -6930,7 +6934,7 @@ STR_BANKING_TERM_PRICE                                          :Price
 STR_BANKING_ORDER_VERDICT_REDEEM                                :Confirm to redeem the bond at this price.
 STR_BANKING_ORDER_FILE_CAPTION                                  :{WHITE}File for restructuring
 STR_BANKING_ORDER_FILE_CONFIRM                                  :{BLACK}File
-STR_BANKING_ORDER_FILE_DESCRIPTION                              :The court settles every claim at once, on exactly these terms: cash above a month's costs pays the senior creditors, part of the debt becomes one term loan, the rest is exchanged for new shares, and only what those cannot pay for is written off. Then {NUM} years of probation.
+STR_BANKING_ORDER_FILE_DESCRIPTION                              :The court settles every claim at once, on exactly these terms: cash above a month's costs pays the senior creditors, part of the debt becomes one restructured loan, the rest is exchanged for new shares, and only what those cannot pay for is written off. Then {UNITS_YEARS_OR_MINUTES} of probation.
 STR_BANKING_TERM_OWED_CREDITORS                                 :Owed to all creditors
 STR_BANKING_TERM_SWEPT                                          :Paid from cash
 STR_BANKING_TERM_TERMED                                         :Restructured loan
@@ -6938,6 +6942,7 @@ STR_BANKING_TERM_INSTALLMENTS                                   :Installments
 STR_BANKING_TERM_CONVERTED                                      :Exchanged for new shares
 STR_BANKING_TERM_WRITTEN_OFF                                    :Written off
 STR_BANKING_TERM_FOUNDER_SHARE                                  :Your founder's share
+STR_BANKING_TERM_EQUITY                                         :Equity of the shareholders
 STR_BANKING_TERM_CONTROL                                        :Control afterwards
 STR_BANKING_TERM_CLAWBACK                                       :Dividends taken back
 STR_BANKING_TERM_PROBATION                                      :Probation until
@@ -6948,9 +6953,9 @@ STR_BANKING_CONTROL_FOUNDER                                     :You
 STR_BANKING_CONTROL_NOBODY                                      :Nobody holds half
 STR_BANKING_CONTROL_COMPANY                                     :{COMPANY}
 STR_BANKING_ORDER_VERDICT_FILE_CONTROL                          :You would lose control: afterwards your founder holds {RAW_STRING}, and whoever holds more than half may merge the company. This cannot be undone.
-STR_BANKING_ORDER_VERDICT_FILE                                  :This cannot be undone: until {RAW_STRING} no dividends, buybacks, mergers or new borrowing but the Crown's working line.
+STR_BANKING_ORDER_VERDICT_FILE                                  :This cannot be undone: until {RAW_STRING} no dividends, buybacks, mergers or new borrowing but the Crown Savings Bank's working line.
 STR_BANKING_ORDER_REPAY_RESTRUCTURED_CAPTION                    :{WHITE}Repay the restructured loan
-STR_BANKING_ORDER_REPAY_RESTRUCTURED_DESCRIPTION                :Repay part or all of the term loan the restructuring left, ahead of its installments. Overdue installments are repaid first; every creditor is repaid in proportion to its share, and the installments that follow are smaller.
+STR_BANKING_ORDER_REPAY_RESTRUCTURED_DESCRIPTION                :Repay part or all of the restructured loan, ahead of its installments. Overdue installments are repaid first; every creditor is repaid in proportion to its share, and the installments that follow are smaller.
 
 # Balance sheet
 STR_BALANCE_SHEET_CAPTION                                       :{WHITE}Balance sheet of {COMPANY} {BLACK}{COMPANY_NUM}
@@ -6967,7 +6972,7 @@ STR_BALANCE_SHEET_DEBTS                                         :Debts
 STR_BALANCE_SHEET_COLUMN_RATE                                   :Rate
 STR_BALANCE_SHEET_COLUMN_OVERDUE                                :Overdue
 STR_BALANCE_SHEET_COLUMN_OWED                                   :Owed
-STR_BALANCE_SHEET_CROWN_LOAN                                    :{STRING} (finance window's loan)
+STR_BALANCE_SHEET_CROWN_LOAN                                    :{STRING} (Finances window's loan)
 STR_BALANCE_SHEET_BOND                                          :Bond #{NUM}
 STR_BALANCE_SHEET_LOAN_FROM                                     :Loan from {COMPANY} (#{NUM})
 STR_BALANCE_SHEET_LOAN_FORMER                                   :Loan #{NUM} from a former company
@@ -6980,12 +6985,12 @@ STR_BALANCE_SHEET_PROFIT                                        :Profit after in
 STR_BALANCE_SHEET_INTEREST_COST                                 :Interest a year at this month's rates
 STR_BALANCE_SHEET_ASSET_VALUE                                   :Asset value lenders count
 STR_BALANCE_SHEET_LEVERAGE                                      :Leverage (net debt / asset value)
-STR_BALANCE_SHEET_RETAINED                                      :Retained earnings
+STR_BALANCE_SHEET_RETAINED                                      :Retained profits
 STR_BALANCE_SHEET_DISTRIBUTABLE                                 :Payable as dividends now
 STR_BALANCE_SHEET_DISTRIBUTABLE_BARRED                          :none: dividends barred
 STR_BALANCE_SHEET_NOTE                                          :Vehicles count at what they would fetch, shares at their issuers' fair value, loans to others at what the borrower's rating and collateral make them worth. Lenders count the asset value: vehicles, shareholdings and four years of earnings before interest.
 STR_BALANCE_SHEET_BANKING                                       :{BLACK}Banking
-STR_BALANCE_SHEET_BANKING_TOOLTIP                               :{BLACK}Open the banking window: the credit rating, the banks, bonds and maturities
+STR_BALANCE_SHEET_BANKING_TOOLTIP                               :{BLACK}Open the Banking window: the credit rating, the banks, bonds and maturities
 STR_BALANCE_SHEET_FINANCES_BUTTON                               :{BLACK}Balance sheet
 STR_BALANCE_SHEET_FINANCES_BUTTON_TOOLTIP                       :{BLACK}Every asset and every debt in one place: this window's loan is only the Crown Savings Bank's
 
@@ -7046,7 +7051,7 @@ STR_TENDER_DEFENCE_COLUMN_COST                                  :Cost now
 STR_TENDER_DEFENCE_COLUMN_EFFECT                                :What it does
 STR_TENDER_DEFENCE_INJECT                                       :Inject your fortune
 STR_TENDER_DEFENCE_INJECT_COST                                  :{CURRENCY_LONG} at {RAW_STRING}; your score loses {CURRENCY_LONG}
-STR_TENDER_DEFENCE_INJECT_EFFECT                                :{COMMA} founder shares: the best bid fills to {RAW_STRING}
+STR_TENDER_DEFENCE_INJECT_EFFECT                                :{COMMA} founder shares: the best offer fills to {RAW_STRING}
 STR_TENDER_DEFENCE_NO_FORTUNE                                   :no fortune to inject
 STR_TENDER_DEFENCE_BUYBACK                                      :Buy back shares
 STR_TENDER_DEFENCE_BUYBACK_COST                                 :{CURRENCY_LONG} ({RAW_STRING} over the market)
@@ -7137,7 +7142,7 @@ STR_COMPANY_SHARES_TENDER                                       :{BLACK}Tender s
 STR_COMPANY_SHARES_UNTENDER                                     :{BLACK}Take back
 STR_COMPANY_SHARES_WITHDRAW                                     :{BLACK}Withdraw offer
 STR_COMPANY_SHARES_TAKEOVERS                                    :{BLACK}Takeovers
-STR_COMPANY_SHARES_TAKEOVERS_TOOLTIP                            :{BLACK}Open the list of every tender offer, recent results and your waiting periods
+STR_COMPANY_SHARES_TAKEOVERS_TOOLTIP                            :{BLACK}Open the Takeovers window: every tender offer, recent results and your waiting periods
 STR_COMPANY_SHARES_TENDER_TOOLTIP                               :Tender your shares to the selected offer
 STR_COMPANY_SHARES_UNTENDER_TOOLTIP                             :Take back the shares you tendered to the selected offer
 STR_COMPANY_SHARES_WITHDRAW_TOOLTIP                             :Withdraw your offer: an offer is binding until a rival outbids it
@@ -7145,7 +7150,7 @@ STR_COMPANY_SHARES_DEFEND_BUYBACK                               :{BLACK}Defend: 
 STR_COMPANY_SHARES_DEFEND_INJECT                                :{BLACK}Defend: inject
 STR_COMPANY_SHARES_DEFEND_DIVIDEND                              :{BLACK}Defend: dividend
 STR_COMPANY_SHARES_DEFEND_KNIGHT                                :{BLACK}White knight
-STR_COMPANY_SHARES_DEFEND_KNIGHT_TOOLTIP                        :{BLACK}A friendly company may outbid the raider: its offer must beat the best price by {NUM}%, with real money. Open the list of offers
+STR_COMPANY_SHARES_DEFEND_KNIGHT_TOOLTIP                        :{BLACK}A friendly company may outbid the raider: its offer must beat the best price by {NUM}%, with real money. Open the Takeovers window
 STR_COMPANY_SHARES_CHART_LEGEND_OFFERS                          :Dashed: fair value; solid: offers
 STR_COMPANY_SHARES_TENDER_SUMMARY_TOOLTIP                       :{BLACK}The contest for this company: the best offer, what the public is expected to tender, the chance it succeeds as things stand, the close
 STR_COMPANY_SHARES_TENDER_OFFERS_TOOLTIP                        :{BLACK}Every open offer for this company, best first. Click one to choose it for your actions
@@ -7160,11 +7165,12 @@ STR_TAKEOVERS_NONE                                              :No tender offer
 STR_TAKEOVERS_OFF_SHORT                                         :The stock exchange is closed: no tender offers.
 STR_TAKEOVERS_OFF                                               :Tender offers belong to the stock exchange, which is switched off in this game.
 STR_TAKEOVERS_FOOTER                                            :A holder of {NUM}% may put a company in play with an offer at least {NUM}% above the market; anyone may then compete, beating the best price by {NUM}%. Red: offers for your company; white: yours; yellow: offers for shares you hold. Click an offer to open its company.
+STR_TAKEOVERS_FOOTER_SPECTATOR                                  :A holder of {NUM}% may put a company in play with an offer at least {NUM}% above the market; anyone may then compete, beating the best price by {NUM}%. Click an offer to open its company.
 STR_TAKEOVERS_NO_RESULTS                                        :No offer has ended yet.
 STR_TAKEOVERS_RESULTS                                           :How recent offers ended, newest first:
 STR_TAKEOVERS_WAITING                                           :After a failed offer a bidder waits {RAW_STRING} before bidding for the same company again. You may bid again:
 STR_TAKEOVERS_WAIT_UNTIL                                        :{RAW_STRING}
-STR_TAKEOVERS_OFFERS_TOOLTIP                                    :{BLACK}Every open tender offer. Click one to open its company's shares window and act there
+STR_TAKEOVERS_OFFERS_TOOLTIP                                    :{BLACK}Every open tender offer. Click one to open its company's Shares window and act there
 STR_TAKEOVERS_RECORD_TOOLTIP                                    :{BLACK}How recent offers ended, and when you may bid again for a company your offer failed for
 
 ##### Deals between companies: the Corporate menu
@@ -7178,9 +7184,9 @@ STR_BANKING_TERM_COVENANTS                                      :{STRING}'s cove
 STR_BANKING_TERM_COVENANTS_BROKEN                               :broken: it would call its loan
 STR_BANKING_TERM_COVENANTS_VALUE                                :{NUM} grade{P "" s} and {CURRENCY_LONG} to spare
 STR_BANKING_ONLY_OWNER                                          :Only {COMPANY} itself places its orders.
-STR_BANKING_FOOTER_INSIDER                                      :{COMPANY}'s finances in full: you hold {NUM}% or more of its shares, which gives an insider's view.
-STR_BANKING_FOOTER_OUTSIDER                                     :{COMPANY}'s finances as an outsider sees them: its grade and every announced event exactly, its figures rounded (~). A stake of {NUM}% gives the full statements.
-STR_BANKING_FOOTER_SPECTATOR_OUTSIDER                           :Watching as a spectator: the grade and every announced event exactly, the figures rounded (~). A company holding {NUM}% sees the full statements.
+STR_BANKING_FOOTER_INSIDER                                      :The finances of {COMPANY} in full: you hold {NUM}% or more of its shares, which gives an insider's view.
+STR_BANKING_FOOTER_OUTSIDER                                     :The finances of {COMPANY} as an outsider sees them: its rating and every announced event exactly, its figures rounded (~). A stake of {NUM}% gives the full statements.
+STR_BANKING_FOOTER_SPECTATOR_OUTSIDER                           :Watching as a spectator: the rating and every announced event exactly, the figures rounded (~). A company holding {NUM}% sees the full statements.
 STR_BANKING_PRIVATE_NOTE                                        :The score, the banks' limits and covenants, and the court's plan are {COMPANY}'s own business: known to it and to holders of {NUM}% or more of its shares.
 STR_BANKING_RATING_HEADER_PUBLIC                                :Rated {RAW_STRING} at the review of {RAW_STRING}.
 STR_BANKING_BONDS_PUBLIC_NOTE                                   :{COMPANY}'s bonds outstanding are public securities; the terms on which it could issue more are its own business.
@@ -7274,12 +7280,12 @@ STR_COMPANY_LOANS_IF_DEFAULT_LENDER_VALUE                       :you recover at 
 STR_COMPANY_LOANS_IF_DEFAULT_BORROWER                           :If you default
 STR_COMPANY_LOANS_IF_DEFAULT_KEEP                               :{RAW_STRING} keeps shares worth what you owe
 STR_COMPANY_LOANS_IF_DEFAULT_AUCTION                            :the shares are auctioned (from {CURRENCY_LONG}); you keep any surplus
-STR_COMPANY_LOANS_IF_DEFAULT_UNSECURED                          :arrears: the court's ladder, as for any debt
+STR_COMPANY_LOANS_IF_DEFAULT_UNSECURED                          :arrears, then the court, as for any debt
 STR_COMPANY_LOANS_CANNOT_ACCEPT                                 :You cannot accept it now: {RAW_STRING}
 STR_COMPANY_LOANS_OWED                                          :Owed, unpaid interest included
 STR_COMPANY_LOANS_OVERDUE                                       :Overdue
 STR_COMPANY_LOANS_MATURITY                                      :Principal due
-STR_COMPANY_LOANS_COLLATERAL                                    :Collateral
+STR_COMPANY_LOANS_COLLATERAL                                    :Security
 STR_COMPANY_LOANS_COLLATERAL_VALUE                              :worth {CURRENCY_LONG}; {RAW_STRING}
 STR_COMPANY_LOANS_KEPT_ON_DEFAULT                               :kept by the lender on a default
 STR_COMPANY_LOANS_AUCTIONED_ON_DEFAULT                          :auctioned on a default
@@ -7398,7 +7404,7 @@ STR_AUCTIONS_LOT                                                :{RAW_STRING} ({
 STR_AUCTIONS_NONE_OPEN                                          :No auction is open.
 STR_AUCTIONS_NONE_FOR_SALE                                      :No company is for sale.
 STR_AUCTIONS_NO_LOTS                                            :Assets are auctioned when a creditor seizes collateral, or when the court winds a company up: the newspaper announces each lot.
-STR_AUCTIONS_BANKING_OFF                                        :Banking is switched off in this game: there are no liens, auctions or court sales.
+STR_AUCTIONS_BANKING_OFF                                        :Banking is switched off in this game: there are no pledges, auctions or court sales.
 STR_AUCTIONS_SELECT_LOT                                         :Select a lot first.
 STR_AUCTIONS_SELECT_SALE                                        :Select a company first.
 STR_AUCTIONS_WHY_SEIZURE                                        :{RAW_STRING}, {RAW_STRING} of the company: seized from {RAW_STRING} for its debt to {RAW_STRING}.
@@ -7458,7 +7464,7 @@ STR_AUCTION_TERM_LEVEL                                          :Threshold reach
 STR_AUCTION_TERM_LEVEL_VALUE                                    :{STRING}
 STR_AUCTION_ORDER_BUY_CAPTION                                   :{WHITE}Buy {COMPANY}
 STR_AUCTION_ORDER_BUY_CONFIRM                                   :{BLACK}Buy
-STR_AUCTION_ORDER_BUY_DESCRIPTION                               :Buy the whole company from the court: its vehicles, stations, holdings and loans to others become yours, free of its debts; its cash stays with the estate, whose creditors the price pays.
+STR_AUCTION_ORDER_BUY_DESCRIPTION                               :Buy the whole company from the court: its vehicles, stations, shareholdings and loans to others become yours, free of its debts; its cash stays with the estate, whose creditors the price pays.
 STR_AUCTION_ORDER_NOT_FOR_SALE                                  :The company is no longer for sale.
 STR_AUCTION_ORDER_VERDICT_BUY                                   :Confirm to buy: the price leaves your cash at once.
 STR_AUCTION_TERM_PRICE                                          :Price
@@ -7472,18 +7478,27 @@ STR_DEBT_ADVICE_LOAN_UNSECURED                                  :unsecured
 STR_DEBT_ADVICE_OFFER_ACCEPTED                                  :{BIG_FONT}{BLACK}Loan Agreed{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} accepted your terms: the loan of {CURRENCY_LONG} is made.
 STR_DEBT_ADVICE_OFFER_DECLINED                                  :{BIG_FONT}{BLACK}Loan Declined{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} declined your terms for a loan of {CURRENCY_LONG}.
 STR_DEBT_ADVICE_OWN_OFFER_LAPSED                                :{BIG_FONT}{BLACK}No Answer{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} let your proposal of a loan of {CURRENCY_LONG} lapse.
+STR_DEBT_ADVICE_OFFER_WITHDRAWN                                 :{BIG_FONT}{BLACK}Proposal Withdrawn{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} withdrew its proposal of a loan of {CURRENCY_LONG}.
+STR_DEBT_ADVICE_OFFER_VOID                                      :{BIG_FONT}{BLACK}Proposal Void{}{}{NORMAL_FONT}{BLACK}The proposal of a loan of {CURRENCY_LONG} between your company and {RAW_STRING} ended: a party merged or ceased to exist.
+STR_DEBT_ADVICE_PROCEEDS_RECEIVED                               :{BIG_FONT}{BLACK}Pledge Sold{}{}{NORMAL_FONT}{BLACK}The auction of the shares {RAW_STRING} pledged to you paid {CURRENCY_LONG} towards what it owes you.
+STR_DEBT_ADVICE_LOAN_MATURES                                    :{BIG_FONT}{BLACK}Loan Due in {RAW_STRING}!{}{}{NORMAL_FONT}{BLACK}The loan of {CURRENCY_LONG} from {RAW_STRING} falls due {RAW_STRING}, and your cash is {CURRENCY_LONG}. Save it up, draw on the banks or raise equity in time: unpaid at maturity it is arrears, and the lender seizes what you pledged.
 STR_DEBT_ADVICE_OFFER_LAPSED                                    :{BIG_FONT}{BLACK}Loan Proposal Lapsed{}{}{NORMAL_FONT}{BLACK}You did not answer {RAW_STRING}'s proposal of a loan of {CURRENCY_LONG}: it lapsed.
-STR_DEBT_ADVICE_BORROWER_MISSED                                 :{BIG_FONT}{BLACK}Your Borrower Missed a Payment{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not pay {CURRENCY_LONG} due on your loan. Once it is {NUM} months overdue you seize the shares it pledged.
+STR_DEBT_ADVICE_BORROWER_MISSED                                 :{BIG_FONT}{BLACK}Your Borrower Missed a Payment{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} did not pay {CURRENCY_LONG} due on your loan. Once it is {UNITS_MONTHS_OR_MINUTES} overdue you seize the shares it pledged.
 STR_DEBT_ADVICE_PLEDGE_SEIZED                                   :{BIG_FONT}{BLACK}Your Pledged Shares Seized!{}{}{NORMAL_FONT}{BLACK}A creditor seized {COMMA} shares of {RAW_STRING} you had pledged: they go to auction, and the proceeds pay your debt.
 STR_DEBT_ADVICE_COLLATERAL_TAKEN                                :{BIG_FONT}{BLACK}Collateral Taken{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} took {COMMA} of your shares of {RAW_STRING} for the loan you did not repay.
 STR_DEBT_ADVICE_COLLATERAL_KEPT                                 :{BIG_FONT}{BLACK}Collateral Kept{}{}{NORMAL_FONT}{BLACK}You took {COMMA} shares of {RAW_STRING} from {RAW_STRING}, which defaulted on your loan.
 STR_DEBT_ADVICE_AUCTION_WON                                     :{BIG_FONT}{BLACK}Auction Won!{}{}{NORMAL_FONT}{BLACK}You won {COMMA} shares of {RAW_STRING} for {CURRENCY_LONG}.
+STR_DEBT_ADVICE_AUCTION_LOST                                    :{BIG_FONT}{BLACK}Auction Lost{}{}{NORMAL_FONT}{BLACK}{COMMA} shares of {RAW_STRING}: your bid was {CURRENCY_LONG}; {RAW_STRING} bought them for {CURRENCY_LONG}.
+STR_DEBT_ADVICE_AUCTION_BID_VOID                                :{BIG_FONT}{BLACK}Your Bid Did Not Count{}{}{NORMAL_FONT}{BLACK}{COMMA} shares of {RAW_STRING}: your bid of {CURRENCY_LONG} was passed over at the close, because a bidder must then be clear of arrears and have the cash. {RAW_STRING} bought them for {CURRENCY_LONG}.
+STR_DEBT_ADVICE_AUCTION_CANCELLED                               :{BIG_FONT}{BLACK}Auction Cancelled{}{}{NORMAL_FONT}{BLACK}The auction of {COMMA} shares of {RAW_STRING} you bid in was cancelled: the shares ceased to exist. Your bid is void.
+STR_DEBT_ADVICE_AUCTION_THE_PUBLIC                              :the public
 STR_TENDER_ADVICE_OUTBID                                        :{BIG_FONT}{BLACK}Your Offer Is Outbid!{}{}{NORMAL_FONT}{BLACK}{RAW_STRING} offers {RAW_STRING} a share for {RAW_STRING}, above your {RAW_STRING}. Raise your offer ({NUM} raise{P "" s} left), or withdraw it for {CURRENCY_LONG}; outbid at the close it costs as much.
-STR_TENDER_ADVICE_YOU_WON                                       :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Succeeded!{}{}{NORMAL_FONT}{BLACK}You bought {NUM} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now hold {RAW_STRING}. With more than {NUM}% you may merge it into your company.
-STR_TENDER_ADVICE_TARGET_LOST                                   :{BIG_FONT}{BLACK}{RAW_STRING} Won Its Bid for Your Company{}{}{NORMAL_FONT}{BLACK}It bought {NUM} shares and now holds {RAW_STRING}. Above half it may merge your company: your founder's shares would be bought out into your fortune.
-STR_TENDER_ADVICE_YOU_FAILED                                    :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Failed{}{}{NORMAL_FONT}{BLACK}{NUM} shares were tendered, too few to take you above {RAW_STRING}: nothing was bought. It cost {CURRENCY_LONG}, and you wait {RAW_STRING} before bidding for it again.
-STR_TENDER_ADVICE_TARGET_SAFE                                   :{BIG_FONT}{BLACK}The Bid for Your Company Failed{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer closed with {NUM} shares tendered, too few for its condition: nothing was bought.
+STR_TENDER_ADVICE_YOU_WON                                       :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Succeeded!{}{}{NORMAL_FONT}{BLACK}You bought {COMMA} shares at {RAW_STRING}, {CURRENCY_LONG} in all, and now hold {RAW_STRING}. With more than {NUM}% you may merge it into your company.
+STR_TENDER_ADVICE_TARGET_LOST                                   :{BIG_FONT}{BLACK}{RAW_STRING} Won Its Bid for Your Company{}{}{NORMAL_FONT}{BLACK}It bought {COMMA} shares and now holds {RAW_STRING}. Above half it may merge your company: your founder's shares would be bought out into your fortune.
+STR_TENDER_ADVICE_YOU_FAILED                                    :{BIG_FONT}{BLACK}Your Offer for {RAW_STRING} Failed{}{}{NORMAL_FONT}{BLACK}{COMMA} shares were tendered, too few to take you above {RAW_STRING}: nothing was bought. It cost {CURRENCY_LONG}, and you wait {RAW_STRING} before bidding for it again.
+STR_TENDER_ADVICE_TARGET_SAFE                                   :{BIG_FONT}{BLACK}The Bid for Your Company Failed{}{}{NORMAL_FONT}{BLACK}{RAW_STRING}'s offer closed with {COMMA} shares tendered, too few for its condition: nothing was bought.
 STR_TENDER_ADVICE_YOU_OUTBID                                    :{BIG_FONT}{BLACK}Outbid at the Close{}{}{NORMAL_FONT}{BLACK}A rival's better offer for {RAW_STRING} succeeded; yours bought nothing. It cost {CURRENCY_LONG}, and you wait {RAW_STRING} before bidding for it again.
+STR_TENDER_ADVICE_VOID                                          :{BIG_FONT}{BLACK}Your Offer Is Void{}{}{NORMAL_FONT}{BLACK}Your offer for {RAW_STRING} ended without a purchase: a party merged or went before the court. The escrow is free again and what you borrowed for it is repaid; a void offer costs nothing.
 STR_BANKING_BANK_COLUMN_TOOLTIP                                 :{BLACK}{RAW_STRING}
 STR_AUCTIONS_NOT_OFFERED_YET                                    :the liquidator offers the company to the rivals one at a time, and has not offered it to you yet.
 STR_COMPANY_LOANS_COLUMN_OFFERS_WITH                            :Offers: with

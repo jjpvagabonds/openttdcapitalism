@@ -35,7 +35,7 @@ std::string GetCorporateMoneyString(Money amount);
 std::string GetCorporateShortMoneyString(Money amount);
 std::string GetCorporateSharesString(ShareCount shares);
 std::string GetCorporateNotApplicableString();
-StringID GetClimatePhaseName(ClimatePhase phase);
+StringID GetClimatePhaseNameString(ClimatePhase phase);
 StringID GetStakeLevelName(StakeLevel level);
 StringID GetSentimentLevelName(SentimentLevel level);
 StringID GetStockOrderDescription(StockOrder order);

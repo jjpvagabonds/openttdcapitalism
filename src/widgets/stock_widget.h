@@ -26,6 +26,7 @@ enum StockExchangeWidgets : WidgetID {
 	WID_SE_SCROLLBAR, ///< Scrollbar of the list.
 	WID_SE_FOOTER, ///< The local founder's net worth.
 	WID_SE_LEAGUE, ///< Opens the founders' league.
+	WID_SE_STAKE_SELECTION, ///< Shows the stake column to a company only: a spectator holds nothing.
 };
 
 /** Widgets of the #CompanySharesWindow class. */

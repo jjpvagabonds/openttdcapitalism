@@ -344,7 +344,8 @@ struct CompanyLoansWindow : Window {
 			if (info->in_default) this->details.AddText(GetString(lent ? STR_COMPANY_LOANS_DEFAULT_LENDER : STR_COMPANY_LOANS_DEFAULT_BORROWER), TC_RED);
 			return;
 		}
-		this->details.AddText(GetString(Company::IsValidID(this->viewer) ? STR_COMPANY_LOANS_SELECT : STR_COMPANY_LOANS_SPECTATOR));
+		/* A spectator was told above (the alert) that it has no loans. */
+		if (Company::IsValidID(this->viewer)) this->details.AddText(GetString(STR_COMPANY_LOANS_SELECT));
 	}
 
 	/** Find out which orders are possible now, and why not. */
@@ -353,16 +354,22 @@ struct CompanyLoansWindow : Window {
 		auto reason = [](DebtRefusal refusal) { return refusal == DebtRefusal::None ? std::string{} : GetDebtRefusalReason(refusal); };
 		this->offer_refusal = this->request_refusal = this->accept_refusal = this->decline_refusal = this->withdraw_refusal = this->repay_refusal = {};
 		if (!Company::IsValidID(this->viewer)) return;
-		/* Making an offer or a request: what refuses it whatever its terms, with any other company. */
-		CompanyID other = CompanyID::Invalid();
+		/* Making an offer or a request: possible when some other company may be the counterparty (the dialog
+		 * lets the player choose it and says why another is refused); else the first company's refusal. */
+		std::optional<DebtRefusal> offer_refusal;
+		std::optional<DebtRefusal> request_refusal;
 		for (const Company *c : Company::Iterate()) {
-			if (c->index != this->viewer && other == CompanyID::Invalid()) other = c->index;
+			if (c->index == this->viewer) continue;
+			const DebtRefusal offer = GetCompanyLoanTermsOnOffer(this->viewer, CompanyLoanAction::Offer, c->index).refusal;
+			const DebtRefusal request = GetCompanyLoanTermsOnOffer(this->viewer, CompanyLoanAction::Request, c->index).refusal;
+			if (!offer_refusal.has_value() || offer == DebtRefusal::None) offer_refusal = offer;
+			if (!request_refusal.has_value() || request == DebtRefusal::None) request_refusal = request;
 		}
-		if (other == CompanyID::Invalid()) {
+		if (!offer_refusal.has_value()) {
 			this->offer_refusal = this->request_refusal = GetString(STR_COMPANY_LOANS_NO_OTHER_COMPANY);
 		} else {
-			this->offer_refusal = reason(GetCompanyLoanTermsOnOffer(this->viewer, CompanyLoanAction::Offer, other).refusal);
-			this->request_refusal = reason(GetCompanyLoanTermsOnOffer(this->viewer, CompanyLoanAction::Request, other).refusal);
+			this->offer_refusal = reason(*offer_refusal);
+			this->request_refusal = reason(*request_refusal);
 		}
 		const LoanOfferInfo *offer = this->GetSelectedOffer();
 		if (offer == nullptr) {

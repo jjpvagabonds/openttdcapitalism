@@ -143,6 +143,8 @@ enum class CreditMeasure : uint8_t {
 	Measured, ///< The measure is known and scores on its scale.
 	NotNeeded, ///< Nothing to measure (no debt, no interest, no running costs): full points.
 	Unknown, ///< Not enough accounts to measure it: scored as for a newcomer.
+
+	End, ///< End marker.
 };
 
 /** One component of a credit score, with everything a breakdown shows. */
@@ -185,6 +187,7 @@ struct CreditRecord {
 	int16_t score = 0; ///< The score of the last review.
 	std::array<int64_t, CREDIT_COMPONENT_COUNT> values{}; ///< Each component's measure at the last review.
 	std::array<int16_t, CREDIT_COMPONENT_COUNT> points{}; ///< Each component's points at the last review.
+	std::array<CreditMeasure, CREDIT_COMPONENT_COUNT> measures{}; ///< Whether each component was measured at the last review (a value of 0 may mean nothing to measure, or too young to tell).
 	TimerGameEconomy::Date reviewed{}; ///< Date of the last review.
 	uint8_t months_since_arrears = UINT8_MAX; ///< Months since the company was last in arrears (saturating; #UINT8_MAX for never); 0 while in arrears.
 	uint8_t arrears_months = 0; ///< Whole months the current arrears have lasted; 0 while not in arrears.

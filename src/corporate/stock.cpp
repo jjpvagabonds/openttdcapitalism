@@ -20,6 +20,7 @@
 #include "credit_func.h"
 #include "debt_func.h"
 #include "insolvency_func.h"
+#include "corporate_gui.h"
 #include "corporate_save_version.h"
 #include "corporate_text.h"
 #include "ledger_func.h"
@@ -126,18 +127,78 @@ static CompanyVehicleValues GatherAllVehicleValues()
 }
 
 /**
+ * Every company's vehicle value for game logic during the corporate layer's periodic work: one walk
+ * over the vehicles serves every query of the same work (the finance directors' snapshots, previews and
+ * plans, the commands they execute, the revaluations) instead of a walk per query (M2 review: 20 to 40
+ * walks per AI company and month, and up to hundreds for a raider planning a tender offer). Only the
+ * periodic work opens a scope (#StockVehicleValueScope): while it runs no vehicle moves, is bought or
+ * sold, or loses value, except through the companies it merges, sells or removes, whose hooks drop the
+ * values (InvalidateStockVehicleValues()). Outside a scope (commands of players and scripts, windows) the
+ * vehicles are walked afresh. Every client runs the same work in the same tick: the values are the same
+ * everywhere, and equal to a walk: from debug level 1 (every scripted check) the scope compares them with
+ * a walk at its end and logs an "inconsistent market", which the scripts fail on.
+ */
+static struct {
+	int depth = 0; ///< Scopes open.
+	bool valid = false; ///< Whether #values describe the vehicles as they are.
+	CompanyVehicleValues values{}; ///< The values, by company.
+} _logic_vehicle_values;
+
+StockVehicleValueScope::StockVehicleValueScope()
+{
+	if (_logic_vehicle_values.depth++ == 0) _logic_vehicle_values.valid = false;
+}
+
+StockVehicleValueScope::~StockVehicleValueScope()
+{
+	if (--_logic_vehicle_values.depth > 0) return;
+	if (_logic_vehicle_values.valid && _debug_corporate_level >= 1) {
+		/* The scripted checks run at level 1 and fail on an inconsistent market: what the work used must still be the walk's. */
+		const CompanyVehicleValues walked = GatherAllVehicleValues();
+		for (CompanyID company = CompanyID::Begin(); company < MAX_COMPANIES; ++company) {
+			if (walked[company] == _logic_vehicle_values.values[company]) continue;
+			Debug(corporate, 0, "Stock: inconsistent market: company {} has vehicles worth {} but the periodic work counted {}", company, walked[company], _logic_vehicle_values.values[company]);
+		}
+	}
+	_logic_vehicle_values.valid = false;
+}
+
+/** Forget the vehicle values of the open scope: vehicles changed owner or ceased to exist (a merger, a sale, a removal). */
+void InvalidateStockVehicleValues()
+{
+	_logic_vehicle_values.valid = false;
+}
+
+/**
+ * Get every company's vehicle value for game logic: from the open scope's walk, or a walk now.
+ * @return The values, by company.
+ */
+static const CompanyVehicleValues &GetLogicVehicleValues()
+{
+	if (_logic_vehicle_values.depth == 0 || !_logic_vehicle_values.valid) {
+		_logic_vehicle_values.values = GatherAllVehicleValues();
+		_logic_vehicle_values.valid = _logic_vehicle_values.depth > 0;
+	}
+	return _logic_vehicle_values.values;
+}
+
+/**
  * Gather what the stock exchange needs to value a company. Vehicles count at what they would fetch
  * if sold (not at upstream's one and a half times), so that buying or selling vehicles leaves the
  * fair value unchanged; infrastructure counts through the earnings it produces.
  * @param company The company; must exist.
- * @param basis Whether to walk the vehicles now or take their value at the last valuation.
- * @return Its fundamentals. StockQueryBasis::Now walks all vehicles.
+ * @param basis Whether to take the vehicles as they are now or at the last valuation.
+ * @return Its fundamentals. StockQueryBasis::Now walks all vehicles (once per periodic work, see #StockVehicleValueScope).
  */
 CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis)
 {
 	CompanyFundamentals fundamentals = GatherAccounts(Company::Get(company));
 	if (basis == StockQueryBasis::LastValuation) {
 		fundamentals.vehicle_value = _display_vehicle_values[company];
+		return fundamentals;
+	}
+	if (_logic_vehicle_values.depth > 0) {
+		fundamentals.vehicle_value = GetLogicVehicleValues()[company];
 		return fundamentals;
 	}
 	for (const Vehicle *v : Vehicle::Iterate()) {
@@ -165,7 +226,7 @@ static void RevalueCompany(CompanyID company)
  */
 CompanyFundamentalsTable GatherAllCompanyFundamentals()
 {
-	const CompanyVehicleValues vehicle_values = GatherAllVehicleValues();
+	const CompanyVehicleValues vehicle_values = GetLogicVehicleValues();
 	CompanyFundamentalsTable all{};
 	for (const Company *c : Company::Iterate()) {
 		all[c->index] = GatherAccounts(c);
@@ -274,6 +335,7 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 	request.acquirer_pledged = pledges.refusal != DebtRefusal::None ? pledges.shares : ShareCount{0};
 	request.pledge_repayment = pledges.refusal == DebtRefusal::None ? pledges.total : Money{0};
 	request.acquirer_court = GetCompanyCourtRestriction(acquirer);
+	request.acquirer_in_arrears = IsCompanyInArrears(acquirer);
 	request.target_suspended = GetCompanyCourtRestriction(target) == CourtRestriction::Proceedings;
 	request.target_in_tender = IsCompanyInTender(target);
 	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
@@ -299,6 +361,7 @@ std::string_view GetStockRefusalName(StockRefusal refusal)
 		"too many shares", "not enough float", "monthly volume exceeded", "not enough shares", "not enough cash",
 		"not enough fortune", "amount too small", "own shares", "no control", "vehicle limit", "dividend too high",
 		"dividend not covered by profits", "in arrears", "pledged", "court order", "trading suspended", "tender offer open",
+		"acquirer in arrears",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }
@@ -434,14 +497,16 @@ static void RevalueStockParties(const StockSettlement &settlement)
 /**
  * Tell the stock exchange's windows that prices, holdings or valuations changed. The windows
  * re-query in GUI scope; nothing polls. Called once per daily price step and after every change.
+ * @param data What changed (#CorporateInvalidation): CI_DAY for a daily price step, so that an order
+ *             dialog keeps a preview that walks the vehicles until something really changes.
  */
-static void InvalidateStockWindows()
+static void InvalidateStockWindows(int data = CI_CHANGED)
 {
-	InvalidateWindowClassesData(WC_STOCK_EXCHANGE);
-	InvalidateWindowClassesData(WC_COMPANY_SHARES);
-	InvalidateWindowClassesData(WC_CORPORATE_ORDER);
-	InvalidateWindowClassesData(WC_FOUNDERS_LEAGUE);
-	InvalidateWindowClassesData(WC_TAKEOVERS);
+	InvalidateWindowClassesData(WC_STOCK_EXCHANGE, data);
+	InvalidateWindowClassesData(WC_COMPANY_SHARES, data);
+	InvalidateWindowClassesData(WC_CORPORATE_ORDER, data);
+	InvalidateWindowClassesData(WC_FOUNDERS_LEAGUE, data);
+	InvalidateWindowClassesData(WC_TAKEOVERS, data);
 }
 
 /**
@@ -739,6 +804,20 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 }
 
 /**
+ * Charge a cost the ledger books as capital but that is a real loss to a company's retained earnings:
+ * bond underwriting fees and early-redemption premiums, a tender offer's advisers' fees and the cost of
+ * a failed bid. Upstream's quarterly profit never sees them (they are capital flows, kept out of the
+ * earnings a valuation capitalises), so without this they could be paid out as dividends (M2 review).
+ * @param company The company that paid.
+ * @param loss The amount lost; nothing happens for zero or less, or for a company the exchange does not know.
+ */
+void ChargeStockRetainedEarnings(CompanyID company, Money loss)
+{
+	if (loss <= 0 || !_stock_market.HasCompany(company)) return;
+	_stock_market.ChargeRetainedEarnings(company, loss);
+}
+
+/**
  * Move shares from one holder to another, or to the public, outside the market: a seized pledge sold
  * by auction or kept by its lender (the debt market settles the money). The stake changes are logged
  * and announced, the holders valued again.
@@ -914,7 +993,7 @@ static void StockEconomyDay()
 		if (!_stock_market.HasCompany(c->index) || !_stock_market.Get(c->index).listed) continue;
 		_stock_market.AdvanceDay(c->index, DrawDailyNoise(Random(), amplitude));
 	}
-	InvalidateStockWindows();
+	InvalidateStockWindows(CI_DAY);
 }
 
 /**

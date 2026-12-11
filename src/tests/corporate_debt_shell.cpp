@@ -18,12 +18,14 @@
 #include "../company_base.h"
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
+#include "../corporate/bank_base.h"
 #include "../corporate/bank_func.h"
 #include "../corporate/corporate_hooks.h"
 #include "../corporate/debt_base.h"
 #include "../corporate/debt_cmd.h"
 #include "../corporate/ledger_func.h"
 #include "../corporate/stock_base.h"
+#include "../corporate/tender_base.h"
 #include "../economy_func.h"
 #include "../settings_type.h"
 #include "../timer/timer_game_economy.h"
@@ -218,4 +220,72 @@ TEST_CASE("Debt shell - bonds and collateral through the commands; pledged share
 	listing.public_shares += ShareCount{3'000};
 	delete holder;
 	delete issuer;
+}
+
+TEST_CASE("Debt shell - fees booked as capital are losses the dividends cannot pay out", "[corporate]")
+{
+	DebtShellBackup backup;
+	REQUIRE(Company::CanAllocateItem(1));
+	Company *c = FoundDebtTestCompany(1'000'000, 100'000);
+	_stock_market.SetRetainedEarnings(c->index, 50'000);
+
+	/* A bond's underwriting fee (or an early redemption's premium) is a capital flow: not in upstream's profit, but gone for good. */
+	DebtSettlement bond;
+	bond.flows.push_back({DebtParty::Company, c->index, LedgerCategory::BondFees, -2'000});
+	bond.flows.push_back({DebtParty::Fees, CompanyID::Invalid(), LedgerCategory::End, 2'000});
+	ApplyDebtSettlement(bond);
+	CHECK(GetStockQuote(c->index).retained_earnings == 48'000);
+	CHECK(c->money == 998'000);
+
+	/* Other capital flows (principal received) are not earnings either way. */
+	DebtSettlement principal;
+	principal.flows.push_back({DebtParty::Company, c->index, LedgerCategory::BondPrincipal, 100'000});
+	principal.flows.push_back({DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, -100'000});
+	ApplyDebtSettlement(principal);
+	CHECK(GetStockQuote(c->index).retained_earnings == 48'000);
+
+	/* A tender offer's advisers' fee and a failed bid's cost likewise (the book's own flows are only those). */
+	TenderSettlement tender;
+	tender.flows.push_back({TenderParty::Company, c->index, -3'000});
+	tender.flows.push_back({TenderParty::Fees, CompanyID::Invalid(), 3'000});
+	ApplyTenderSettlement(tender);
+	CHECK(GetStockQuote(c->index).retained_earnings == 45'000);
+	CHECK(GetStockDividendCoverage(c->index).retained_earnings == 45'000);
+
+	delete c;
+}
+
+TEST_CASE("Debt shell - a loan is worth what the borrower can pay, not what its grade assumes", "[corporate]")
+{
+	DebtShellBackup backup;
+	REQUIRE(Company::CanAllocateItem(2));
+	Company *lender = FoundDebtTestCompany(2'000'000, 100'000);
+	/* A brand-new borrower: no accounts, no vehicles, rated BB by assumption. */
+	Company *borrower = new Company();
+	borrower->money = 0;
+	borrower->max_loan = 500'000;
+	CorporateOnCompanyCreated(borrower->index);
+	const CompanyLoanTerms terms{300'000, BasisPoints{GetCreditContext().base_rate.base() + 200}, 24, {}, false};
+	REQUIRE(RunLoanCommand(lender->index, CompanyLoanAction::Offer, borrower->index, 0, terms).Succeeded());
+	const std::vector<LoanOfferInfo> offers = GetLoanOffers(borrower->index);
+	REQUIRE(offers.size() == 1);
+	REQUIRE(RunLoanCommand(borrower->index, CompanyLoanAction::Accept, CompanyID::Invalid(), offers[0].id, terms).Succeeded());
+	const CreditGrade grade = GetCompanyCreditGrade(borrower->index);
+	const Money by_grade = ApplyBasisPoints(300'000, COMPANY_LOAN_RECOVERY[to_underlying(grade)], Rounding::Down);
+
+	/* While it holds the cash it borrowed it can pay: the grade decides. */
+	CHECK(GetCompanyLoanReceivablesValue(lender->index) == by_grade);
+
+	/* It spends the cash on nothing it could sell: at its next review it owes 300,000 and owns nothing. */
+	borrower->money = 0;
+	_bank_subsystem.economy_quarter();
+	REQUIRE(GetCompanyCreditGrade(borrower->index) == grade); // the grade alone would still say 95 %
+	const Money spent = GetCompanyLoanReceivablesValue(lender->index);
+	CHECK(spent == ApplyBasisPoints(300'000, GetCompanyLoanRecovery(grade, CREDIT_LEVERAGE_UNBACKED), Rounding::Down));
+	CHECK(spent < by_grade);
+	/* The lender's evaluation of a further loan shows the same rate. */
+	CHECK(EvaluateCompanyLoan(lender->index, lender->index, borrower->index, terms).recovery_rate == GetCompanyLoanRecovery(grade, CREDIT_LEVERAGE_UNBACKED));
+
+	delete borrower;
+	delete lender;
 }

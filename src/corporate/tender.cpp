@@ -200,7 +200,10 @@ void ApplyTenderSettlement(const TenderSettlement &settlement)
 {
 	ApplyDebtSettlement(settlement.debt);
 	for (const TenderCashFlow &flow : settlement.flows) {
-		if (flow.party == TenderParty::Company) BookCorporateCashFlow(flow.company, LedgerCategory::TenderOffers, flow.amount);
+		if (flow.party != TenderParty::Company) continue;
+		BookCorporateCashFlow(flow.company, LedgerCategory::TenderOffers, flow.amount);
+		/* The book's own flows are the advisers' fees and the cost of a failed bid: real losses, not distributable. */
+		ChargeStockRetainedEarnings(flow.company, -flow.amount);
 	}
 	if (!settlement.stock.flows.empty() || !settlement.stock.stake_changes.empty()) ApplyCourtStockSettlement(settlement.stock);
 	for (const TenderEvent &event : settlement.events) {

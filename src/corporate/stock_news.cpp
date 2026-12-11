@@ -32,6 +32,7 @@
  */
 
 #include "../stdafx.h"
+#include "corporate_news.h"
 #include "stock_base.h"
 #include "stock_func.h"
 
@@ -207,10 +208,11 @@ static void PostStakeNews(CompanyID issuer, CompanyID holder, StakeLevel before,
 
 	if (advice) {
 		if (after > before) _stake_advice_given[to_underlying(after)] = true;
-		AddNewsItem(GetRivalStakeAdvice(holder, before, after), NewsType::Advice, NewsStyle::Normal, {});
+		/* It opens the local company's own shares window, where every defence is. */
+		AddCorporateNewsItem(GetRivalStakeAdvice(holder, before, after), NewsType::Advice, CorporateNewsWindow::CompanyShares, issuer);
 		return;
 	}
-	AddNewsItem(GetStakeNews(issuer, holder, before, after), NewsType::Economy, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetStakeNews(issuer, holder, before, after), NewsType::Economy, CorporateNewsWindow::CompanyShares, issuer);
 }
 
 /**
@@ -247,7 +249,7 @@ void AnnounceStockListing(CompanyID company, ShareCount shares, Money value)
 {
 	_listing_advice_given.Set(company);
 	if (!CanPostStockNews()) return;
-	AddNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetNewsCompanyName(company), shares.base(), value), NewsType::Economy, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetNewsCompanyName(company), shares.base(), value), NewsType::Economy, CorporateNewsWindow::CompanyShares, company);
 }
 
 /**
@@ -275,7 +277,7 @@ void AdviseStockListing()
 	_listing_advice_given.Set(company);
 	Debug(corporate, 1, "Stock news: advice to the local company: it may list now");
 	if (!CanPostStockNews()) return;
-	AddNewsItem(GetListingAdvice(company), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetListingAdvice(company), NewsType::Advice, CorporateNewsWindow::CompanyShares, company);
 }
 
 /**
@@ -292,7 +294,7 @@ void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, b
 	if (company != _local_company || !CanPostStockNews()) return;
 	Debug(corporate, 1, "Stock news: advice to the local company: its dividend was missed");
 	const StringID text = !covered_by_profits ? STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED : (in_arrears ? STR_STOCK_ADVICE_DIVIDEND_ARREARS : STR_STOCK_ADVICE_DIVIDEND_MISSED);
-	AddNewsItem(GetEncodedString(text, GetNewsCompanyName(company), total, GetStockPriceString(dividend)), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(text, GetNewsCompanyName(company), total, GetStockPriceString(dividend)), NewsType::Advice, in_arrears ? CorporateNewsWindow::Banking : CorporateNewsWindow::CompanyShares, company);
 }
 
 /**

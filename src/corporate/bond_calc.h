@@ -17,7 +17,8 @@ std::optional<size_t> GetBondTermIndex(uint8_t term_years);
 BondCouponBuildUp GetBondCoupon(BasisPoints base_rate, CreditGrade grade, uint8_t term_years);
 Money GetBondUnderwritingFee(Money face);
 Money GetBondAccruedCoupon(Money face, BasisPoints coupon, int64_t accrued_days, int64_t period_days);
-Money GetBondRedemptionPremium(Money face, int64_t days_to_maturity);
+Money GetBondRedemptionPremium(Money face, int64_t months_to_maturity);
+int64_t GetBondMonthsToMaturity(TimerGameEconomy::Date today, TimerGameEconomy::Date maturity);
 Money GetBondMaxFace(Money total_debt, Money asset_value);
 Money GetBondOverdueInterest(Money overdue, BasisPoints coupon);
 

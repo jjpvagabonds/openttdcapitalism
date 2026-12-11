@@ -20,7 +20,7 @@
 
 #include "../timer/timer_game_economy.h"
 #include "debt_type.h"
-#include "stock_market.h"
+#include "stock_type.h"
 
 /** Actions of the tender offer command (#CMD_TENDER_OFFER). The numeric values are sent over the network: append only. */
 enum class TenderAction : uint8_t {
@@ -185,6 +185,16 @@ struct TenderQuote {
 	Money cash_available = 0; ///< Launch, raise: the bidder's cash that it may spend.
 	TimerGameEconomy::Date closes{}; ///< Launch, raise: when the offers for the target close afterwards.
 	Money failure_cost = 0; ///< Launch, raise, withdraw: what the bidder pays if the offer ends without buying.
+
+	/**
+	 * Get the most a launch or a raise may borrow: what the bank lends, never more than the cash it adds to
+	 * the escrow (the rule of TenderBook::QuoteFinancing()).
+	 * @return The amount; zero or more.
+	 */
+	Money GetMostBorrowed() const
+	{
+		return std::max<Money>(std::min(this->borrow_limit, this->escrow_added), 0);
+	}
 
 	/**
 	 * Check whether the action is allowed.

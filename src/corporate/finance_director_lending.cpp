@@ -170,6 +170,8 @@ static void RefinanceBankDebt(DirectorReview &r, Money amount, BasisPoints rate)
 		const Money pay = std::min(amount, r.GetRepayableBankDebt(lender));
 		if (pay <= 0) continue;
 		r.Repay(lender, pay, DirectorReason::RepayRefinanced, r.credit.banks[to_underlying(lender)].rate);
+		/* Paid with the loan just accepted (or the repayment before, which it paid): nothing without it. */
+		r.decision.actions.back().funded_by_previous = true;
 		amount -= pay;
 	}
 }

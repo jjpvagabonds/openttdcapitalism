@@ -138,7 +138,7 @@ static bool AdviseOutbidBidder(const std::vector<TenderOfferInfo> &offers, const
 
 /**
  * Tell the parties how an offer ended, and everyone else in the newspaper.
- * @param event The end: succeeded, failed on its condition, outbid at the close, withdrawn.
+ * @param event The end: succeeded, failed on its condition, outbid at the close, withdrawn, void.
  */
 static void AnnounceTenderResult(const TenderEvent &event)
 {
@@ -177,6 +177,15 @@ static void AnnounceTenderResult(const TenderEvent &event)
 
 		case TenderEventKind::Withdrawn:
 			if (!bidder) AddTenderNews(GetEncodedString(STR_TENDER_NEWS_WITHDRAWN, GetTenderNewsName(event.bidder), GetTenderNewsName(event.target)), NewsType::Economy, event.target);
+			break;
+
+		case TenderEventKind::Void:
+			/* No fault of the bidder: a party merged or went before the court. The bidder learns that its escrow is free; everyone else that the shares tendered stay where they are. */
+			if (bidder) {
+				AddTenderNews(GetEncodedString(STR_TENDER_ADVICE_VOID, GetTenderNewsName(event.target)), NewsType::Advice, event.target);
+			} else {
+				AddTenderNews(GetEncodedString(STR_TENDER_NEWS_VOID, GetTenderNewsName(event.bidder), GetTenderNewsName(event.target)), NewsType::Economy, event.target);
+			}
 			break;
 
 		default:
@@ -237,6 +246,7 @@ void AnnounceTenderEvent(const TenderEvent &event)
 		case TenderEventKind::ConditionFailed:
 		case TenderEventKind::Outbid:
 		case TenderEventKind::Withdrawn:
+		case TenderEventKind::Void:
 			AnnounceTenderResult(event);
 			return;
 

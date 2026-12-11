@@ -83,6 +83,7 @@ CreditRatingInfo GetCreditRating(CompanyID company, StockQueryBasis basis)
 		component.component = static_cast<CreditComponent>(i);
 		component.value = record.values[i];
 		component.points = record.points[i];
+		component.measure = record.measures[i];
 		component.max_points = GetCreditComponentRules(component.component).max_points;
 		component.fraction = ToBasisPoints(component.points, component.max_points, Rounding::Down);
 	}

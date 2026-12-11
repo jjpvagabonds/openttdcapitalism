@@ -201,6 +201,7 @@ struct DirectorAction {
 	CompanyLoanTerms terms{}; ///< A loan's terms (offer, request, acceptance as seen).
 	BasisPoints condition{0}; ///< A tender offer's condition.
 	Money borrow = 0; ///< A tender offer's financing drawn from #lender; for a raid's purchase, the cash at hand it uses beyond the raid's own money (debt kept for the deal instead of repaid).
+	bool funded_by_previous = false; ///< It spends what the action before it raises (a redemption paid by a new bond, a repayment by a new draw or loan): skipped when that one was not executed.
 };
 
 /** A number of months per company, indexed by the company. */

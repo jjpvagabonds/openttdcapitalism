@@ -152,12 +152,21 @@ TEST_CASE("Bonds - redemption premium, fee, leverage cap and overdue interest", 
 	CHECK(GetBondRedemptionPremium(face, 0) == 0);
 	CHECK(GetBondRedemptionPremium(face, -10) == 0);
 	CHECK(GetBondRedemptionPremium(face, 1) == 10'000); // one year (or part of one): at least 1 %
-	CHECK(GetBondRedemptionPremium(face, 365) == 10'000);
-	CHECK(GetBondRedemptionPremium(face, 366) == 10'000); // two years at 0.5 %: still the minimum
-	CHECK(GetBondRedemptionPremium(face, 5 * 365) == 25'000);
-	CHECK(GetBondRedemptionPremium(face, 20 * 365) == 100'000);
+	CHECK(GetBondRedemptionPremium(face, 12) == 10'000);
+	CHECK(GetBondRedemptionPremium(face, 13) == 10'000); // two years at 0.5 %: still the minimum
+	CHECK(GetBondRedemptionPremium(face, 5 * 12) == 25'000);
+	CHECK(GetBondRedemptionPremium(face, 20 * 12) == 100'000);
 	/* The more years left, the dearer. */
-	for (int64_t days = 1; days < 20 * 365; days += 97) CHECK(GetBondRedemptionPremium(face, days) <= GetBondRedemptionPremium(face, days + 97));
+	for (int64_t months = 1; months < 20 * 12; months += 5) CHECK(GetBondRedemptionPremium(face, months) <= GetBondRedemptionPremium(face, months + 5));
+
+	/* Months to maturity: a month begun counts; a leap day never adds a year (M2 review: 1826 days were six years). */
+	CHECK(GetBondMonthsToMaturity(BondDate(2000, 3, 1), BondDate(2005, 3, 1)) == 60);
+	CHECK(GetBondMonthsToMaturity(BondDate(2000, 3, 2), BondDate(2005, 3, 1)) == 60);
+	CHECK(GetBondMonthsToMaturity(BondDate(2000, 2, 29), BondDate(2005, 3, 1)) == 61);
+	CHECK(GetBondMonthsToMaturity(BondDate(2005, 2, 28), BondDate(2005, 3, 1)) == 1);
+	CHECK(GetBondMonthsToMaturity(BondDate(2005, 3, 1), BondDate(2005, 3, 1)) == 0);
+	CHECK(GetBondMonthsToMaturity(BondDate(2006, 1, 1), BondDate(2005, 3, 1)) == 0);
+	CHECK(GetBondRedemptionPremium(face, GetBondMonthsToMaturity(BondDate(2000, 3, 1), BondDate(2005, 3, 1))) == 25'000);
 
 	CHECK(GetBondUnderwritingFee(1'000'000) == 20'000);
 	CHECK(GetBondUnderwritingFee(1) == 1); // rounded up
@@ -325,7 +334,7 @@ TEST_CASE("Bonds - early redemption at a premium with the accrued coupon", "[cor
 	const Money full = GetBondAccruedCoupon(1'000'000, book.bonds.front().coupon, 1, 1);
 	CHECK(quote.accrued == GetBondAccruedCoupon(1'000'000, book.bonds.front().coupon, 91, 182));
 	CHECK(quote.accrued * 2 >= full);
-	CHECK(quote.premium == GetBondRedemptionPremium(1'000'000, (BondDate(2010, 1, 1) - context.today).base()));
+	CHECK(quote.premium == GetBondRedemptionPremium(1'000'000, GetBondMonthsToMaturity(context.today, BondDate(2010, 1, 1))));
 	CHECK(quote.premium == 50'000); // ten years left (rounded up) at 0.5 %
 	CHECK(quote.cash == -(1'000'000 + quote.premium + quote.accrued));
 
@@ -344,7 +353,7 @@ TEST_CASE("Bonds - overflow and extreme amounts saturate instead of wrapping", "
 {
 	const Money huge = Money::max();
 	CHECK(GetBondAccruedCoupon(huge, BasisPoints{3'000}, 182, 182) > 0);
-	CHECK(GetBondRedemptionPremium(huge, 20 * 365) > 0);
+	CHECK(GetBondRedemptionPremium(huge, 20 * 12) > 0);
 	CHECK(GetBondUnderwritingFee(huge) > 0);
 	CHECK(GetBondMaxFace(0, huge) > 0);
 	CHECK(GetBondOverdueInterest(huge, BasisPoints{3'000}) > 0);

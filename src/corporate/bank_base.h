@@ -38,7 +38,9 @@ BankRefusal CheckBankActor(CompanyID company);
 BankRequest MakeBankRequest(CompanyID company, Lender lender, BankAction action, Money amount, StockQueryBasis basis);
 void ExecuteBankAction(CompanyID company, Lender lender, BankAction action, Money amount);
 void ApplyBankSettlement(const BankSettlement &settlement);
+void ReviewCrownBorrowing(CompanyID company);
 void InvalidateCreditWindows(int data);
+void InvalidateCompanyCreditWindows(CompanyID company);
 
 void RegisterBankConsoleCommands();
 

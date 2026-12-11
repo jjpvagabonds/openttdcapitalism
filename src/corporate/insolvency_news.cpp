@@ -22,6 +22,7 @@
  */
 
 #include "../stdafx.h"
+#include "corporate_gui_common.h"
 #include "corporate_news.h"
 #include "insolvency_base.h"
 
@@ -209,6 +210,23 @@ void AdviseInsolvencyDeadline(CompanyID company)
 	if (status.rung != InsolvencyRung::Arrears && !(status.rung == InsolvencyRung::Probation && status.next == InsolvencyRung::Liquidation)) return;
 	const StringID text = status.next == InsolvencyRung::Restructuring ? STR_INSOLVENCY_ADVICE_LAST_MONTH_RESTRUCTURE : STR_INSOLVENCY_ADVICE_LAST_MONTH_LIQUIDATE;
 	AddCorporateNewsItem(GetEncodedString(text, status.arrears), NewsType::Advice, CorporateNewsWindow::Banking, company);
+}
+
+/**
+ * Remind the local company, a month ahead (#INSOLVENCY_WARNING_MONTHS), that its restructured loan's
+ * holiday ends: from then on every month pays an installment of the principal besides the interest.
+ * Display only, from the court's monthly work.
+ * @param company A company on probation.
+ */
+void AdviseRestructuredHolidayEnd(CompanyID company)
+{
+	if (_game_mode == GM_MENU || company != _local_company) return;
+	for (const RestructuredLoanInfo &info : GetRestructuredLoans(company)) {
+		const RestructuredLoan &loan = info.loan;
+		if (loan.debtor != company || loan.first_payment <= TimerGameEconomy::date || GetMonthsFromToday(loan.first_payment) != INSOLVENCY_WARNING_MONTHS) continue;
+		AddCorporateNewsItem(GetEncodedString(STR_INSOLVENCY_ADVICE_HOLIDAY_ENDS, GetCorporateDateString(loan.first_payment), info.owed, info.next_installment, GetAvailableMoney(company)),
+				NewsType::Advice, CorporateNewsWindow::Banking, company);
+	}
 }
 
 /**

@@ -238,7 +238,7 @@ struct CompanyLoanEvaluation {
 	BasisPoints security_stake{0}; ///< Their share of the issuer.
 	Money collateral_recovery = 0; ///< What the collateral brings the lender on a default, at least (kept shares, or the auction's reserve).
 	CreditGrade borrower_grade = CreditGrade::End; ///< The borrower's grade (public).
-	BasisPoints recovery_rate{0}; ///< What the lender is counted to recover of an unsecured claim at that grade.
+	BasisPoints recovery_rate{0}; ///< What the lender is counted to recover of an unsecured claim: the grade's, less when the borrower's assets cover less of its debt (GetCompanyLoanRecovery()).
 	Money recovery = 0; ///< What the lender recovers on a default as things stand: the better of the two, never above what is owed.
 	Money at_risk = 0; ///< What the lender stands to lose on a default.
 };

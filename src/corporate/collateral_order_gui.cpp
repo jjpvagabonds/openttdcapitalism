@@ -62,7 +62,7 @@ class CollateralPledgeOrder : public CorporateOrder {
 	{
 		std::vector<Lender> list;
 		for (Lender bank = Lender::CrownSavings; bank != Lender::End; bank = static_cast<Lender>(to_underlying(bank) + 1)) {
-			if (GetLenderProfile(bank).collateral_advance > BASIS_POINTS_NONE) list.push_back(bank);
+			if (TakesPledges(bank)) list.push_back(bank);
 		}
 		return list;
 	}

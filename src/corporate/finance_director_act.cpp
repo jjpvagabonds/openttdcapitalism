@@ -215,7 +215,10 @@ std::string GetDirectorActionRefusal(CompanyID company, const DirectorAction &ac
 		}
 		case DirectorActionKind::BuyCompany: {
 			for (const CompanyForSale &sale : GetCompaniesForSale(company)) {
-				if (sale.company == action.other) return sale.asked && sale.refusal == INVALID_STRING_ID ? std::string{} : std::string{"not for sale to it"};
+				if (sale.company != action.other) continue;
+				if (!sale.asked || sale.refusal != INVALID_STRING_ID) return "not for sale to it";
+				/* A player's purchase is checked against its cash by the command framework (DoCommandP); the game loop's is not (M2 review). */
+				return GetAvailableMoney(company) >= sale.price ? std::string{} : std::string{"not enough cash"};
 			}
 			return "not for sale";
 		}

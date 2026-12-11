@@ -83,6 +83,31 @@ static void AdviseLoanOffer(const LoanOfferInfo &info, bool reminder)
 }
 
 /**
+ * Tell the local company how an auction it bid in ended, when it did not win: who bought (or the public),
+ * and whether its own bid even counted (a bidder in arrears or short of cash at the close is passed over).
+ * The record of the auction says what was bid.
+ * @param event The end of the auction: awarded, sold to the public or cancelled.
+ */
+static void AdviseLosingBidder(const DebtEvent &event)
+{
+	const CompanyID local = _local_company;
+	if (!Company::IsValidID(local) || event.other == local || event.asset.kind != AssetKind::Shares) return;
+	for (const AuctionResult &result : GetAuctionResults(local)) {
+		if (result.id != event.id) continue;
+		const auto bid = std::ranges::find(result.bids, local, &AuctionBid::bidder);
+		if (bid == result.bids.end()) return;
+		if (result.cancelled) {
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_AUCTION_CANCELLED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)), NewsType::Advice, CorporateNewsWindow::Auctions);
+			return;
+		}
+		const std::string buyer = Company::IsValidID(result.winner) ? GetDebtNewsCompanyName(result.winner) : GetString(STR_DEBT_ADVICE_AUCTION_THE_PUBLIC);
+		const StringID text = bid->amount >= result.price ? STR_DEBT_ADVICE_AUCTION_BID_VOID : STR_DEBT_ADVICE_AUCTION_LOST;
+		AddCorporateNewsItem(GetEncodedString(text, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), bid->amount, buyer, result.price), NewsType::Advice, CorporateNewsWindow::Auctions);
+		return;
+	}
+}
+
+/**
  * Put an event of the debt instruments in the newspaper, if it is news.
  * @param event The event.
  */
@@ -94,6 +119,12 @@ void AnnounceDebtEvent(const DebtEvent &event)
 	switch (event.kind) {
 		case DebtEventKind::AuctionOpened:
 			if (event.asset.kind != AssetKind::Shares) break;
+			/* A pledge seized by a creditor (a bank, or a lending company): its owner is told, and the item opens the lot. */
+			if (playing && event.company == local && (event.lender != Lender::End || Company::IsValidID(event.other))) {
+				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_PLEDGE_SEIZED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)), NewsType::Advice,
+						CorporateNewsWindow::Auctions, CompanyID::Invalid(), event.id);
+				break;
+			}
 			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_OPENED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), GetDebtNewsCompanyName(event.company), event.amount),
 					NewsType::Economy, CorporateNewsWindow::Auctions, CompanyID::Invalid(), event.id);
 			break;
@@ -103,11 +134,13 @@ void AnnounceDebtEvent(const DebtEvent &event)
 				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_AUCTION_WON, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), event.amount), NewsType::Advice, CorporateNewsWindow::Auctions);
 				break;
 			}
+			AdviseLosingBidder(event);
 			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_AUCTION_AWARDED, GetDebtNewsCompanyName(event.other), event.amount, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)),
 					NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case DebtEventKind::SoldToPublic:
 			if (event.asset.kind != AssetKind::Shares) break;
+			AdviseLosingBidder(event);
 			AddCorporateNewsItem(GetEncodedString(STR_DEBT_NEWS_SOLD_TO_PUBLIC, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer), event.amount), NewsType::Economy, CorporateNewsWindow::Auctions);
 			break;
 		case DebtEventKind::LoanOffered:
@@ -124,6 +157,19 @@ void AnnounceDebtEvent(const DebtEvent &event)
 			if (!playing || event.other != local) break;
 			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_OFFER_DECLINED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, CorporateNewsWindow::CompanyLoans);
 			break;
+		case DebtEventKind::AuctionCancelled:
+			AdviseLosingBidder(event);
+			break;
+		case DebtEventKind::OfferWithdrawn:
+			/* The addressee hears that the proposal it could have answered is gone. */
+			if (!playing || event.other != local) break;
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_OFFER_WITHDRAWN, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, CorporateNewsWindow::CompanyLoans);
+			break;
+		case DebtEventKind::OfferVoid:
+			if (!playing || (event.company != local && event.other != local)) break;
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_OFFER_VOID, event.amount, GetDebtNewsCompanyName(event.company == local ? event.other : event.company)), NewsType::Advice,
+					CorporateNewsWindow::CompanyLoans);
+			break;
 		case DebtEventKind::OfferLapsed:
 			if (!playing || (event.company != local && event.other != local)) break;
 			AddCorporateNewsItem(GetEncodedString(event.company == local ? STR_DEBT_ADVICE_OWN_OFFER_LAPSED : STR_DEBT_ADVICE_OFFER_LAPSED, GetDebtNewsCompanyName(event.company == local ? event.other : event.company), event.amount),
@@ -136,11 +182,10 @@ void AnnounceDebtEvent(const DebtEvent &event)
 				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_BORROWER_MISSED, GetDebtNewsCompanyName(event.company), event.amount, COMPANY_LOAN_SEIZURE_MONTHS), NewsType::Advice, CorporateNewsWindow::CompanyLoans, CompanyID::Invalid(), event.id);
 			}
 			break;
-		case DebtEventKind::Seized:
-			if (!playing || event.asset.kind != AssetKind::Shares) break;
-			if (event.company == local) {
-				AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_PLEDGE_SEIZED, event.asset.quantity, GetDebtNewsCompanyName(event.asset.issuer)), NewsType::Advice, CorporateNewsWindow::Auctions);
-			}
+		case DebtEventKind::ProceedsPaid:
+			/* A lending company hears what the sale of its borrower's pledge paid it (a bank's share is the borrower's business). */
+			if (!playing || event.other != local || event.company == local) break;
+			AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_PROCEEDS_RECEIVED, GetDebtNewsCompanyName(event.company), event.amount), NewsType::Advice, CorporateNewsWindow::CompanyLoans);
 			break;
 		case DebtEventKind::CollateralKept:
 			if (!playing || event.asset.kind != AssetKind::Shares) break;
@@ -183,8 +228,9 @@ static int GetMonthsAhead(TimerGameEconomy::Date date)
 }
 
 /**
- * Warn the local company, on the first of a month, of a bond that falls due in exactly one of the
- * warning months ahead (#BOND_MATURITY_WARNING_MONTHS) while its cash does not cover what is owed on it.
+ * Warn the local company, on the first of a month, of a bond or a loan from another company that falls
+ * due in exactly one of the warning months ahead (#BOND_MATURITY_WARNING_MONTHS) while its cash does not
+ * cover what is owed on it.
  * Display only, from the debt market's monthly work.
  * @param company The company; nothing happens unless it is the local one.
  */
@@ -201,5 +247,15 @@ void AdviseDebtMaturities(CompanyID company)
 		if (owed <= cash) continue;
 		AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_BOND_MATURES, GetCorporateMonthsString(months), owed, bond.id, GetCorporateDateString(bond.maturity), cash), NewsType::Advice,
 				CorporateNewsWindow::Banking, company);
+	}
+	/* Loans from other companies fall due as bonds do: unpaid at maturity they are arrears, and the lender seizes what was pledged. */
+	for (const CompanyLoanInfo &info : GetCompanyLoans(company)) {
+		const CompanyLoan &loan = info.loan;
+		if (loan.borrower != company || loan.principal <= 0) continue;
+		const int months = GetMonthsAhead(loan.maturity);
+		if (std::ranges::find(BOND_MATURITY_WARNING_MONTHS, months) == BOND_MATURITY_WARNING_MONTHS.end()) continue;
+		if (loan.principal <= cash) continue;
+		AddCorporateNewsItem(GetEncodedString(STR_DEBT_ADVICE_LOAN_MATURES, GetCorporateMonthsString(months), loan.principal, GetDebtNewsCompanyName(loan.lender), GetCorporateDateString(loan.maturity), cash),
+				NewsType::Advice, CorporateNewsWindow::CompanyLoans, CompanyID::Invalid(), loan.id);
 	}
 }

@@ -16,6 +16,7 @@
 std::vector<Money> PayInPriority(Money available, std::span<const InsolvencyClaimInput> claims);
 Money GetTermLoanCapacity(Money annual_capacity, BasisPoints rate);
 uint16_t GetTermLoanInstallments(Money principal, Money annual_capacity, BasisPoints rate);
+Money GetRestructuringRevaluation(const RestructuringInputs &inputs, Money termed);
 RestructuringPlan PlanRestructuring(const RestructuringInputs &inputs);
 
 Money GetGoingConcernPrice(Money enterprise_value);

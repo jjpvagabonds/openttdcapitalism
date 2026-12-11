@@ -20,6 +20,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../corporate/debt_market.h"
+#include "../corporate/insolvency_court.h"
 #include "../corporate/pledge_shares.h"
 
 #include "../safeguards.h"
@@ -521,6 +522,43 @@ TEST_CASE("Debt market - pledge to a company, default, seizure, contested auctio
 	CHECK(economy.debt.loans.loans.empty());
 	CHECK(economy.debt.liens.liens.empty());
 	CHECK_FALSE(economy.banks.Get(borrower).record.in_arrears);
+}
+
+TEST_CASE("Debt market - auctions closed together: one bidder never wins two lots with the cash for one", "[corporate]")
+{
+	/* The court closes every auction of a company it settles in one settlement that is applied afterwards
+	 * (InsolvencyCourt::CloseAuctionsOf()): the cash a bidder won one lot with must not pay for the next. */
+	TestDebtEconomy economy;
+	const CompanyID lender_a = economy.Add(3'000'000, 2'000'000, 200'000);
+	const CompanyID lender_b = economy.Add(3'000'000, 2'000'000, 200'000);
+	const CompanyID borrower = economy.Add(0, 1'000'000, 0);
+	const CompanyID issuer_a = economy.Add(500'000, 1'000'000, 50'000, SharePrice{50 * SHARE_PRICE_SCALE});
+	const CompanyID issuer_b = economy.Add(500'000, 1'000'000, 50'000, SharePrice{50 * SHARE_PRICE_SCALE});
+	const CompanyID bidder = economy.Add(300'000, 1'000'000, 100'000);
+	economy.Give(borrower, issuer_a, 4'000); // worth 200,000
+	economy.Give(borrower, issuer_b, 4'000);
+	economy.Lend(lender_a, borrower, economy.Terms(150'000, 24, {AssetKind::Shares, issuer_a, 4'000}));
+	economy.Lend(lender_b, borrower, economy.Terms(150'000, 24, {AssetKind::Shares, issuer_b, 4'000}));
+	economy.outside += economy.companies[borrower.base()].cash;
+	economy.companies[borrower.base()].cash = 0;
+	for (int month = 0; month < COMPANY_LOAN_SEIZURE_MONTHS; month++) economy.Month();
+	REQUIRE(economy.debt.auctions.auctions.size() == 2);
+	std::vector<uint32_t> ids;
+	for (const Auction &auction : economy.debt.auctions.auctions) ids.push_back(auction.id);
+	const Money bid = economy.debt.auctions.auctions.front().reserve + 10'000;
+	REQUIRE(bid <= 300'000);
+	REQUIRE(bid * 2 > 300'000);
+	for (uint32_t id : ids) economy.Apply(economy.debt.Bid(bidder, id, bid, economy.banks, economy, economy.context));
+
+	DebtSettlement together;
+	CompanyMoney committed{};
+	for (uint32_t id : ids) AppendDebtSettlement(together, economy.debt.CloseAuction(id, economy.banks, economy, economy.context, &committed));
+	economy.Apply(together);
+	CHECK(economy.Count(DebtEventKind::AuctionAwarded) == 1);
+	CHECK(economy.Count(DebtEventKind::SoldToPublic) == 1);
+	CHECK(committed[bidder] == bid);
+	CHECK(economy.companies[bidder.base()].cash == 300'000 - bid);
+	CHECK(economy.companies[bidder.base()].cash >= 0);
 }
 
 TEST_CASE("Debt market - nobody bids: the public buys at the reserve; a lender may keep the shares", "[corporate]")

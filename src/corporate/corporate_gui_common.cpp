@@ -144,7 +144,7 @@ std::string GetCorporateNotApplicableString()
  * @param phase The phase.
  * @return The name.
  */
-StringID GetClimatePhaseName(ClimatePhase phase)
+StringID GetClimatePhaseNameString(ClimatePhase phase)
 {
 	switch (phase) {
 		case ClimatePhase::Recovery: return STR_CLIMATE_PHASE_RECOVERY;

@@ -278,7 +278,10 @@ void ApplyDebtSettlement(const DebtSettlement &settlement)
 {
 	ApplyBankSettlement(settlement.bank);
 	for (const DebtCashFlow &flow : settlement.flows) {
-		if (flow.party == DebtParty::Company) BookCorporateCashFlow(flow.company, flow.category, flow.amount);
+		if (flow.party != DebtParty::Company) continue;
+		BookCorporateCashFlow(flow.company, flow.category, flow.amount);
+		/* Underwriting fees and redemption premiums are capital flows but real losses: not distributable. */
+		if (flow.category == LedgerCategory::BondFees) ChargeStockRetainedEarnings(flow.company, -flow.amount);
 	}
 	for (const DebtEvent &event : settlement.events) LogDebtEvent(event);
 	for (const AssetTransfer &transfer : settlement.transfers) {

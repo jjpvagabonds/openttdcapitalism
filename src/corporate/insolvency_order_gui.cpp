@@ -69,6 +69,7 @@ public:
 		add(STR_BANKING_TERM_WRITTEN_OFF, GetCorporateMoneyString(plan.written_off), plan.written_off > 0 ? TC_ORANGE : TC_WHITE);
 		const bool loses_control = plan.founder_stake_before > control && plan.founder_stake_after <= control;
 		add(STR_BANKING_TERM_FOUNDER_SHARE, GetChangeText(GetCorporatePercentString(plan.founder_stake_before), GetCorporatePercentString(plan.founder_stake_after)), loses_control ? TC_ORANGE : TC_WHITE);
+		add(STR_BANKING_TERM_EQUITY, GetChangeText(GetCorporateMoneyString(plan.equity_before), GetCorporateMoneyString(plan.equity_after)));
 		std::string controller;
 		if (plan.founder_stake_after > control) {
 			controller = GetString(STR_BANKING_CONTROL_FOUNDER);

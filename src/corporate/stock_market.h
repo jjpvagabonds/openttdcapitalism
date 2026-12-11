@@ -25,15 +25,6 @@
 #include "corporate_company_state.h"
 #include "stock_calc.h"
 
-/** Shares of one issuer held by each company, indexed by the holder. */
-using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
-
-/** A price per company, indexed by the company. */
-using CompanyPrices = TypedIndexContainer<std::array<SharePrice, MAX_COMPANIES>, CompanyID>;
-
-/** Stake level of every company in one issuer, indexed by the holder. */
-using StakeLevels = TypedIndexContainer<std::array<StakeLevel, MAX_COMPANIES>, CompanyID>;
-
 /**
  * One company as the stock exchange sees it. Every company is an issuer: founded with founder
  * shares only and unlisted; an IPO lists it, after which the public and other companies hold
@@ -146,6 +137,7 @@ struct StockMergerRequest {
 	ShareCount acquirer_pledged{0}; ///< Shares of the target the acquirer has pledged where the merger cannot settle the pledge (to a lending company, or seized): the merger would cancel them, so it is refused.
 	Money pledge_repayment = 0; ///< What the merger repays the banks holding the target's shares the acquirer pledged, so that the merged company's limits cover what remains (GetMergerPledgeTerms()).
 	CourtRestriction acquirer_court = CourtRestriction::None; ///< The acquirer's insolvency court order: on probation or in proceedings it merges nothing.
+	bool acquirer_in_arrears = false; ///< Whether the acquirer is in arrears with any creditor: a merger would spend its creditors' money, so it merges nothing.
 	bool target_suspended = false; ///< Whether the target is in insolvency proceedings: the court, not a shareholder, decides its fate meanwhile.
 	bool target_in_tender = false; ///< Whether a tender offer for the target is open: the contest is decided first.
 	/**
@@ -214,6 +206,7 @@ public:
 	void AdvanceMonth();
 	void ShiftQuarter();
 	void RetainQuarterProfit(CompanyID company, Money profit);
+	void ChargeRetainedEarnings(CompanyID company, Money loss);
 	DividendResult PayDividend(CompanyID company, Money available_cash, bool in_arrears, bool court_order = false);
 	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();

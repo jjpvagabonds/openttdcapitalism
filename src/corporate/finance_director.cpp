@@ -119,7 +119,8 @@ static bool EndsReview(const DirectorAction &action)
 /**
  * Review one AI company: decide, remember, and execute the actions in order. Every action is
  * logged at debug level 1 with its reason; an action the system refuses (which the decision rules
- * should never produce) is logged and skipped.
+ * should never produce) is logged and skipped, and so is an action that spends what a skipped one was
+ * to raise (DirectorAction::funded_by_previous), or it would take the script AI's cash instead.
  * @param c The company.
  */
 static void ReviewCompany(const Company *c)
@@ -133,8 +134,14 @@ static void ReviewCompany(const Company *c)
 	const DirectorDecision decision = DecideDirectorActions(snapshot, markets);
 	state.memory = decision.memory;
 
+	bool previous_executed = true;
 	for (const DirectorAction &action : decision.actions) {
+		if (action.funded_by_previous && !previous_executed) {
+			Debug(corporate, 1, "Director {} ({}): skipped (its funding was not raised): {}", id, personality, DescribeDirectorAction(action, snapshot));
+			continue;
+		}
 		const std::string refusal = GetDirectorActionRefusal(id, action);
+		previous_executed = refusal.empty();
 		if (!refusal.empty()) {
 			Debug(corporate, 1, "Director {} ({}): refused ({}): {}", id, personality, refusal, DescribeDirectorAction(action, snapshot));
 			continue;
@@ -148,6 +155,7 @@ static void ReviewCompany(const Company *c)
 		}
 		Debug(corporate, 1, "Director {} ({}): {}", id, personality, DescribeDirectorAction(executed, snapshot));
 		const CommandCost result = ExecuteDirectorAction(id, action);
+		previous_executed = result.Succeeded();
 		if (result.Failed()) Debug(corporate, 0, "Director {} ({}): the command failed after its quote was accepted", id, personality);
 		if (EndsReview(action)) break;
 	}

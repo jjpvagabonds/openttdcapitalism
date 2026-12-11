@@ -940,8 +940,7 @@ TEST_CASE("Insolvency court - a lending company's share of a restructured loan s
 	REQUIRE(termed > 0);
 	/* The loan ended, but the part termed out is still owed to the lender: it is worth what the debtor's grade lets it recover, as a loan is. */
 	CHECK(economy.debt.loans.loans.empty());
-	const CreditGrade grade = economy.banks.Get(debtor).record.grade;
-	CHECK(economy.debt.GetReceivablesValue(lender, economy.banks, economy.assets) == GetCompanyLoanValue(termed, grade, 0));
+	CHECK(economy.debt.GetReceivablesValue(lender, economy.banks, economy.assets) == GetCompanyLoanValue(termed, DebtMarket::GetDebtorRecovery(debtor, economy.banks), 0));
 }
 
 TEST_CASE("Insolvency court - a restructured loan is served after its holiday and repaid early", "[corporate]")

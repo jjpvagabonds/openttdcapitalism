@@ -86,6 +86,9 @@ public:
 	virtual CourtRestriction GetCourt([[maybe_unused]] CompanyID company) const { return CourtRestriction::None; }
 };
 
+/** An amount of money per company, indexed by the company. */
+using CompanyMoney = TypedIndexContainer<std::array<Money, MAX_COMPANIES>, CompanyID>;
+
 /** The debt market. */
 class DebtMarket {
 public:
@@ -104,6 +107,7 @@ public:
 	Money GetArrears(CompanyID company) const;
 	bool IsInArrears(CompanyID company, const CreditMarket &banks) const;
 	Money GetLoanValue(const CompanyLoan &loan, const CreditMarket &banks, const PledgeAssets &assets) const;
+	static BasisPoints GetDebtorRecovery(CompanyID debtor, const CreditMarket &banks);
 	Money GetReceivablesValue(CompanyID lender, const CreditMarket &banks, const PledgeAssets &assets) const;
 	Money GetCollateralValue(const DebtRef &debt, const PledgeAssets &assets) const;
 	Money GetOwed(const DebtRef &debt, const CreditMarket &banks) const;
@@ -147,7 +151,7 @@ public:
 	void AccrueDay(const CreditMarket &banks);
 	DebtSettlement RunMonth(CompanyID company, CompanyAccounts accounts, CreditMarket &banks, const PledgeAssets &assets, const CreditContext &context, uint days_in_month, bool new_quarter);
 	DebtSettlement SeizeDefaulted(CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
-	DebtSettlement CloseAuction(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context);
+	DebtSettlement CloseAuction(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, CompanyMoney *committed = nullptr);
 	DebtSettlement LapseOffers(const CreditContext &context);
 
 	/* Companies merging and ending. */

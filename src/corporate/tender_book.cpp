@@ -443,7 +443,7 @@ TenderRefusal TenderBook::QuoteFinancing(CompanyID bidder, const TenderRequest &
 	if (request.borrow < 0 || request.borrow > escrow_added) return TenderRefusal::InvalidAmount;
 	quote.borrow = request.borrow;
 	if (request.lender != Lender::End) {
-		if (!IsValidLender(request.lender) || GetLenderProfile(request.lender).collateral_advance <= BASIS_POINTS_NONE) return TenderRefusal::NoPledgesTaken;
+		if (!TakesPledges(request.lender)) return TenderRefusal::NoPledgesTaken;
 		const LenderProfile &profile = GetLenderProfile(request.lender);
 		const Money lending_value = GetCollateralLendingValue(profile, GetSharesValue(shares, models.stock.Get(request.target).GetUndisturbedPrice(), Rounding::Down));
 		CompanyAccounts accounts = env.GetAccounts(bidder);

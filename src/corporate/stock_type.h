@@ -17,6 +17,7 @@
 #define STOCK_TYPE_H
 
 #include "../company_type.h"
+#include "../core/convertible_through_base.hpp"
 #include "../core/enum_type.hpp"
 #include "../gfx_type.h"
 #include "../strings_type.h"
@@ -93,6 +94,7 @@ enum class StockRefusal : uint8_t {
 	CourtOrder, ///< An insolvency court order forbids it: on probation no dividends, buybacks or mergers; in proceedings nothing at all.
 	TradingSuspended, ///< The company is in insolvency proceedings: its shares are not traded and it cannot be merged until the court has settled.
 	TenderOpen, ///< A tender offer for the company is open: companies tender or wait instead of trading its shares, it issues no shares and it cannot be merged until the offer closes.
+	MergerInArrears, ///< The acquirer is in arrears with a creditor: it merges nothing until it has paid what is overdue (its creditors' money).
 
 	End, ///< End marker.
 };
@@ -360,5 +362,14 @@ struct RetiredFounder {
 	TimerGameCalendar::Year year{}; ///< Calendar year in which the company ceased to exist.
 	FounderExit exit = FounderExit::Closure; ///< How it ended.
 };
+
+/** Shares of one issuer held by each company, indexed by the holder. */
+using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
+
+/** A price per company, indexed by the company. */
+using CompanyPrices = TypedIndexContainer<std::array<SharePrice, MAX_COMPANIES>, CompanyID>;
+
+/** Stake level of every company in one issuer, indexed by the holder. */
+using StakeLevels = TypedIndexContainer<std::array<StakeLevel, MAX_COMPANIES>, CompanyID>;
 
 #endif /* STOCK_TYPE_H */

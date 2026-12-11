@@ -272,7 +272,7 @@ static std::string DumpCompanyCredit(CompanyID company)
 	for (Money amount : credit.interest_paid) interest += fmt::format(" {}", amount);
 	const CreditRecord &r = credit.record;
 	std::string components;
-	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) components += fmt::format(" {}:{}", r.values[i], r.points[i]);
+	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) components += fmt::format(" {}:{}:{}", r.values[i], r.points[i], to_underlying(r.measures[i]));
 	return fmt::format("Bank loaded: company {} facilities{} overdraft {} interest{} rating {} score {} components{} reviewed {} arrears {}/{}/{}/{} court {} ceiling {}",
 			company, facilities, credit.overdraft_balance_days, interest, to_underlying(r.grade), r.score, components, r.reviewed, r.months_since_arrears, r.arrears_months, r.arrears_since, r.in_arrears,
 			to_underlying(r.court), to_underlying(r.grade_ceiling));
@@ -336,6 +336,9 @@ static void LogBanksYear()
 
 /* Settlements. */
 
+/** Whether the banks themselves are moving a Crown loan (MoveCrownLoan()): their settlement reviewed the company already. */
+static bool _crown_loan_moved_by_bank = false;
+
 /**
  * Move the Crown Savings Bank's principal: it is upstream's loan, so upstream's own loan commands
  * move it, exactly as the finance window's buttons and the scripts do. The credit market's quote
@@ -346,9 +349,24 @@ static void LogBanksYear()
 static void MoveCrownLoan(CompanyID company, Money amount)
 {
 	AutoRestoreBackup cur_company(_current_company, company);
+	AutoRestoreBackup moving(_crown_loan_moved_by_bank, true);
 	const DoCommandFlags execute{DoCommandFlag::Execute};
 	const CommandCost result = amount > 0 ? CmdIncreaseLoan(execute, LoanCommand::Amount, amount) : CmdDecreaseLoan(execute, LoanCommand::Amount, -amount);
 	if (result.Failed()) Debug(corporate, 0, "Bank: upstream's loan command failed for company {} after the Crown quote allowed {}", company, amount);
+}
+
+/**
+ * Review a company's rating after a draw on its Crown loan through upstream's loan command (the
+ * finance window, the banking window's Crown order, a script), as every other draw is reviewed: a
+ * borrowing review only ever lowers the grade, so repaying before a quarterly review and borrowing
+ * back after it gains nothing (M2 review). Draws the banks make themselves (MoveCrownLoan()) were
+ * reviewed with their settlement.
+ * @param company The company.
+ */
+void ReviewCrownBorrowing(CompanyID company)
+{
+	if (_crown_loan_moved_by_bank || !IsBankingEnabled() || !_credit_market.HasCompany(company)) return;
+	ApplyBankSettlement(_credit_market.Rate(company, GatherCompanyAccounts(company, StockQueryBasis::Now), GetCreditContext(), CreditReviewKind::Borrowing));
 }
 
 /**
@@ -365,6 +383,22 @@ void InvalidateCreditWindows(int data)
 	InvalidateWindowClassesData(WC_CORPORATE_ORDER, data);
 	InvalidateWindowClassesData(WC_COMPANY_LOANS, data);
 	InvalidateWindowClassesData(WC_AUCTIONS, data);
+}
+
+/**
+ * Tell the windows that show one company's credit figures that its upstream loan moved: its own
+ * banking window and balance sheet, and the local company's dialogs when it is that company. A script
+ * AI moves its loan often; every other company's windows need not query again. Display only.
+ * @param company The company.
+ */
+void InvalidateCompanyCreditWindows(CompanyID company)
+{
+	InvalidateWindowData(WC_BANKING, company, CI_CHANGED);
+	InvalidateWindowData(WC_BALANCE_SHEET, company, CI_CHANGED);
+	if (company != _local_company) return;
+	InvalidateWindowClassesData(WC_CORPORATE_ORDER, CI_CHANGED);
+	InvalidateWindowClassesData(WC_COMPANY_LOANS, CI_CHANGED);
+	InvalidateWindowClassesData(WC_AUCTIONS, CI_CHANGED);
 }
 
 /**

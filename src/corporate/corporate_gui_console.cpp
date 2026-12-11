@@ -594,7 +594,7 @@ static void PrintCorporateHelp()
 	IConsolePrint(CC_HELP, "  corporate view <company>|spectator            play as another company or watch (single player, as the cheat does)");
 	IConsolePrint(CC_HELP, "  corporate found                               a spectator founds a new company in the first free slot (single player)");
 	IConsolePrint(CC_HELP, "  corporate rename <company> <name>             rename a company (single player)");
-	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (network: your own, 'me'); max: its cash beyond its loan");
+	IConsolePrint(CC_HELP, "  corporate give <company> <company> <money>|max  one company gives money to another, as players can (network: your own, 'me'); max: its cash beyond all its debts");
 	IConsolePrint(CC_HELP, "  corporate money <company> <money>            upstream's money cheat for a company (single player)");
 	IConsolePrint(CC_HELP, "  corporate drain <company>                    the money cheat takes all its cash (single player; a company that spends everything)");
 	IConsolePrint(CC_HELP, "  corporate tour [<prefix> [banking|deals]]     screenshot every window (or the banking windows, or the deals) in turn into the screenshot folder, then quit");
@@ -776,10 +776,10 @@ static bool ConCorporate(std::span<std::string_view> argv)
 		const std::optional<CompanyID> from = ParseCorporateConsoleCompany(argv[2]);
 		const std::optional<CompanyID> to = ParseCorporateConsoleCompany(argv[3]);
 		std::optional<int64_t> money = ParseInteger<int64_t>(argv[4]);
-		/* "max": the most upstream lets a company give, its cash beyond its loan (CmdGiveMoney()). */
+		/* "max": the most a company may give (CmdGiveMoney()): its cash beyond every debt and its escrow (M2 review; upstream kept back only its loan). */
 		if (argv[4] == "max" && from.has_value()) {
 			const Company *c = Company::Get(*from);
-			money = static_cast<int64_t>(c->money - c->current_loan);
+			money = static_cast<int64_t>(_settings_game.corporate.enabled ? c->money - GetTenderEscrow(c->index) - GetCompanyTotalDebt(c->index) : c->money - c->current_loan);
 			if (*money <= 0) {
 				IConsolePrint(CC_INFO, "Company {} has nothing to give.", from->base() + 1);
 				return true;

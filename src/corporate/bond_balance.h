@@ -62,9 +62,6 @@ static constexpr int64_t BOND_COUPONS_PER_YEAR = 2;
 /** Months in a year, for the maturity date. */
 static constexpr uint BOND_MONTHS_PER_YEAR = 12;
 
-/** Days in a year, for the years left to maturity in the redemption premium. */
-static constexpr int64_t BOND_DAYS_PER_YEAR = 365;
-
 /** What overdue bond payments cost on top of the coupon, per year (2 %): a default is not a free loan. */
 static constexpr BasisPoints BOND_DEFAULT_INTEREST_MARGIN{200};
 

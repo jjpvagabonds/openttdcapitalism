@@ -127,8 +127,8 @@ CompanyLoanEvaluation EvaluateCompanyLoan(CompanyID viewer, CompanyID lender, Co
 	}
 	e.collateral_recovery = GetCompanyLoanCollateralRecovery(e.security_value, terms.principal, terms.keep_collateral);
 	e.borrower_grade = Company::IsValidID(borrower) ? GetCompanyCreditGrade(borrower) : CreditGrade::D;
-	e.recovery_rate = COMPANY_LOAN_RECOVERY[IsValidCreditGrade(e.borrower_grade) ? to_underlying(e.borrower_grade) : to_underlying(CreditGrade::D)];
-	e.recovery = GetCompanyLoanValue(terms.principal, e.borrower_grade, e.collateral_recovery);
+	e.recovery_rate = DebtMarket::GetDebtorRecovery(borrower, _credit_market);
+	e.recovery = GetCompanyLoanValue(terms.principal, e.recovery_rate, e.collateral_recovery);
 	e.at_risk = std::max<Money>(terms.principal - e.recovery, 0);
 	return e;
 }

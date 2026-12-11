@@ -164,9 +164,10 @@ void BuildCreditRatingPanel(BankingView &view)
 		const CreditComponentScore &review = rating.review[i];
 		CreditComponentScore at_review = rating.now.components[i];
 		at_review.value = review.value;
-		at_review.measure = CreditMeasure::Measured;
+		at_review.measure = review.measure;
 		const CreditComponentScore &now = rating.now.components[i];
-		seasoning = std::min(seasoning, now.seasoning);
+		/* A component too young to measure carries no seasoning: the note is about those that are measured. */
+		if (now.measure != CreditMeasure::Unknown) seasoning = std::min(seasoning, now.seasoning);
 		table.AddRow({
 			{GetString(GetCreditComponentNameString(review.component)), TC_GOLD},
 			{GetCreditComponentMeasureString(at_review)},

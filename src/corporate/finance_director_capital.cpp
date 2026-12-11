@@ -244,16 +244,22 @@ static void GuardCovenants(DirectorReview &r)
 	if (drawn <= 0 || meridian.called || !IsCovenantTight(r)) return;
 	const DirectorBank &union_bank = r.credit.banks[to_underlying(Lender::UnionCommercial)];
 	Money repay = std::min(drawn, GetFreeLiquidity(r));
+	bool refinanced = false;
 	if (repay < drawn && union_bank.draw_refusal == BankRefusal::None && r.GetBankAvailable(Lender::UnionCommercial) > 0) {
 		const Money draw = std::min(drawn - repay, r.GetBankAvailable(Lender::UnionCommercial));
 		const BankPreview preview = r.markets.PreviewBank(Lender::UnionCommercial, BankAction::Draw, draw);
 		if (preview.quote.IsAllowed() && !preview.loan_called) {
 			r.Draw(Lender::UnionCommercial, draw, DirectorReason::BorrowToMeetDue, union_bank.rate);
 			repay += draw;
+			refinanced = true;
 		}
 	}
 	if (repay >= r.min_trade || repay == drawn) {
-		if (repay > 0) r.Repay(Lender::MeridianCapital, repay, DirectorReason::RepayCovenant, BasisPoints{meridian.covenant_grade_headroom * BASIS_POINTS_PER_PERCENT});
+		if (repay > 0) {
+			r.Repay(Lender::MeridianCapital, repay, DirectorReason::RepayCovenant, BasisPoints{meridian.covenant_grade_headroom * BASIS_POINTS_PER_PERCENT});
+			/* A repayment the Union's draw pays for must not take the script AI's cash when the draw was refused. */
+			if (refinanced) r.decision.actions.back().funded_by_previous = true;
+		}
 	}
 }
 
@@ -473,6 +479,7 @@ static void RefinanceBonds(DirectorReview &r)
 		if (proceeds <= 0) continue;
 		DirectorAction action{DirectorActionKind::RedeemBond, DirectorReason::RedeemRefinanced, CompanyID::Invalid(), 0, SharePrice{0}, -bond.redemption_cost, bond.coupon};
 		action.subject = bond.id;
+		action.funded_by_previous = true;
 		r.Push(action);
 		r.budget.liquid -= bond.redemption_cost;
 		r.borrowed -= bond.face;
@@ -532,7 +539,7 @@ static void PledgeForNeed(DirectorReview &r)
 
 /**
  * Capital structure: borrow for the business when it needs it, else take capital back when cash piles up
- * and pay down to the cycle's target; term out bank debt and refinance bonds while rates suit; end pledges
+ * (not while a tranche is still going to work, #DIRECTOR_BORROW_PACING_MONTHS) and pay down to the cycle's target; term out bank debt and refinance bonds while rates suit; end pledges
  * nothing needs; pledge investments when a bank's limit is short of the business's need (it borrows next month).
  * @param r The review.
  */
@@ -541,7 +548,8 @@ void ReviewCapitalStructure(DirectorReview &r)
 	if (!r.credit.banking) return;
 	BorrowForBusiness(r);
 	if (r.decision.memory.months_since_borrowing > 0) {
-		RepayIdleCash(r);
+		/* A tranche borrowed for the business gets the months it was given to go to work before its cash counts as idle (M2 review: it was repaid the month after, and drawn again). */
+		if (r.decision.memory.months_since_borrowing >= DIRECTOR_BORROW_PACING_MONTHS) RepayIdleCash(r);
 		Deleverage(r);
 	}
 	TermOutBankDebt(r);

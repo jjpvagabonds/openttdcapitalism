@@ -251,6 +251,7 @@ static CreditComponentScore ScoreComponent(CreditComponent component, CreditMeas
 		case CreditMeasure::NotNeeded: measured = BASIS_POINTS_FULL; break;
 		case CreditMeasure::Unknown: measured = rules.newcomer; break;
 		case CreditMeasure::Measured: measured = GetCreditComponentFraction(score.value, rules); break;
+		default: NOT_REACHED();
 	}
 	score.seasoning = measure == CreditMeasure::Unknown ? BASIS_POINTS_NONE : seasoning;
 	score.fraction = BlendFraction(measured, rules.newcomer, seasoning);

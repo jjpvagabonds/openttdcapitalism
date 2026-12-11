@@ -114,7 +114,7 @@ class TenderBidOrder : public CorporateOrder {
 		std::vector<Lender> lenders{Lender::End};
 		if (!IsBankingEnabled()) return lenders;
 		for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
-			if (GetLenderProfile(lender).collateral_advance > BASIS_POINTS_NONE) lenders.push_back(lender);
+			if (TakesPledges(lender)) lenders.push_back(lender);
 		}
 		return lenders;
 	}
@@ -293,9 +293,8 @@ public:
 			this->borrow = 0;
 			if (request.lender != Lender::End) {
 				/* What the bank lends for this offer, then the part of it chosen, never more than the escrow added. */
-				const TenderQuote limit = QuoteTenderAction(this->bidder, request);
-				const Money most = std::min(limit.borrow_limit, limit.escrow_added);
-				this->borrow = MulDivSaturating(std::max<Money>(most, 0).base(), std::clamp(this->borrow_choice, 0, TENDER_ORDER_BORROW_STEPS), TENDER_ORDER_BORROW_STEPS, Rounding::Down);
+				const Money most = QuoteTenderAction(this->bidder, request).GetMostBorrowed();
+				this->borrow = MulDivSaturating(most.base(), std::clamp(this->borrow_choice, 0, TENDER_ORDER_BORROW_STEPS), TENDER_ORDER_BORROW_STEPS, Rounding::Down);
 				request.borrow = this->borrow;
 			}
 			this->preview = PreviewTenderAction(this->bidder, request);

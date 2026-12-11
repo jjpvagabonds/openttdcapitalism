@@ -79,17 +79,33 @@ Money GetBondAccruedCoupon(Money face, BasisPoints coupon, int64_t accrued_days,
 
 /**
  * Get the premium of an early redemption: #BOND_REDEMPTION_PREMIUM_PER_YEAR for every year or part of
- * a year left to maturity, at least #BOND_REDEMPTION_PREMIUM_MIN.
+ * a year left to maturity, at least #BOND_REDEMPTION_PREMIUM_MIN. Counted in months (a maturity is the
+ * first of a month), so that a leap day, or a calendar of 360-day years, never adds or drops a year.
  * @param face The face value redeemed.
- * @param days_to_maturity Days until the maturity date.
+ * @param months_to_maturity Months until the maturity date, a month begun counting as a whole one (GetBondMonthsToMaturity()).
  * @return The premium, rounded up; zero at or after maturity.
  */
-Money GetBondRedemptionPremium(Money face, int64_t days_to_maturity)
+Money GetBondRedemptionPremium(Money face, int64_t months_to_maturity)
 {
-	if (face <= 0 || days_to_maturity <= 0) return 0;
-	const int64_t years = (days_to_maturity + BOND_DAYS_PER_YEAR - 1) / BOND_DAYS_PER_YEAR;
+	if (face <= 0 || months_to_maturity <= 0) return 0;
+	const int64_t years = (months_to_maturity + BOND_MONTHS_PER_YEAR - 1) / BOND_MONTHS_PER_YEAR;
 	const int64_t rate = std::max<int64_t>(BOND_REDEMPTION_PREMIUM_MIN.base(), BOND_REDEMPTION_PREMIUM_PER_YEAR.base() * years);
 	return MulDivSaturating(static_cast<int64_t>(face), rate, BASIS_POINTS_PER_UNIT, Rounding::Up);
+}
+
+/**
+ * Count the months from a day to a maturity (the first of a month): a month begun counts as a whole one.
+ * @param today The day.
+ * @param maturity The maturity, the first of a month.
+ * @return The months; zero at or after maturity.
+ */
+int64_t GetBondMonthsToMaturity(TimerGameEconomy::Date today, TimerGameEconomy::Date maturity)
+{
+	if (today >= maturity) return 0;
+	const TimerGameEconomy::YearMonthDay from = TimerGameEconomy::ConvertDateToYMD(today);
+	const TimerGameEconomy::YearMonthDay to = TimerGameEconomy::ConvertDateToYMD(maturity);
+	/* The maturity is on the first: a day later in the starting month still leaves that month begun. */
+	return static_cast<int64_t>(to.year.base() - from.year.base()) * BOND_MONTHS_PER_YEAR + to.month - from.month;
 }
 
 /**

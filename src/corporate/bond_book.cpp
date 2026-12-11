@@ -224,7 +224,7 @@ BondQuote BondBook::QuoteRedemption(const BondRedeemRequest &request) const
 	quote.maturity = bond->maturity;
 	if (!bond->HasMatured()) {
 		quote.accrued = GetBondAccruedCoupon(bond->face, bond->coupon, DaysBetween(bond->accrual_start, today), DaysBetween(bond->period_start, bond->next_coupon));
-		quote.premium = GetBondRedemptionPremium(bond->face, DaysBetween(today, bond->maturity));
+		quote.premium = GetBondRedemptionPremium(bond->face, GetBondMonthsToMaturity(today, bond->maturity));
 	}
 	quote.overdue = bond->coupons_overdue;
 	const Money price = bond->face + quote.premium + quote.accrued + quote.overdue;

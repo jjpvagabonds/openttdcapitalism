@@ -336,7 +336,9 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   at the offer whether it keeps the collateral (shares worth what is owed)
   or has it auctioned; the conversion of a claim into shares belongs to restructuring (M2-B2).
   Interest received is not earnings (circular lending must not create any); a loan to a shaky
-  borrower is worth less than its face value on the lender's balance sheet. A server may switch
+  borrower is worth less than its face value on the lender's balance sheet: what its grade promises,
+  but never more than its assets cover of its whole debt (M2 engineering review: a brand-new or already
+  indebted borrower, rated BB by assumption, counted at 95 % of face whatever it owed). A server may switch
   loans between companies off.
 * **Insolvency ladder** (replaces vanilla's silent three-quarter countdown):
   1. **Arrears** — a missed payment starts a three-month grace period; rating drops to C (D once the
@@ -385,6 +387,17 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   filing ends the tender offers for the filer as a default does; a company bought outside the exchange pays
   its creditors exactly what the buyer paid; the restructured loan's holiday spares the principal, not the
   interest.
+
+  *As built (M2 engineering review):* the creditors' new shares are priced on the company **as it will be**
+  after the settlement: its book value with the cancelled debt gone, and its earnings without the claims'
+  interest (plus the restructured loan's) at the multiple of the probation's first grade (CCC) instead of the
+  default's D. Priced on the company before, the old shareholders' floor was worth several times what was
+  intended once the market saw the result, and creditors wrote off claims the company could carry. The
+  preview shows the shareholders' equity before → after, and a filing is still settled exactly as previewed.
+  A company in arrears merges nothing. Costs the ledger books as capital but that are real losses (bond
+  underwriting fees and redemption premiums, a tender offer's fees and a failed bid's cost) are charged to
+  the retained earnings, so dividends cannot pay them out. A draw on the Crown loan through upstream's loan
+  command (the finance window, scripts) is reviewed as borrowing, like a draw at the other banks.
 
 **Decisions.** Loans are flexible but variable-rate and callable; bonds are cheap but rigid; equity
 is permanent but dilutive. Each crisis type punishes a different financing mix.
@@ -837,13 +850,13 @@ there is something worth fighting over.
 | Banks | Meridian covenants / notice | rating ≥ CCC, leverage ≤ 70 % / 3 months |
 | Climate | Credit appetite targets | Recovery 115 % · Expansion 110 % · Boom 85 % · Recession 75 % · Depression 70 % (50–125 %) |
 | Credit | Bond terms | 5 / 10 / 20 years, term premium +0.5 % per step |
-| Credit | Bond issue (as built M2-B1) | rating ≥ BB, listed, total debt after ≤ 50 % of asset value, fee 2 %, ≥ £50,000; early redemption premium max(1 %, 0.5 % per year left) |
+| Credit | Bond issue (as built M2-B1) | rating ≥ BB, listed, total debt after ≤ 50 % of asset value, fee 2 %, ≥ £50,000; early redemption premium max(1 %, 0.5 % per year left, counted in months so a leap day adds no year) |
 | Credit | Loans between companies (as built M2-B1) | £10,000+, 6–120 months, base rate to base + 20 %; offers lapse after 45 days; seizure after 3 months in arrears |
 | Credit | Liens (as built M2-B1) | Union: to 50 % of asset value against 50 % of the pledged value, seizes 3 months into a default; Meridian: to 80 % against 60 %, seizes at the default |
 | Credit | Auctions (as built M2-B1) | open one month, sealed bids, reserve = value − 20 %, fee 2 % |
-| Credit | Receivables on the lender's books | owed × recovery by the borrower's grade (100 % to BBB … 25 % at D), or the collateral's forced-sale value, never above face |
+| Credit | Receivables on the lender's books | owed × recovery by the borrower's grade (100 % to BBB … 25 % at D), capped by the borrower's asset value over its net debt (M2 engineering review), or the collateral's forced-sale value, never above face |
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
-| Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after 12 months of interest only (M2 review: the holiday was interest-free) at base + 1 %; old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
+| Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after 12 months of interest only (M2 review: the holiday was interest-free) at base + 1 %; new shares priced on the company after the settlement (no old interest, grade CCC; M2 engineering review); old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
 | Credit | Liquidation (as built M2-B2) | sale of the whole company 2 months at the auction reserve of its going-concern value; auctions 1 month; claw-back of the founder's dividends of the last 4 quarters |
 | Credit | Material default (as built M2-C1) | trivial arrears ≤ max(£1,000, 1 % of a quarter's costs) collected; free holdings sold before a default; no accrual or collection during proceedings |
 | Stock | Tender offers (as built M2-C1) | from 25 %; premium ≥ 10 % over the market, price ≤ where the whole float tenders (or the step over a rival; M2 review); ≥ 5 % of the shares; open 3 months; rival/raise step 3 %, 3 raises, answer window to the month after next, contest ≤ 6 months; fee 1 %, failure cost 1 %, a year's wait; public: 20 % at the reservation price + 2.5 % per 1 % premium, ≤ 95 %, noise ±10 %; loyalty = record bonus + ½ rating adjustment, ±10 %; price moves ≤ 90 % towards the offer by its chance |
@@ -898,3 +911,22 @@ Findings to act on, from the M2 director simulations (eight 45-year games):
   overdrawn target's overdraft must be covered by the acquirer's cash as well.
 * **Contested tenders never arise**, because a first bidder who already holds 45–50 % cannot be
   beaten. Revisit with diplomacy (M7: white knights by treaty).
+
+Engineering to do before M3 (M2 engineering review; industries become pledgeable assets with accounts of
+their own):
+
+* **Generalise the pledge layer first.** `AssetRef` names an issuer as a `CompanyID` saved as 8 bits and the
+  commands, the collateral dialog and `LienRegistry::WithAsset()` take "issuer, shares"; an industry needs
+  "kind, 32-bit id, quantity" everywhere, with a fork save version. Per-kind behaviour (transfer, describe,
+  quantity step, holdings, value) belongs in `PledgeableAssetClass`; shares are still hard-coded in the debt
+  shell, its news and console, the court's estate and the directors' gathering.
+* **Split `debt_market.cpp`** (1,760 lines: bonds, loans, liens, auctions, restructured loans, seizure,
+  removal) by instrument before liens and auctions grow.
+* **Stored valuations only inside loops.** An industry's value must be a stored monthly figure (deterministic,
+  no recursion); asset totals are summed by hand in six places: one `GetNonCashAssets()` first. The per-period
+  vehicle table of the M2 engineering review is the pattern for per-industry accounts.
+* **Previews copy whole models** (a tender preview copies four markets): measure before adding industry
+  state to them, or preview on narrower copies.
+* **One definition of "in arrears"** (the record's flag, live arrears, and both are used today).
+* Can wait: the duplicated helpers (months between dates ×7, months per quarter ×5, the lender loop ×20, the
+  news name formatters ×5); documenting that models may include other models for atomic settlements.

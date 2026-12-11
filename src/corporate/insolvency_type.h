@@ -106,6 +106,16 @@ struct RestructuringInputs {
 	Money cash = 0; ///< The company's available cash (an overdraft is already part of the Crown's claim; it counts as none).
 	Money cash_reserve = 0; ///< Cash the company keeps for its operations; the rest is swept to the creditors.
 	Money equity = 0; ///< The company's equity at the exchange's valuation before the settlement (book value + earnings value); may be negative.
+	/**
+	 * The trailing annual earnings the exchange's valuation counts (after interest). The settlement ends the
+	 * old debts' interest and the default's grade, so the new shares are priced on the company as it will be:
+	 * these earnings plus #annual_interest less the restructured loan's interest, at #multiple_after. Zero
+	 * (with the multiples) for a company the exchange does not value: no revaluation.
+	 */
+	Money annual_earnings = 0;
+	Money annual_interest = 0; ///< The interest the claims settled cost a year (as in the trailing earnings): it ends with them.
+	BasisPoints multiple_before{0}; ///< The effective earnings multiple of the valuation before the settlement (with the grade the company has now).
+	BasisPoints multiple_after{0}; ///< The effective multiple after the settlement: the grade the probation starts at instead of the grade now.
 	Money annual_capacity = 0; ///< What the company can pay a year towards a term loan (a share of its earnings before interest).
 	BasisPoints term_rate{0}; ///< The term loan's rate after the payment holiday.
 	ShareCount total_shares{0}; ///< Shares outstanding.
@@ -148,7 +158,8 @@ struct RestructuringPlan {
 	Money converted = 0; ///< Total paid in shares (their value).
 	Money written_off = 0; ///< Total lost by the creditors.
 	Money equity_before = 0; ///< The equity before (signed).
-	Money equity_after = 0; ///< The equity after (signed): the equity before plus the debt cancelled for shares or written off.
+	Money equity_after = 0; ///< The equity after (signed): the equity before plus the debt cancelled for shares or written off, plus the revaluation; the new shares are priced on it.
+	Money revaluation = 0; ///< What the settlement itself adds to the earnings value: the old interest ends, the restructured loan's starts, the grade leaves the default (GetRestructuringRevaluation()).
 	ShareCount new_shares{0}; ///< New shares issued to the creditors.
 	BasisPoints creditor_stake{0}; ///< The creditors' share of the company afterwards.
 	BasisPoints founder_stake_before{0}; ///< The founder's share before.

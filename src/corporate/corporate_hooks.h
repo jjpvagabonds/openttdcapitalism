@@ -159,10 +159,13 @@ void CorporateShowBalanceSheet(CompanyID company);
 
 /**
  * Upstream's loan (the Crown Savings Bank's loan) of a company changed through upstream's loan
- * commands: the banking windows show it. Called from CmdIncreaseLoan() and CmdDecreaseLoan(); display only.
+ * commands: a draw is borrowing, reviewed as a draw at the other banks is (the finance window, the
+ * banking window's Crown order and scripts all post upstream's command), and the banking windows show
+ * it. Called from the execution of CmdIncreaseLoan() and CmdDecreaseLoan().
  * @param company The company.
+ * @param change The change of the loan: positive for a draw, negative for a repayment.
  */
-void CorporateOnLoanChanged(CompanyID company);
+void CorporateOnLoanChanged(CompanyID company, Money change);
 
 /**
  * Check whether upstream's hostile takeover (buying an AI company outright) is blocked. Called from

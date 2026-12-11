@@ -229,7 +229,7 @@ TenderPreview PreviewTenderAction(CompanyID company, const TenderRequest &reques
 		preview.premium_market = GetPriceGap(request.price, preview.quote.market_price);
 		if (stock.HasCompany(target)) preview.premium_fair = GetPriceGap(request.price, stock.Get(target).valuation.fair_value);
 		for (const LenderProfile &profile : _lender_profiles) {
-			if (profile.collateral_advance <= BASIS_POINTS_NONE || !IsBankingEnabled()) continue;
+			if (!TakesPledges(profile.lender) || !IsBankingEnabled()) continue;
 			TenderRequest probe = executed;
 			probe.lender = profile.lender;
 			probe.borrow = 0;

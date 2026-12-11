@@ -199,7 +199,7 @@ month_a() {
 		5) printf 'tender info\r\nstock merge 1 2\r\nstock info 1\r\nbank info 1\r\n' ;;
 		6) printf 'corporate drain 1\r\ncorporate money 1 500000\r\nstock issue 1 max\r\nstock ipo 12 max\r\n' ;;
 		7|8|9|10|11) printf 'stock buy 12 1 max\r\n' ;;
-		13) printf 'corporate money 1 35000000\r\nstock issue 3 max\r\ntender launch 1 3 min+8000 max control\r\ntender info\r\n' ;;
+		13) printf 'corporate money 1 35000000\r\nstock issue 3 max\r\ntender launch 1 3 max max control\r\ntender info\r\n' ;;
 		17) printf 'tender info\r\nstock merge 1 3\r\nstock buy 1 12 max\r\nstock info 1\r\nbank info 1\r\n' ;;
 		18) printf 'stock buy 1 12 max\r\ncorporate drain 1\r\ncorporate money 1 1500000\r\nbank info 1\r\n' ;;
 		19) printf 'stock buy 1 12 max\r\nbank repay 1 crown all\r\nbank draw 1 crown 100000\r\nbank draw 1 union 250000\r\ndebt bond issue 1 5 150000\r\ndebt bond issue 1 10 100000\r\nbank draw 1 meridian 150000\r\nbank info 1\r\ndebt info 1\r\n' ;;

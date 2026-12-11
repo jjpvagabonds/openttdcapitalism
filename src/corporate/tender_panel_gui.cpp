@@ -85,19 +85,22 @@ static void AddTenderContestText(SharesTenderView &view, const std::vector<Tende
 
 /**
  * Build the table of the offers: bidder, price, premium, shares sought, condition, the bidder's stake if it
- * fills, the chance, and what the viewer tendered to each.
+ * fills, the chance, and what the viewer tendered to each (a column only a company that may hold the shares
+ * gets: not a spectator, not the target itself).
  * @param view The view.
  * @param offers The open offers for the company, best first.
  */
 static void BuildTenderOfferTable(SharesTenderView &view, const std::vector<TenderOfferInfo> &offers)
 {
 	CorporateTable &table = view.offers;
+	const bool may_tender = Company::IsValidID(view.viewer) && !view.owner;
 	table.headers = {GetString(STR_TENDER_PANEL_COLUMN_BIDDER), GetString(STR_TENDER_PANEL_COLUMN_PRICE), GetString(STR_TENDER_PANEL_COLUMN_PREMIUM), GetString(STR_TENDER_PANEL_COLUMN_SOUGHT),
-			GetString(STR_TENDER_PANEL_COLUMN_CONDITION), GetString(STR_TENDER_PANEL_COLUMN_IF_FILLED), GetString(STR_TENDER_PANEL_COLUMN_CHANCE), GetString(STR_TENDER_PANEL_COLUMN_YOURS)};
+			GetString(STR_TENDER_PANEL_COLUMN_CONDITION), GetString(STR_TENDER_PANEL_COLUMN_IF_FILLED), GetString(STR_TENDER_PANEL_COLUMN_CHANCE)};
+	if (may_tender) table.headers.push_back(GetString(STR_TENDER_PANEL_COLUMN_YOURS));
 	for (const TenderOfferInfo &info : offers) {
 		const TenderOffer &o = info.offer;
 		const bool own = o.bidder == view.viewer;
-		table.AddRow({
+		std::vector<CorporateCell> row{
 			{GetString(own ? STR_TENDER_PANEL_BIDDER_YOU : STR_TENDER_PANEL_BIDDER, GetCorporateCompanyName(o.bidder), info.raises_left), own ? TC_WHITE : TC_GOLD},
 			{GetStockPriceString(o.price), info.best ? TC_WHITE : TC_GREY},
 			{GetCorporateChangeString(info.premium_market)},
@@ -105,8 +108,9 @@ static void BuildTenderOfferTable(SharesTenderView &view, const std::vector<Tend
 			{o.condition > 0 ? GetCorporatePercentString(o.condition) : GetString(STR_TENDER_CONDITION_NONE)},
 			{GetCorporatePercentString(info.stake_if_filled), info.stake_if_filled > GetStockStakeThreshold(StakeLevel::Control) ? TC_ORANGE : TC_WHITE},
 			{GetCorporatePercentString(info.success_chance)},
-			{info.viewer_held > 0 ? GetCorporateSharesString(info.viewer_tendered) : GetCorporateNotApplicableString()},
-		});
+		};
+		if (may_tender) row.push_back({info.viewer_held > 0 ? GetCorporateSharesString(info.viewer_tendered) : GetCorporateNotApplicableString()});
+		table.AddRow(std::move(row));
 		view.offer_ids.push_back(o.id);
 		if (Company::IsValidID(o.bidder)) view.chart_lines.push_back({o.price, Company::Get(o.bidder)->colour});
 		if (own) view.own_offer = o.id;

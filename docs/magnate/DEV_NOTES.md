@@ -48,7 +48,7 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `economy.cpp` `CompaniesPayInterest()` | `if (CorporateOwnsLoanInterest()) yearly_fee = 0;` | While banking is on, the Crown Savings Bank (`bank.cpp`) charges the loan's and the overdraft's interest at its variable rate, daily accrued, as `EXPENSES_LOAN_INTEREST` (`BookCorporateLoanInterest()`); upstream's own charge is zeroed after it computed the overdraft part, so the station property fee on the next line stays. |
 | `company_gui.cpp` `GetWidgetString()` (+ include) | `if (CorporateOwnsLoanInterest()) return CorporateGetLoanInterestRateText(...)` | The finance window's "Loan Interest" line shows this month's Crown rate ("2.25% (variable)") instead of the fixed setting. |
 | `company_gui.cpp` finance window (3 lines), `widgets/company_widget.h` (`WID_CF_BALANCE_SHEET` last) | a "Balance sheet" button after "Infrastructure": the widget, its click (`CorporateShowBalanceSheet()`), disabled unless `CorporateHasBalanceSheet()` | The window's "Loan" is only the Crown's: the balance sheet (`balance_sheet_gui.cpp`) lists every debt. The button row is upstream's, shown for the local company only; other companies' balance sheets open from their banking windows. |
-| `misc_cmd.cpp` `CmdIncreaseLoan()`, `CmdDecreaseLoan()` (+ include) | `CorporateOnLoanChanged(c->index)` after `InvalidateCompanyWindows()` | Upstream's loan is the Crown Savings Bank's: the banking windows query it again when the finance window's buttons (or a script) move it, also while the game is paused. Display only. |
+| `misc_cmd.cpp` `CmdIncreaseLoan()`, `CmdDecreaseLoan()` (+ include) | `CorporateOnLoanChanged(c->index, ±loan)` after `InvalidateCompanyWindows()` | Upstream's loan is the Crown Savings Bank's. A draw is borrowing and is reviewed as a draw at the other banks is (`ReviewCrownBorrowing()`: the grade can only fall; the finance window, the banking window's Crown order and scripts all post this command; until the M2 engineering review nothing reviewed it, so a company could repay before a quarterly review, be upgraded and borrow it all back). The company's banking windows query it again (`InvalidateCompanyCreditWindows()`), also while the game is paused. Draws the banks make themselves (`MoveCrownLoan()`) were reviewed with their settlement. |
 | `economy.cpp` `DoAcquireCompany()` | `static` removed | The stock exchange's merger reuses upstream's acquisition (news, script events, transfer of vehicles, stations, tiles, town ratings, `delete c`). Declared in `stock.cpp`. |
 | `economy.cpp` `CmdBuyCompany()` | `if (hostile_takeover && CorporateBlocksHostileTakeover()) return …;` | With the exchange open, upstream's hostile takeover (buy an AI outright) is refused: control is bought through shares. Bankruptcy sales still work. |
 | `command_type.h` before `CMD_END` | `CMD_STOCK_CAPITAL`, `CMD_STOCK_TRADE`, `CMD_STOCK_CONTROL`, `CMD_BANK_FACILITY`, `CMD_BOND`, `CMD_COMPANY_LOAN`, `CMD_COLLATERAL`, `CMD_INSOLVENCY`, `CMD_TENDER_OFFER` | The three commands of the exchange; the banks' one; the debt instruments' three; the court's one; tender offers' one. |
@@ -113,6 +113,16 @@ timers run by priority. `CORPORATE` is the last priority, so the fork's four tim
   months, not in `economy_quarter`.
 * Periodic callbacks are skipped while `_settings_game.corporate.enabled` is false (it is
   `NewgameOnly`, so it cannot flip during a game). Lifecycle callbacks always run.
+* **One vehicle walk per period** (M2 engineering review): `DispatchPeriodic()` opens a
+  `StockVehicleValueScope` around all subsystems' callbacks; inside it `GatherCompanyFundamentals(…, Now)`
+  takes every company's vehicle value from one walk instead of walking all vehicles per query (the finance
+  directors made 20-40 walks per AI company and month, a raider planning a tender offer hundreds). Nothing
+  moves, buys, sells or depreciates vehicles during the economy timers except the companies the work merges,
+  sells or removes, and the lifecycle hooks drop the values (`InvalidateStockVehicleValues()`). From debug
+  level 1 (every scripted check) the scope compares its values with a walk at its end and logs a difference as
+  an "inconsistent market", which the scripts fail on. Debug level 3 logs how long each period's work took
+  (`Economy month took … us`). Commands of players and scripts and the windows walk
+  afresh. A new kind of vehicle change inside the periodic work must call `InvalidateStockVehicleValues()`.
 
 ## Recipe: add a subsystem (or hook)
 
@@ -455,6 +465,12 @@ and +3.93 % of news and +6.74 %, +3.25 % and +6.58 % of gap (16–22 % bad news)
   retained earnings no longer cover is missed like an unaffordable one (the advice says which). The
   order dialog shows the retained profits, the largest dividend they pay, and whether the cash
   covers it. Borrowing to pay out is thus impossible: the loan adds cash, not retained earnings.
+  Costs the ledger books as capital but that are real losses are charged to the retained earnings when
+  they are paid (`ChargeStockRetainedEarnings()`, M2 engineering review): bond underwriting fees and
+  redemption premiums (`BondFees`, in `ApplyDebtSettlement()`), a tender offer's advisers' fees and a
+  failed bid's cost (the tender book's own flows, in `ApplyTenderSettlement()`). Before, they never
+  reduced what could be paid out. A company in arrears with any creditor merges nothing
+  (`StockRefusal::MergerInArrears`): the buy-out would spend its creditors' money.
   Old saves estimate the retained earnings as the recorded operating profit (`old_economy`, up to
   24 quarters) − the dividends paid since listing (`EstimateRetainedEarnings()`): the best a save
   without the figure allows, never more than the company earned.
@@ -985,7 +1001,11 @@ record (EBIT adds them back) and the annual interest cost (interest cover).
 
 **Money integrity** (tests in `corporate_debt_market.cpp` / `corporate_debt_shell.cpp`): loans in a
 circle raise debt by more than assets and create no book value, earnings or score; interest paid in a
-circle nets to zero cash and is no one's earnings (received interest is capital); a loan moves no
+circle nets to zero cash and is no one's earnings (received interest is capital); a loan is worth to its
+lender what the borrower can pay: the recovery of its grade, but never more than its asset value covers of
+its net debt (`GetCompanyLoanRecovery()`, from the leverage of its last review: stored figures only, so no
+recursion through loans in a circle; M2 engineering review: a newcomer rated BB by assumption counted at
+95 % whatever it owed); a loan moves no
 retained earnings (capital flows), so it cannot feed dividends into a fortune; the rate floor (base
 rate) stops gifts of interest out of a controlled lender, the cap (base + 20 %) usury; a company in
 arrears neither lends nor bids; the same shares cannot be pledged twice; a merger of the issuer pays
@@ -1135,7 +1155,14 @@ interest only, then 24–96 equal installments, base + 1 % fixed; until the M2 r
 interest, a year of the creditors' money handed to the old shareholders and earnings that looked better
 than the business); (3) the rest is cancelled for new shares worth
 the equity the cancellation creates, less what the old shareholders keep — their equity if it was
-positive, else the 10 % floor of the shares; (4) what the shares cannot pay for is written off, junior
+positive, else the 10 % floor of the shares. The shares are priced on the company **as it will be**
+(M2 engineering review, `GetRestructuringRevaluation()`): the equity after is the equity before, plus the debt
+cancelled, plus what the earnings value gains when the claims' interest ends (`RestructuringInputs::annual_interest`,
+the interest in the trailing earnings), the restructured loan's own interest starts, and the multiple of the
+probation's first grade (CCC) replaces the default's (`multiple_before`/`multiple_after`, from the exchange's own
+`StockMarket::Value()`). Priced on the company before, the old shareholders' part was worth several times what
+the plan meant once the market saw the result. A filing keeps these inputs too, so it settles as previewed; the
+distress panel and the filing dialog show the shareholders' equity before → after; (4) what the shares cannot pay for is written off, junior
 claims first. A company that could pay therefore gives up control, not its creditors' money. Shares
 for bank and bond claims go to the public float; a lending company receives a holding. With the
 exchange closed nothing converts: only the shortfall that would leave the equity negative is written
@@ -1247,7 +1274,7 @@ uses —, the price the court would ask now, the vehicles, the cash and debts le
 clean record: `GetProbationCleanMonths()`, `GetProbationCeilingMonthsToRise()`, pure and tested);
 `GetRestructuredRepaymentRange()` and `PreviewRestructuredRepayment()` (owed and next installment
 afterwards, from an execution on copies). For other systems:
-`IsCompanyInLiquidation()`, `RecordFounderDividend()`, `GetCompanyPurchaseRefusal()`,
+`RecordFounderDividend()`, `GetCompanyPurchaseRefusal()`,
 `GetGiveMoneyRefusal()`, `AdviseInsolvencyArrears()`.
 
 **News and advice.** Public, for the other players: before the court, restructured (who took what; a
@@ -1621,7 +1648,9 @@ months where `(month + c) % 3 == 0`.
 priority; say whether it runs in distress). A new `DirectorReason` (for a new command a
 `DirectorActionKind`, its mapping in `GetDirectorActionRefusal()` / `ExecuteDirectorAction()` and in
 `IsDirectorActionDiscretionary()` / `Borrowing()` / `Predatory()`); a function with a comment saying why
-it acts; its tunables in `finance_director_balance.h` (a profile column if personalities differ, checked by
+it acts; an action that spends what the action before it raises (a redemption paid by a new bond, a
+repayment by a draw or an accepted loan) sets `DirectorAction::funded_by_previous`, so the review skips it
+when that one was refused (M2 engineering review: the redemption then took the script AI's cash); its tunables in `finance_director_balance.h` (a profile column if personalities differ, checked by
 `IsDirectorBalanceValid()`); spend only through the review's helpers (`Buy()`, `Sell()`, `BuyBack()`,
 `SetDividend()`, `Draw()`, `DrawForDeal()`, `Repay()`, `RepayCompanyLoan()`) or by charging
 `DirectorBudget` yourself; ask `DirectorMarkets` for every figure (data it needs goes into the snapshot,
@@ -1865,14 +1894,34 @@ Collateral, Distress, footer) and the balance sheet. Display policy only: no gam
 economy: "Mar 1955" in calendar timekeeping, "in 3 minutes" / "2 minutes ago" in wallclock timekeeping (an
 economy month is a minute; the calendar may stand still); `GetCorporateMonthsString()` is
 `{UNITS_MONTHS_OR_MINUTES}`. Strings embed them as `{RAW_STRING}`, so write "closes {RAW_STRING}" or "due
-{RAW_STRING}", never "on {RAW_STRING}". The news items that used `{DATE_SHORT}` use it too. Durations of rules in
-older strings ("{NUM} months") were left alone.
+{RAW_STRING}", never "on {RAW_STRING}". The news items that used `{DATE_SHORT}` use it too. Durations of rules
+are `{UNITS_MONTHS_OR_MINUTES}` (a count of economy months) or `{UNITS_YEARS_OR_MINUTES}` (years) in the strings
+themselves (M2 engineering review: "{NUM} months" was wrong under wall-clock timekeeping); never `{NUM} months`.
+Durations in days ("lapses after 45 days") are still `{NUM} days`.
 
 **Clickable advice** (M2-D2): post every news item of the corporate layer with `AddCorporateNewsItem()`, naming
 the window it opens (`CorporateNewsWindow`: shares, banking, takeovers, loans, auctions) and a company or a
 subject to select (an offer, an auction). `ShowCompanyLoansWindow(select)` and `ShowAuctionsWindow(select)`
 select in an open window too. `NewsItem::data` must never be read as `CompanyNewsInformation` unless it is one
 (see "Traps").
+The M2 engineering review's walkthrough (every action of every command: reachable, previewed, outcome told,
+victim told) added what was silent: stake advice and the listing/dividend advice open the company's shares
+window (they were plain items); a void tender offer is told to its bidder (escrow free, no cost) and the
+newspaper; a withdrawn or void loan proposal to its addressee; a losing bidder learns who bought the lot and
+whether its bid was passed over (arrears or cash at the close), or that the auction was cancelled; a lending
+company what the auction of its borrower's pledge paid it; a pledger's seizure advice opens its lot; a loan
+from another company falling due is warned like a bond; a restructured loan's first installment is announced
+a month ahead. Columns of the viewer's own position ("You tendered", "Your bid", the exchange's "Your stake")
+are left out for a spectator (and the target's owner); a company for sale says the vehicle limit, not "not
+asked yet", to a buyer upstream's sale never asks. Still silent: a holder that tendered is not told its fill
+at the close (the Takeovers results show it); a Crown draw from upstream's finance window has no preview.
+The screenshot review of the same pass (every tour at 100 % on 1440x900 and 200 % on 1920x1080) found no window
+cut off; the tallest, the Distress tab of a company with five creditors, leaves 4 px at 200 % and grows a row per
+creditor (move the settlement preview to the filing dialog, or make the table scroll, before claims multiply).
+Left for a GUI pass: whole paragraphs in pure red and real figures in disabled grey are hard to read; the
+small-font notes are tiny at 100 %; the tender panel names each defence three ways; the shares window and the
+Banks tab are long lists without group headings; an order dialog with "Allowed now: none" still previews an
+amount of 1; history rows of the Takeovers window ignore its colour legend.
 
 **Tables and panels** (for the next windows of lists and reports). `CorporateTable`: a header row
 (titles in black, a rule) and rows of cells (`CorporateCell`: text and colour; labels `TC_GOLD`, figures
@@ -2152,6 +2201,19 @@ reload during the game.
   upstream's idle dummy AI and a loaded game continues exactly (`dev/determinism_check.sh`).
 
 ## Verification commands
+
+**One entry point** (M2 engineering review): `sh dev/check_all.sh [--no-build] [--no-multiplayer]` builds, then
+runs the unit tests, the smoke run, every scenario, the determinism check, the GUI crash test and the multiplayer
+check in dependency order, independent steps at the same time (each script has its own `build/<name>`
+directory), every step under a time limit (a failed assertion waits for ever), and prints one verdict:
+`CHECK ALL OK` or `CHECK ALL FAILED: <steps>`, with `build/check_all/summary.txt` (seconds per step) and a log per
+step. On the way out, also when interrupted, it stops every `openttd.exe`/`openttd_test.exe` it started from this
+worktree's `build/` (by start time and path; other worktrees' and the user's games are never touched). Wall time
+about 9 minutes on 12 cores (543 s at the M2 engineering review): the multiplayer check takes 7 of them and starts
+as soon as the GUI and tender scenarios' saves exist; everything else is done in about 5 (the unit suite takes a
+second, the scenarios 30-210 s each, the determinism check 100 s, the GUI crash test 100 s). A faster
+suite would come from the multiplayer check (four phases of server and client, each generating or loading its own
+world); the scenarios already run side by side. Not included: the screenshot tour (it opens the game's window).
 
 ```sh
 cmd.exe //c "dev\\build.cmd openttd openttd_test" > build.log 2>&1; grep -n "error\|warning C" build.log

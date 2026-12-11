@@ -205,6 +205,15 @@ TEST_CASE("Finance director credit - obligations are met in good time and covena
 	std::vector<DirectorAction> idle = FindReason(decision, DirectorReason::RepayIdleCash);
 	REQUIRE(idle.size() == 1);
 	CHECK(idle[0].amount == 1'500'000 - 400'000 - 500'000 - 400'000);
+	/* A tranche borrowed for the business last month is not idle yet: it gets its months to go to work (M2 review: it was repaid at once and drawn again). */
+	/* (The memory says 0 the month after a draw: a review first ages it by a month.) */
+	for (uint8_t months = 0; months + 1 < DIRECTOR_BORROW_PACING_MONTHS; months++) {
+		snapshot.memory.months_since_borrowing = months;
+		CHECK(FindReason(Decide(snapshot), DirectorReason::RepayIdleCash).empty());
+		CHECK(FindReason(Decide(snapshot), DirectorReason::RepayDue).size() == 1); // what falls due is still paid
+	}
+	snapshot.memory.months_since_borrowing = DIRECTOR_BORROW_PACING_MONTHS - 1;
+	CHECK(FindReason(Decide(snapshot), DirectorReason::RepayIdleCash).size() == 1);
 
 	/* A grade from Meridian's covenant: the loan is paid down before Meridian calls it, refinanced at the Union. */
 	snapshot = MakeSnapshot(DirectorPersonality::Raider);
@@ -220,6 +229,9 @@ TEST_CASE("Finance director credit - obligations are met in good time and covena
 	CHECK(decision.actions[0].amount == 800'000);
 	CHECK(decision.actions[1].reason == DirectorReason::RepayCovenant);
 	CHECK(decision.actions[1].amount == 1'000'000);
+	/* The repayment spends the Union's draw: it is skipped if the draw is refused (M2 review). */
+	CHECK_FALSE(decision.actions[0].funded_by_previous);
+	CHECK(decision.actions[1].funded_by_previous);
 	/* With room to spare nothing happens. */
 	snapshot.credit.banks[to_underlying(Lender::MeridianCapital)].covenant_grade_headroom = 4;
 	CHECK(FindReason(Decide(snapshot), DirectorReason::RepayCovenant).empty());
@@ -265,12 +277,14 @@ TEST_CASE("Finance director credit - bonds term out bank debt and refinance a ma
 	std::vector<DirectorAction> redemptions = Find(decision, DirectorActionKind::RedeemBond);
 	REQUIRE(redemptions.size() == 1);
 	CHECK(redemptions[0].subject == 3);
+	CHECK(redemptions[0].funded_by_previous); // paid by the new bond: never without it
 	/* With the idle cash to pay it, no new bond: the cash redeems it. */
 	snapshot.own.cash = 2'500'000;
 	decision = Decide(snapshot);
 	CHECK(Find(decision, DirectorActionKind::IssueBond).empty());
 	REQUIRE(Find(decision, DirectorActionKind::RedeemBond).size() == 1);
 	CHECK(Find(decision, DirectorActionKind::RedeemBond)[0].reason == DirectorReason::RedeemIdleCash);
+	CHECK_FALSE(Find(decision, DirectorActionKind::RedeemBond)[0].funded_by_previous);
 	/* Five years out, nothing needs doing. */
 	snapshot.own.cash = 1'200'000;
 	snapshot.credit.bonds[0].months_to_maturity = 60;
@@ -473,6 +487,7 @@ TEST_CASE("Finance director credit - offers and requests are answered on their m
 	CHECK(decision.actions[1].lender == Lender::MeridianCapital);
 	CHECK(decision.actions[1].reason == DirectorReason::RepayRefinanced);
 	CHECK(decision.actions[1].amount == 800'000);
+	CHECK(decision.actions[1].funded_by_previous);
 
 	/* As a lender: a request of a sound rival at a rate that pays is accepted within the lending budget. */
 	snapshot = MakeSnapshot(DirectorPersonality::Conservative);

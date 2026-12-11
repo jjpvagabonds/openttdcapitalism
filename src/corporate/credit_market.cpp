@@ -921,6 +921,7 @@ void CreditMarket::Review(CompanyID company, const CompanyAccounts &accounts, co
 	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) {
 		record.values[i] = assessment.components[i].value;
 		record.points[i] = static_cast<int16_t>(assessment.components[i].points);
+		record.measures[i] = assessment.components[i].measure;
 	}
 	record.reviewed = context.today;
 	if (grade != record.grade) {

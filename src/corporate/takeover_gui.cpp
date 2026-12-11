@@ -60,7 +60,9 @@ struct TakeoversWindow : Window {
 		this->viewer = _local_company;
 		this->BuildOffers();
 		this->BuildRecord();
-		this->footer = AreTenderOffersEnabled() ? GetString(STR_TAKEOVERS_FOOTER, GetStockStakeThreshold(TENDER_MIN_STAKE_LEVEL).base() / BASIS_POINTS_PER_PERCENT, TENDER_MIN_PREMIUM.base() / BASIS_POINTS_PER_PERCENT,
+		/* The colours speak of the viewer's own company and holdings: a spectator gets no legend. */
+		const StringID footer = Company::IsValidID(this->viewer) ? STR_TAKEOVERS_FOOTER : STR_TAKEOVERS_FOOTER_SPECTATOR;
+		this->footer = AreTenderOffersEnabled() ? GetString(footer, GetStockStakeThreshold(TENDER_MIN_STAKE_LEVEL).base() / BASIS_POINTS_PER_PERCENT, TENDER_MIN_PREMIUM.base() / BASIS_POINTS_PER_PERCENT,
 				TENDER_MIN_STEP.base() / BASIS_POINTS_PER_PERCENT) : GetString(STR_TAKEOVERS_OFF);
 	}
 

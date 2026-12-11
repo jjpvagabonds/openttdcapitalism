@@ -16,8 +16,9 @@
 #             is the target of a contested offer); company 5 offers company 1 a loan, company 4 asks it for
 #             one, company 1 offers company 6 one (open offers both ways);
 #   every month company 7 spends everything: missed interest, arrears; in November 1961 it files for
-#             restructuring (settled at once); on probation it misses the restructured loan's first installment
-#             after the holiday, and its default on probation is liquidation (a company for sale);
+#             restructuring (settled at once); a rich founder carries it on probation until August 1962, when
+#             it spends everything again: the restructured loan's interest goes unpaid, and its default on
+#             probation is liquidation (a company for sale, at the time of company 10's auction);
 #   Nov 1961  on company 14 buys 5 % of company 5 every month;
 #   Mar 1962  company 14 (a quarter of company 5) bids for company 5, and company 1 bids against it, financed
 #             by Meridian Capital against the shares (company 1 is a bidder in a contested, leveraged offer);
@@ -80,14 +81,17 @@ orders() {
 		2) printf 'debt loan accept 5 first\r\ndebt loan accept 14 first\r\ntender launch 12 1 min max none\r\ntender launch 5 1 min+300 max none\r\n'
 		   printf 'debt loan offer 5 1 300000 base+250 12\r\ndebt loan ask 4 1 50000 base+600 12\r\ndebt loan offer 1 6 80000 base+500 6\r\nstock buy 14 5 max\r\n' ;;
 		3) printf 'stock buy 14 5 max\r\ninsolvency file 7\r\n' ;;
+		4) printf 'stock buy 14 5 max\r\ncorporate money 7 3000000\r\n' ;;
 		7) printf 'stock buy 14 5 max\r\ntender launch 14 5 min max none\r\ntender launch 1 5 min+300 max none meridian max\r\n' ;;
 		8) printf 'stock buy 14 5 max\r\ndebt loan ask 10 15 80000 base+500 6 12 max\r\n' ;;
 		9) printf 'stock buy 14 5 max\r\ndebt loan accept 15 first\r\n' ;;
 		*) printf 'stock buy 14 5 max\r\n' ;;
 	esac
-	# Company 7 spends everything every month: missed interest, arrears; it files for restructuring, and on
-	# probation misses its restructured loan's first installment after the holiday: liquidation.
-	printf 'corporate drain 7\r\n'
+	# Company 7 spends everything every month: missed interest, arrears; it files for restructuring (month 3).
+	# A rich founder then carries it on probation, until it spends everything again from month 12: the
+	# restructured loan's interest (due from the first month since the M2 review) goes unpaid, and its default
+	# on probation is liquidation, whose sale (months 15-16) meets company 10's seized shares at auction.
+	if [ "$1" -le 3 ] || [ "$1" -ge 12 ]; then printf 'corporate drain 7\r\n'; fi
 	# Company 10 does so from month 13: it misses its interest to company 15, which seizes the pledged shares when it is three months overdue.
 	if [ "$1" -ge 13 ]; then printf 'corporate drain 10\r\n'; fi
 	printf 'tender info 1\r\ndebt info 1\r\ndebt auctions 1\r\ninsolvency info 7\r\ninsolvency info 10\r\n'
@@ -154,4 +158,8 @@ pick target is_target
 pick bidder is_bidder
 pick loans is_loans
 pick auction is_auction
+# The auction of company 10's seized shares ran to its end live: sold (to a bidder, or to the public at the
+# reserve without one) and its proceeds paid the lending company (M2 engineering review: no soak ever had one).
+grep -a -q "auction won:\|auction sold to the public:" runs/m*.log || fail "the auction of company 10's seized shares never closed"
+grep -a -q "proceeds paid from" runs/m*.log || fail "the auction's proceeds paid no creditor"
 echo "DEAL SCENARIO OK"

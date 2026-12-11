@@ -268,15 +268,51 @@ TEST_CASE("Bank shell - a weak rating depresses the share price; arrears stop di
 	CHECK(GetStockCapitalActionRange(weak_id, StockCapitalAction::SetDividend, StockQueryBasis::Now).max == 0);
 	CHECK(QuoteBankAction(weak_id, Lender::UnionCommercial, BankAction::Draw, 1, StockQueryBasis::Now).refusal == BankRefusal::InArrears);
 	CHECK(GetBankRefusalMessage(BankRefusal::InArrears) == STR_ERROR_BANK_IN_ARREARS);
+	/* A company in arrears merges nothing: the buy-out would spend its creditors' money (M2 review). */
+	CHECK(QuoteStockMerger(weak_id, strong_id, StockQueryBasis::Now).refusal == StockRefusal::MergerInArrears);
+	CHECK(GetStockRefusalMessage(StockRefusal::MergerInArrears) == STR_ERROR_STOCK_MERGER_IN_ARREARS);
 
 	/* Paying cures it. */
 	weak->money = 10'000'000;
 	REQUIRE(RunBankCommand(weak_id, BankAction::Repay, Lender::MeridianCapital, GetCompanyArrears(weak_id)).Succeeded());
 	CHECK_FALSE(IsCompanyInArrears(weak_id));
+	CHECK(QuoteStockMerger(weak_id, strong_id, StockQueryBasis::Now).refusal != StockRefusal::MergerInArrears);
 	CHECK(_credit_market.FindInconsistency() == std::nullopt);
 
 	delete weak;
 	delete strong;
+}
+
+TEST_CASE("Bank shell - a draw on the Crown loan through upstream's command is reviewed as borrowing", "[corporate]")
+{
+	/* The finance window, the banking window's Crown order and scripts post upstream's loan command. Before the M2
+	 * review it reviewed nothing: repay before a quarterly review, be upgraded, borrow it all back and keep the grade. */
+	BankShellBackup backup;
+	REQUIRE(Company::CanAllocateItem(1));
+	Company *c = FoundBankTestCompany(100'000, 0, 10'000);
+	const CompanyID id = c->index;
+	const CreditRatingInfo before = GetCreditRating(id, StockQueryBasis::Now);
+	REQUIRE(before.rated);
+	/* The review keeps whether each component was measured: a company without debt has no interest to cover (the Rating tab showed "0.0x"). */
+	CHECK(before.review[to_underlying(CreditComponent::InterestCover)].measure == CreditMeasure::NotNeeded);
+	{
+		AutoRestoreBackup cur_company(_current_company, id);
+		REQUIRE(CmdIncreaseLoan(DoCommandFlags{DoCommandFlag::Execute}, LoanCommand::Amount, Money{500'000}).Succeeded());
+	}
+	const CreditRatingInfo after = GetCreditRating(id, StockQueryBasis::Now);
+	/* The interest now eats into a small profit: the review saw it at once, as a draw at the other banks is seen. */
+	CHECK(after.score < before.score);
+	CHECK(after.score == after.now.score);
+	CHECK(IsCreditGradeAtLeast(before.grade, after.grade));
+	CHECK(after.review[to_underlying(CreditComponent::InterestCover)].measure == CreditMeasure::Measured);
+	/* A repayment is no borrowing: no review needed (the quarterly review sees it). */
+	{
+		AutoRestoreBackup cur_company(_current_company, id);
+		REQUIRE(CmdDecreaseLoan(DoCommandFlags{DoCommandFlag::Execute}, LoanCommand::Amount, Money{500'000}).Succeeded());
+	}
+	CHECK(GetCreditRating(id, StockQueryBasis::Now).score == after.score);
+	CHECK(_credit_market.FindInconsistency() == std::nullopt);
+	delete c;
 }
 
 TEST_CASE("Bank shell - banking off: upstream's loan only, neutral ratings", "[corporate]")

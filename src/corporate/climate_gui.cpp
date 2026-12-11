@@ -57,7 +57,7 @@ static std::string GetClimatePhaseText()
 {
 	if (!IsBusinessCycleSimulated()) return GetString(STR_CLIMATE_WINDOW_CYCLE_OFF);
 	const ClimatePhase phase = GetClimatePhase();
-	return GetString(STR_CLIMATE_WINDOW_PHASE, GetClimatePhaseName(phase), GetClimatePhaseMeaning(phase));
+	return GetString(STR_CLIMATE_WINDOW_PHASE, GetClimatePhaseNameString(phase), GetClimatePhaseMeaning(phase));
 }
 
 /**
@@ -109,7 +109,7 @@ struct EconomicClimateWindow : Window {
 				/* The tallest of all phases, so the window keeps its size as phases change. */
 				int height = GetStringHeight(GetString(STR_CLIMATE_WINDOW_CYCLE_OFF), width);
 				for (ClimatePhase phase = ClimatePhase::Recovery; phase < ClimatePhase::End; phase = static_cast<ClimatePhase>(to_underlying(phase) + 1)) {
-					height = std::max(height, GetStringHeight(GetString(STR_CLIMATE_WINDOW_PHASE, GetClimatePhaseName(phase), GetClimatePhaseMeaning(phase)), width));
+					height = std::max(height, GetStringHeight(GetString(STR_CLIMATE_WINDOW_PHASE, GetClimatePhaseNameString(phase), GetClimatePhaseMeaning(phase)), width));
 				}
 				size.height = std::max<uint>(size.height, height);
 				break;

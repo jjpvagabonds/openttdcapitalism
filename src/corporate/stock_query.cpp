@@ -447,6 +447,7 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::CourtOrder: return STR_ERROR_INSOLVENCY_COURT_ORDER;
 		case StockRefusal::TradingSuspended: return STR_ERROR_INSOLVENCY_TRADING_SUSPENDED;
 		case StockRefusal::TenderOpen: return STR_ERROR_STOCK_TENDER_OPEN;
+		case StockRefusal::MergerInArrears: return STR_ERROR_STOCK_MERGER_IN_ARREARS;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -486,6 +487,7 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_STOCK);
 		case StockRefusal::TradingSuspended: return GetString(STR_INSOLVENCY_REFUSAL_TRADING_SUSPENDED);
 		case StockRefusal::TenderOpen: return GetString(STR_STOCK_REFUSAL_TENDER_OPEN);
+		case StockRefusal::MergerInArrears: return GetString(STR_STOCK_REFUSAL_MERGER_IN_ARREARS);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }

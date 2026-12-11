@@ -69,7 +69,7 @@ CommandCost CmdIncreaseLoan(DoCommandFlags flags, LoanCommand cmd, Money amount)
 		c->money        += loan;
 		c->current_loan += loan;
 		InvalidateCompanyWindows(c);
-		CorporateOnLoanChanged(c->index); // MAGNATE: the banking windows show this loan as the Crown Savings Bank's
+		CorporateOnLoanChanged(c->index, loan); // MAGNATE: this is the Crown Savings Bank's loan: a draw is reviewed as borrowing, the banking windows show it
 	}
 
 	return CommandCost(EXPENSES_OTHER);
@@ -114,7 +114,7 @@ CommandCost CmdDecreaseLoan(DoCommandFlags flags, LoanCommand cmd, Money amount)
 		c->money        -= loan;
 		c->current_loan -= loan;
 		InvalidateCompanyWindows(c);
-		CorporateOnLoanChanged(c->index); // MAGNATE: the banking windows show this loan as the Crown Savings Bank's
+		CorporateOnLoanChanged(c->index, -loan); // MAGNATE: this is the Crown Savings Bank's loan: the banking windows show it
 	}
 	return CommandCost();
 }

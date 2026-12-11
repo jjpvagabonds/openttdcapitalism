@@ -62,14 +62,37 @@ TEST_CASE("Company loans - rates, terms and what a loan is worth to its lender",
 	CHECK_FALSE(IsCompanyLoanTermAllowed(COMPANY_LOAN_MAX_TERM_MONTHS + 1));
 
 	/* Never more than face value; the worse the borrower, the less it is worth; collateral backs it. */
-	CHECK(GetCompanyLoanValue(100'000, CreditGrade::AAA, 0) == 100'000);
-	CHECK(GetCompanyLoanValue(100'000, CreditGrade::BB, 0) == 95'000);
-	CHECK(GetCompanyLoanValue(100'000, CreditGrade::D, 0) == 25'000);
-	CHECK(GetCompanyLoanValue(100'000, CreditGrade::D, 60'000) == 60'000);
-	CHECK(GetCompanyLoanValue(100'000, CreditGrade::D, 500'000) == 100'000);
-	CHECK(GetCompanyLoanValue(0, CreditGrade::AAA, 500'000) == 0);
+	auto value = [](Money owed, CreditGrade grade, Money collateral, int64_t leverage = 0) {
+		return GetCompanyLoanValue(owed, GetCompanyLoanRecovery(grade, leverage), collateral);
+	};
+	CHECK(value(100'000, CreditGrade::AAA, 0) == 100'000);
+	CHECK(value(100'000, CreditGrade::BB, 0) == 95'000);
+	CHECK(value(100'000, CreditGrade::D, 0) == 25'000);
+	CHECK(value(100'000, CreditGrade::D, 60'000) == 60'000);
+	CHECK(value(100'000, CreditGrade::D, 500'000) == 100'000);
+	CHECK(value(0, CreditGrade::AAA, 500'000) == 0);
 	for (size_t g = 1; g < CREDIT_GRADE_COUNT; g++) {
-		CHECK(GetCompanyLoanValue(100'000, static_cast<CreditGrade>(g), 0) <= GetCompanyLoanValue(100'000, static_cast<CreditGrade>(g - 1), 0));
+		CHECK(value(100'000, static_cast<CreditGrade>(g), 0) <= value(100'000, static_cast<CreditGrade>(g - 1), 0));
+	}
+
+	/* A loan is worth what the borrower can pay (M2 review): whatever its grade (a newcomer is BB by assumption),
+	 * a borrower that owes more than it owns pays its lenders at most what its assets cover. */
+	CHECK(GetCompanyLoanRecovery(CreditGrade::AAA, 0) == BASIS_POINTS_FULL); // no net debt
+	CHECK(GetCompanyLoanRecovery(CreditGrade::AAA, 10'000) == BASIS_POINTS_FULL); // debt as large as the assets: covered
+	CHECK(GetCompanyLoanRecovery(CreditGrade::BB, 12'500) == BasisPoints{8'000}); // owes 125 % of what it owns: 80 %
+	CHECK(GetCompanyLoanRecovery(CreditGrade::BB, 10'400) == BasisPoints{9'500}); // the grade's 95 % is less than the 96 % covered
+	CHECK(GetCompanyLoanRecovery(CreditGrade::BB, CREDIT_LEVERAGE_UNBACKED) == BasisPoints{1'000}); // debt without assets
+	CHECK(value(100'000, CreditGrade::BB, 0, 20'000) == 50'000);
+	CHECK(value(100'000, CreditGrade::BB, 60'000, 20'000) == 60'000); // collateral still backs it
+	/* Monotone: more leverage never makes a loan worth more, at every grade. */
+	for (size_t g = 0; g < CREDIT_GRADE_COUNT; g++) {
+		BasisPoints previous = BASIS_POINTS_FULL;
+		for (int64_t leverage = 0; leverage <= CREDIT_LEVERAGE_UNBACKED; leverage += 2'500) {
+			const BasisPoints recovery = GetCompanyLoanRecovery(static_cast<CreditGrade>(g), leverage);
+			CHECK(recovery <= previous);
+			CHECK(recovery >= BASIS_POINTS_NONE);
+			previous = recovery;
+		}
 	}
 }
 

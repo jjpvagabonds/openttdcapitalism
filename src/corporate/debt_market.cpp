@@ -185,8 +185,22 @@ bool DebtMarket::IsInArrears(CompanyID company, const CreditMarket &banks) const
  */
 Money DebtMarket::GetLoanValue(const CompanyLoan &loan, const CreditMarket &banks, const PledgeAssets &assets) const
 {
-	const CreditGrade grade = banks.HasCompany(loan.borrower) ? banks.Get(loan.borrower).record.grade : CreditGrade::D;
-	return GetCompanyLoanValue(loan.principal, grade, GetAuctionReserve(this->GetCollateralValue(LoanDebt(loan), assets)));
+	return GetCompanyLoanValue(loan.principal, GetDebtorRecovery(loan.borrower, banks), GetAuctionReserve(this->GetCollateralValue(LoanDebt(loan), assets)));
+}
+
+/**
+ * Get the share of an unsecured claim on a company its creditors count on recovering
+ * (GetCompanyLoanRecovery()): its grade and its leverage at its last review. Stored figures only, so
+ * valuing one company's receivables never values another company's (no recursion through loans in a circle).
+ * @param debtor The debtor.
+ * @param banks The credit market.
+ * @return The recovery; a D grade's for a company the banks do not know.
+ */
+BasisPoints DebtMarket::GetDebtorRecovery(CompanyID debtor, const CreditMarket &banks)
+{
+	if (!banks.HasCompany(debtor)) return GetCompanyLoanRecovery(CreditGrade::D, CREDIT_LEVERAGE_UNBACKED);
+	const CreditRecord &record = banks.Get(debtor).record;
+	return GetCompanyLoanRecovery(record.grade, record.values[to_underlying(CreditComponent::Leverage)]);
 }
 
 /**
@@ -206,9 +220,9 @@ Money DebtMarket::GetReceivablesValue(CompanyID lender, const CreditMarket &bank
 		if (loan.lender == lender) value += this->GetLoanValue(loan, banks, assets);
 	}
 	for (const RestructuredLoan &loan : this->restructured.loans) {
-		const CreditGrade grade = banks.HasCompany(loan.debtor) ? banks.Get(loan.debtor).record.grade : CreditGrade::D;
+		const BasisPoints recovery = GetDebtorRecovery(loan.debtor, banks);
 		for (const RestructuredShare &share : loan.shares) {
-			if (share.creditor.kind == CreditorKind::Company && share.creditor.company == lender) value += GetCompanyLoanValue(share.principal, grade, 0);
+			if (share.creditor.kind == CreditorKind::Company && share.creditor.company == lender) value += GetCompanyLoanValue(share.principal, recovery, 0);
 		}
 	}
 	return value;
@@ -800,7 +814,7 @@ LienQuote DebtMarket::QuotePledge(CompanyID company, Lender lender, const AssetR
 		quote.refusal = DebtRefusal::CourtOrder;
 		return quote;
 	}
-	if (!IsValidLender(lender) || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE) {
+	if (!TakesPledges(lender)) {
 		quote.refusal = DebtRefusal::NoPledgesTaken;
 		return quote;
 	}
@@ -1308,8 +1322,7 @@ void DebtMarket::SellReceivables(CompanyID lender, const CreditMarket &banks, co
 	}
 	for (const auto &[id, owed] : this->restructured.SellCreditor(lender)) {
 		const RestructuredLoan *loan = this->restructured.Find(id);
-		const CreditGrade grade = loan != nullptr && banks.HasCompany(loan->debtor) ? banks.Get(loan->debtor).record.grade : CreditGrade::D;
-		const Money price = GetCompanyLoanValue(owed, grade, 0);
+		const Money price = GetCompanyLoanValue(owed, GetDebtorRecovery(loan != nullptr ? loan->debtor : CompanyID::Invalid(), banks), 0);
 		AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, -price);
 		AddDebtFlow(settlement, DebtParty::Company, lender, LedgerCategory::Liquidation, price);
 		AddDebtEvent(settlement, {DebtEventKind::LoanSold, lender, CompanyID::Invalid(), Lender::End, id, price, {}});
@@ -1406,9 +1419,13 @@ DebtSettlement DebtMarket::RepayRestructured(CompanyID company, uint32_t loan, M
  * @param banks The credit market.
  * @param env The game.
  * @param context The date.
+ * @param committed When several auctions close in one settlement that is applied only afterwards (the
+ *                  court's), what each company has already won in it: its cash counts less that much, so
+ *                  nobody wins two lots with the cash for one (M2 engineering review). The winner's price
+ *                  is added. Nullptr when every settlement is applied before the next auction closes.
  * @return The settlement.
  */
-DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context)
+DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const DebtEnvironment &env, const CreditContext &context, CompanyMoney *committed)
 {
 	DebtSettlement settlement;
 	if (this->auctions.Find(id) == nullptr) return settlement;
@@ -1426,7 +1443,8 @@ DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const 
 	Money price = auction.reserve;
 	for (const AuctionBid &bid : RankAuctionBids(auction.bids)) {
 		if (!env.IsCompany(bid.bidder) || AuctionHouse::IsExcluded(auction, bid.bidder) || !asset_class->MayHold(bid.bidder, auction.asset)) continue;
-		if (bid.amount < auction.reserve || this->IsInArrears(bid.bidder, banks) || env.GetAvailableCash(bid.bidder) < bid.amount) continue;
+		const Money cash = env.GetAvailableCash(bid.bidder) - (committed != nullptr ? (*committed)[bid.bidder] : Money{0});
+		if (bid.amount < auction.reserve || this->IsInArrears(bid.bidder, banks) || cash < bid.amount) continue;
 		winner = bid.bidder;
 		price = bid.amount;
 		break;
@@ -1435,6 +1453,7 @@ DebtSettlement DebtMarket::CloseAuction(uint32_t id, CreditMarket &banks, const 
 	this->auctions.RecordResult(auction, winner, outcome.price, false, context.today);
 	if (winner != CompanyID::Invalid()) {
 		AddDebtFlow(settlement, DebtParty::Company, winner, LedgerCategory::Auctions, -outcome.price);
+		if (committed != nullptr) (*committed)[winner] += outcome.price;
 	} else {
 		AddDebtFlow(settlement, DebtParty::Public, CompanyID::Invalid(), LedgerCategory::End, -outcome.price);
 	}
@@ -1521,7 +1540,7 @@ DebtSettlement DebtMarket::SettleBoughtOutShares(CompanyID issuer, SharePrice pr
  */
 uint32_t DebtMarket::PledgeAcquired(CompanyID company, Lender lender, const AssetRef &asset, const CreditContext &context, DebtSettlement &settlement)
 {
-	if (!IsValidLender(lender) || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE || asset.quantity <= 0) return 0;
+	if (!TakesPledges(lender) || asset.quantity <= 0) return 0;
 	const uint32_t id = this->liens.Add(company, {CreditorKind::Bank, lender, CompanyID::Invalid()}, {DebtKind::BankLoan, company, lender, 0}, asset, context.today);
 	AddDebtEvent(settlement, {DebtEventKind::Pledged, company, CompanyID::Invalid(), lender, id, 0, asset});
 	return id;
@@ -1593,7 +1612,7 @@ DebtSettlement DebtMarket::ReleaseMergerPledges(CompanyID acquirer, CompanyID ta
 	if (terms.refusal != DebtRefusal::None) return settlement;
 	for (Lender lender = Lender::CrownSavings; lender != Lender::End; lender = static_cast<Lender>(to_underlying(lender) + 1)) {
 		const Money amount = terms.repayments[to_underlying(lender)];
-		if (amount <= 0 || GetLenderProfile(lender).collateral_advance <= BASIS_POINTS_NONE) continue;
+		if (amount <= 0 || !TakesPledges(lender)) continue;
 		this->Recover({{DebtKind::BankLoan, acquirer, lender, 0}, {CreditorKind::Bank, lender, CompanyID::Invalid()}}, amount, banks, settlement);
 	}
 	for (uint32_t id : terms.liens) {

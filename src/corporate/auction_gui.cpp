@@ -144,18 +144,22 @@ struct AuctionsWindow : Window {
 	void BuildLots()
 	{
 		this->lot_table = {};
+		/* A spectator bids nothing: no column of its bids. */
+		const bool bidder = Company::IsValidID(this->viewer);
 		this->lot_table.headers = {GetString(STR_AUCTIONS_COLUMN_LOT), GetString(STR_AUCTIONS_COLUMN_SELLER), GetString(STR_AUCTIONS_COLUMN_RESERVE), GetString(STR_AUCTIONS_COLUMN_VALUE),
-				GetString(STR_AUCTIONS_COLUMN_CLOSES), GetString(STR_AUCTIONS_COLUMN_BIDS), GetString(STR_AUCTIONS_COLUMN_YOUR_BID)};
+				GetString(STR_AUCTIONS_COLUMN_CLOSES), GetString(STR_AUCTIONS_COLUMN_BIDS)};
+		if (bidder) this->lot_table.headers.push_back(GetString(STR_AUCTIONS_COLUMN_YOUR_BID));
 		for (const AuctionInfo &info : this->lots) {
-			this->lot_table.AddRow({
+			std::vector<CorporateCell> row{
 				{GetString(STR_AUCTIONS_LOT, GetLotText(info.asset), GetCorporatePercentString(info.stake)), TC_GOLD},
 				{GetCorporateCompanyName(info.seller)},
 				{GetCorporateMoneyString(info.reserve)},
 				{GetCorporateMoneyString(info.value_now)},
 				{GetCorporateDateString(info.closes)},
 				{GetString(STR_JUST_INT, static_cast<uint>(info.bids))},
-				{info.own_bid > 0 ? GetCorporateMoneyString(info.own_bid) : GetCorporateNotApplicableString(), info.own_bid > 0 ? TC_GREEN : TC_WHITE},
-			});
+			};
+			if (bidder) row.push_back({info.own_bid > 0 ? GetCorporateMoneyString(info.own_bid) : GetCorporateNotApplicableString(), info.own_bid > 0 ? TC_GREEN : TC_WHITE});
+			this->lot_table.AddRow(std::move(row));
 		}
 		this->lot_details.blocks.clear();
 		this->bid_refusal.clear();

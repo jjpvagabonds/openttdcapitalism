@@ -708,6 +708,7 @@ public:
 struct SlCreditComponentEntry {
 	int64_t value = 0; ///< The measure.
 	int16_t points = 0; ///< The points.
+	CreditMeasure measure = CreditMeasure::Measured; ///< Whether it was measured; savegames from before the M2 review lack it (Measured, as they were shown).
 };
 
 /** The component being saved or loaded. */
@@ -720,6 +721,7 @@ public:
 	static inline const SaveLoad description[] = {
 		SLEG_VAR("value", _sl_credit_component.value, SLE_INT64),
 		SLEG_VAR("points", _sl_credit_component.points, SLE_INT16),
+		SLEG_VAR("measure", _sl_credit_component.measure, SLE_UINT8),
 	};
 	static inline const SaveLoadCompatTable compat_description = {}; ///< No pre-table savegames contain this chunk.
 
@@ -727,7 +729,7 @@ public:
 	{
 		SlSetStructListLength(CREDIT_COMPONENT_COUNT);
 		for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) {
-			_sl_credit_component = {credit->record.values[i], credit->record.points[i]};
+			_sl_credit_component = {credit->record.values[i], credit->record.points[i], credit->record.measures[i]};
 			SlObject(nullptr, this->GetDescription());
 		}
 	}
@@ -739,8 +741,10 @@ public:
 			_sl_credit_component = {};
 			SlObject(nullptr, this->GetLoadDescription());
 			if (i >= CREDIT_COMPONENT_COUNT) continue;
+			if (to_underlying(_sl_credit_component.measure) >= to_underlying(CreditMeasure::End)) SlErrorCorrupt("Invalid credit measure");
 			credit->record.values[i] = _sl_credit_component.value;
 			credit->record.points[i] = _sl_credit_component.points;
+			credit->record.measures[i] = _sl_credit_component.measure;
 		}
 	}
 };

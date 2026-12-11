@@ -434,6 +434,7 @@ static void StepCompany(CompanyID company, const CreditContext &context)
 			if (last_month) WarnScriptsOfTrouble(company);
 			if (credit.in_arrears) AdviseInsolvencyDeadline(company);
 			if (!credit.in_arrears && _insolvency_court.Get(company).stage == InsolvencyStage::Probation) AdviseInsolvencyDistress(company);
+			AdviseRestructuredHolidayEnd(company);
 			return;
 
 		case InsolvencyStage::Liquidation:

@@ -84,6 +84,7 @@ bool CorporateOwnsEconomyFluctuations()
 void CorporateOnCompanyCreated(CompanyID company)
 {
 	Debug(corporate, 1, "Company {} founded", company);
+	InvalidateStockVehicleValues();
 	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
 		if (subsystem->company_created != nullptr) subsystem->company_created(company);
 	}
@@ -92,6 +93,8 @@ void CorporateOnCompanyCreated(CompanyID company)
 void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer)
 {
 	Debug(corporate, 1, "Company {} merges into company {}", absorbed, acquirer);
+	/* The absorbed company's vehicles change owner after this hook; the removed hook follows the transfer. */
+	InvalidateStockVehicleValues();
 	/* Every subsystem's state is intact while the price of a purchase outside the exchange is paid out. */
 	if (IsStockCompanyRegistered(absorbed)) {
 		for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
@@ -106,6 +109,8 @@ void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer)
 void CorporateOnCompanyRemoved(CompanyID company)
 {
 	Debug(corporate, 1, "Company {} removed", company);
+	/* Its vehicles were transferred or deleted just before. */
+	InvalidateStockVehicleValues();
 	for (auto it = std::rbegin(_corporate_subsystems); it != std::rend(_corporate_subsystems); ++it) {
 		if ((*it)->company_removed != nullptr) (*it)->company_removed(company);
 	}
@@ -114,6 +119,7 @@ void CorporateOnCompanyRemoved(CompanyID company)
 void CorporateOnCompanyDissolving(CompanyID company)
 {
 	Debug(corporate, 1, "Company {} is wound up", company);
+	InvalidateStockVehicleValues();
 	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
 		if (subsystem->company_dissolving != nullptr) subsystem->company_dissolving(company);
 	}
@@ -176,10 +182,11 @@ void CorporateShowBalanceSheet(CompanyID company)
 	if (CorporateHasBalanceSheet()) ShowBalanceSheetWindow(company);
 }
 
-void CorporateOnLoanChanged(CompanyID company)
+void CorporateOnLoanChanged(CompanyID company, Money change)
 {
-	/* Display only: the windows query the loan again. */
-	if (Company::IsValidID(company)) InvalidateCreditWindows(CI_CHANGED);
+	if (!Company::IsValidID(company)) return;
+	if (change > 0) ReviewCrownBorrowing(company);
+	InvalidateCompanyCreditWindows(company);
 }
 
 bool CorporateBlocksHostileTakeover()
@@ -282,7 +289,15 @@ static void DispatchPeriodic(CorporateSubsystem::Callback CorporateSubsystem::*c
 {
 	if (!_settings_game.corporate.enabled) return;
 	Debug(corporate, 5, "Economy {}", period);
-	DispatchToSubsystems(callback);
+	/* Level 3 times the work (wall-clock time in the log only, never in the game state). */
+	const bool timed = _debug_corporate_level >= 3;
+	const auto started = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+	{
+		/* One walk over the vehicles serves the whole period's work. */
+		const StockVehicleValueScope vehicle_values;
+		DispatchToSubsystems(callback);
+	}
+	if (timed) Debug(corporate, 3, "Economy {} took {} us", period, std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
 }
 
 /*

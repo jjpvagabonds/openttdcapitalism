@@ -219,6 +219,9 @@ std::vector<CompanyForSale> GetCompaniesForSale(CompanyID viewer)
 			sale.refusal = STR_ERROR_INSOLVENCY_NOT_ASKED;
 		} else if (StringID refusal = GetCompanyPurchaseRefusal(viewer); refusal != INVALID_STRING_ID) {
 			sale.refusal = refusal;
+		} else if (!CheckTakeoverVehicleLimit(viewer, c->index)) {
+			/* Upstream's sale never asks a buyer the vehicles would take over a limit: say so, not "not asked yet". */
+			sale.refusal = STR_ERROR_TOO_MANY_VEHICLES_IN_GAME;
 		} else if (!sale.asked) {
 			sale.refusal = STR_ERROR_INSOLVENCY_NOT_ASKED;
 		}
@@ -390,16 +393,6 @@ InsolvencyActionQuote QuoteInsolvencyAction(CompanyID company, InsolvencyAction 
 			break;
 	}
 	return quote;
-}
-
-/**
- * Check whether a company is in liquidation.
- * @param company The company.
- * @return True while the court winds it up.
- */
-bool IsCompanyInLiquidation(CompanyID company)
-{
-	return IsCourtCompany(company) && _insolvency_court.Get(company).stage == InsolvencyStage::Liquidation;
 }
 
 /**

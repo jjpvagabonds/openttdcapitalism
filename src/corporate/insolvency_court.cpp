@@ -388,14 +388,23 @@ RestructuringInputs InsolvencyCourt::MakeInputs(CompanyID company, const std::ve
 	inputs.cash = std::max<Money>(cash, 0);
 	inputs.cash_reserve = GetCashReserve(accounts.quarterly_costs);
 	inputs.equity = this->GetEquity(company, models, env) + extra_equity;
-	const Money ebit = GetCreditEarnings(models.banks.GetBalanceSheet(company, accounts)).ebit;
-	inputs.annual_capacity = ApplyBasisPoints(std::max<Money>(ebit, 0), INSOLVENCY_SERVICE_SHARE, Rounding::Down);
+	const CreditEarnings earnings = GetCreditEarnings(models.banks.GetBalanceSheet(company, accounts));
+	inputs.annual_capacity = ApplyBasisPoints(std::max<Money>(earnings.ebit, 0), INSOLVENCY_SERVICE_SHARE, Rounding::Down);
 	inputs.term_rate = BasisPoints{context.base_rate.base() + INSOLVENCY_TERM_LOAN_MARGIN.base()};
 	if (models.stock.HasCompany(company)) {
 		const StockIssuer &issuer = models.stock.Get(company);
 		inputs.total_shares = issuer.total_shares;
 		inputs.founder_shares = issuer.founder_shares;
 		inputs.listed = issuer.listed;
+		/* The company as it will be (PlanRestructuring() prices the new shares on it): the claims' interest
+		 * ends and the probation's first grade replaces the grade of the default. */
+		CompanyFundamentals fundamentals = env.GetFundamentals(company);
+		const Valuation before = models.stock.Value(company, fundamentals, env.GetMarketMultiple());
+		fundamentals.credit_adjustment = GetCreditValuationAdjustment(INSOLVENCY_PROBATION_CEILINGS[0]);
+		inputs.annual_earnings = before.annual_earnings;
+		inputs.annual_interest = std::max<Money>(earnings.interest_paid, 0);
+		inputs.multiple_before = before.multiple;
+		inputs.multiple_after = models.stock.Value(company, fundamentals, env.GetMarketMultiple()).multiple;
 	}
 	inputs.exchange_open = env.IsExchangeOpen() && models.stock.HasCompany(company);
 	return inputs;
@@ -555,7 +564,9 @@ void InsolvencyCourt::CloseAuctionsOf(CompanyID company, const InsolvencyModels 
 	for (const Auction &auction : models.debt.auctions.auctions) {
 		if (auction.seller == company) ids.push_back(auction.id);
 	}
-	for (uint32_t id : ids) AppendDebtSettlement(settlement.debt, models.debt.CloseAuction(id, models.banks, env, context));
+	/* The settlement is applied afterwards: a winner's cash must not pay for two lots. */
+	CompanyMoney committed{};
+	for (uint32_t id : ids) AppendDebtSettlement(settlement.debt, models.debt.CloseAuction(id, models.banks, env, context, &committed));
 }
 
 /**
@@ -711,6 +722,10 @@ InsolvencySettlement InsolvencyCourt::Settle(CompanyID company, const Insolvency
 		inputs.equity = filed->inputs.equity;
 		inputs.annual_capacity = filed->inputs.annual_capacity;
 		inputs.term_rate = filed->inputs.term_rate;
+		inputs.annual_earnings = filed->inputs.annual_earnings;
+		inputs.annual_interest = filed->inputs.annual_interest;
+		inputs.multiple_before = filed->inputs.multiple_before;
+		inputs.multiple_after = filed->inputs.multiple_after;
 	}
 	const RestructuringPlan plan = PlanRestructuring(inputs);
 

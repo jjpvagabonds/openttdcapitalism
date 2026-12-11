@@ -22,6 +22,7 @@
 #include "../corporate/finance_director_calc.h"
 #include "../corporate/insolvency_calc.h"
 #include "../corporate/restructured_loan_calc.h"
+#include "../corporate/stock_calc.h"
 #include "../core/random_func.hpp"
 
 #include "../safeguards.h"
@@ -162,6 +163,64 @@ TEST_CASE("Insolvency - an insolvent company's creditors take the company but th
 	CHECK(plan.creditor_stake == BasisPoints{9'000});
 	CHECK(plan.new_shares == ShareCount{180'000});
 	CHECK(plan.founder_stake_after == BasisPoints{500});
+}
+
+TEST_CASE("Insolvency - the new shares are priced on the company as it will be after the settlement", "[corporate]")
+{
+	/* As above (equity -200k, owed 300k senior and 200k junior), but the trailing earnings of 50k carry 100k of the
+	 * claims' interest and the default's grade (multiple 4x); afterwards the interest is gone (no term loan) and the
+	 * probation's grade applies (7x). Priced on the company before, the creditors took 90 % and wrote off 230k, and
+	 * the old shareholders' floor was worth several times its 10 % once the market saw the company as it is (M2 review). */
+	RestructuringInputs inputs = MakeCourtInputs(-200'000, {{DebtSeniority::Senior, 300'000}, {DebtSeniority::Junior, 200'000}});
+	inputs.annual_earnings = 50'000;
+	inputs.annual_interest = 100'000;
+	inputs.multiple_before = BasisPoints{40'000};
+	inputs.multiple_after = BasisPoints{70'000};
+	const Money revaluation = GetEarningsValue(150'000, BasisPoints{70'000}) - GetEarningsValue(50'000, BasisPoints{40'000});
+	REQUIRE(revaluation > 0);
+	CHECK(GetRestructuringRevaluation(inputs, 0) == revaluation);
+
+	const RestructuringPlan plan = PlanRestructuring(inputs);
+	CheckPlanConserves(inputs, plan);
+	CHECK(plan.revaluation == revaluation);
+	CHECK(plan.equity_after == -200'000 + 500'000 + revaluation);
+	REQUIRE(plan.equity_after >= 500'000);
+	/* The company as it will be is worth more than everything cancelled: nobody loses, the creditors take shares worth their claims. */
+	CHECK(plan.written_off == 0);
+	CHECK(plan.converted == 500'000);
+	/* At the value afterwards the creditors' shares are worth what they were owed (to a share), and no more. */
+	const int64_t after = 20'000 + plan.new_shares.base();
+	const Money creditors_worth = MulDivSaturating(static_cast<int64_t>(plan.equity_after), plan.new_shares.base(), after, Rounding::Down);
+	const Money one_share = MulDivSaturating(static_cast<int64_t>(plan.equity_after), 1, after, Rounding::Up);
+	CHECK(creditors_worth >= 500'000);
+	CHECK(creditors_worth <= 500'000 + one_share);
+
+	/* The same company priced as before the settlement: the old pricing, kept for a company the exchange does not value. */
+	RestructuringInputs stale = inputs;
+	stale.annual_interest = 0;
+	stale.multiple_after = stale.multiple_before;
+	const RestructuringPlan old = PlanRestructuring(stale);
+	CheckPlanConserves(stale, old);
+	CHECK(old.revaluation == 0);
+	CHECK(old.written_off == 230'000);
+	CHECK(plan.founder_stake_after > old.founder_stake_after);
+
+	/* The restructured loan's own interest counts against the company afterwards; a worse grade afterwards lowers the value. */
+	CHECK(GetRestructuringRevaluation(inputs, 100'000) < GetRestructuringRevaluation(inputs, 0));
+	RestructuringInputs downgraded = inputs;
+	downgraded.annual_interest = 0;
+	downgraded.multiple_after = BasisPoints{30'000};
+	CHECK(GetRestructuringRevaluation(downgraded, 0) < 0);
+	/* More of the old interest ended never costs the old shareholders. */
+	BasisPoints previous{0};
+	for (Money interest = 0; interest <= 200'000; interest += 25'000) {
+		RestructuringInputs varied = inputs;
+		varied.annual_interest = interest;
+		const RestructuringPlan p = PlanRestructuring(varied);
+		CheckPlanConserves(varied, p);
+		CHECK(p.founder_stake_after >= previous);
+		previous = p.founder_stake_after;
+	}
 }
 
 TEST_CASE("Insolvency - a worthless company's shares go to its most senior creditors, the old shareholders keep the floor", "[corporate]")

@@ -238,7 +238,7 @@ static bool ParseTenderFinancing(std::span<std::string_view> argv, size_t index,
 		TenderRequest probe = request;
 		probe.borrow = 0;
 		const TenderQuote quote = QuoteTenderAction(company, probe);
-		request.borrow = std::min(quote.borrow_limit, quote.escrow_added);
+		request.borrow = quote.GetMostBorrowed();
 		return true;
 	}
 	request.borrow = ParseInteger<int64_t>(argv[index + 1]).value_or(0);

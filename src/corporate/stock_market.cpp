@@ -777,6 +777,7 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 	if (!this->HasCompany(request.acquirer) || !this->HasCompany(request.target)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 	if (request.acquirer == request.target) return StockQuote::Refused(StockRefusal::OwnShares);
 	if (request.acquirer_court != CourtRestriction::None) return StockQuote::Refused(StockRefusal::CourtOrder);
+	if (request.acquirer_in_arrears) return StockQuote::Refused(StockRefusal::MergerInArrears);
 	if (request.target_suspended) return StockQuote::Refused(StockRefusal::TradingSuspended);
 	if (request.target_in_tender) return StockQuote::Refused(StockRefusal::TenderOpen);
 	const StockIssuer &target = this->Get(request.target);
@@ -1053,6 +1054,17 @@ void StockMarket::ShiftQuarter()
 void StockMarket::RetainQuarterProfit(CompanyID company, Money profit)
 {
 	this->GetMutable(company).retained_earnings += profit;
+}
+
+/**
+ * Charge a loss the ledger books as capital to a company's retained earnings at once: the money left
+ * the company for good (a fee, a premium, a penalty), so dividends must not pay it out as profit.
+ * @param company The company; must be registered.
+ * @param loss The loss; zero or more.
+ */
+void StockMarket::ChargeRetainedEarnings(CompanyID company, Money loss)
+{
+	this->GetMutable(company).retained_earnings -= std::max<Money>(loss, 0);
 }
 
 /**

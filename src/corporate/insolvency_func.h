@@ -170,7 +170,6 @@ std::string_view GetInsolvencyRefusalName(InsolvencyRefusal refusal);
 std::string_view GetInsolvencyRungName(InsolvencyRung rung);
 
 /* For the other systems of the corporate layer. */
-bool IsCompanyInLiquidation(CompanyID company);
 void RecordFounderDividend(CompanyID company, Money amount);
 StringID GetCompanyPurchaseRefusal(CompanyID buyer);
 Money GetCompanyPurchasePrice(CompanyID company, CompanyID buyer);

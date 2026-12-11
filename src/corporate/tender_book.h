@@ -29,6 +29,7 @@
 #define TENDER_BOOK_H
 
 #include "debt_market.h"
+#include "stock_market.h"
 #include "tender_calc.h"
 
 /** The models a tender offer acts on. */

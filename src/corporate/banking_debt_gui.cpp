@@ -135,7 +135,7 @@ void BuildBankPanel(BankingView &view)
 	row(STR_BANKING_BANK_COVENANT_GRADE, [](const BankFacilityTerms &t) { return CorporateCell{GetGradeCovenantText(t.covenants), t.covenants.applies && t.covenants.grade_headroom < 0 ? TC_RED : TC_WHITE}; }, true);
 	row(STR_BANKING_BANK_COVENANT_LEVERAGE, [](const BankFacilityTerms &t) {
 		const BankCovenantStatus &c = t.covenants;
-		return CorporateCell{GetLeverageCovenantText(c), c.applies && c.max_leverage > 0 && c.debt_headroom <= 0 ? TC_RED : TC_WHITE};
+		return CorporateCell{GetLeverageCovenantText(c), c.applies && c.max_leverage > 0 && c.leverage > c.max_leverage ? TC_RED : TC_WHITE};
 	});
 	row(STR_BANKING_BANK_REVIEW, [&](const BankFacilityTerms &t) { return CorporateCell{t.review_months > 0 ? GetCorporateDateString(t.review_date) : na}; });
 	row(STR_BANKING_BANK_NOTICE, [](const BankFacilityTerms &t) { return CorporateCell{GetNoticeText(t), t.called || t.due > 0 ? TC_ORANGE : TC_WHITE}; });

@@ -26,6 +26,7 @@
 #include "../corporate/corporate_hooks.h"
 #include "../corporate/corporate_save_version.h"
 #include "../corporate/debt_base.h"
+#include "../corporate/finance_director_shell.h"
 #include "../corporate/insolvency_base.h"
 #include "../corporate/insolvency_cmd.h"
 #include "../corporate/insolvency_court.h"
@@ -184,6 +185,30 @@ TEST_CASE("Insolvency shell - the court pays out exactly what upstream's purchas
 
 	delete other;
 	delete asked;
+	delete target;
+}
+
+TEST_CASE("Insolvency shell - a finance director buys a company for sale only with the cash for it", "[corporate]")
+{
+	/* A player's purchase is checked against its cash by the command framework; a director's, executed in the
+	 * game loop, was not: a refused draw for the deal left the buyer overdrawn by the price (M2 engineering review). */
+	CourtShellBackup backup;
+	AutoRestoreBackup local_company(_local_company, COMPANY_SPECTATOR);
+	REQUIRE(Company::CanAllocateItem(2));
+	Company *target = FoundCourtTestCompany(100'000, 20'000);
+	Company *buyer = FoundCourtTestCompany(5'000'000, 100'000);
+	InsolvencyRecord &record = _insolvency_court.records.Get(target->index);
+	record.stage = InsolvencyStage::Liquidation;
+	record.phase = LiquidationPhase::Sale;
+	record.sale_price = 1'000'000;
+	target->bankrupt_value = 1'000'000;
+	target->bankrupt_asked = CompanyMask{}.Set(target->index).Set(buyer->index);
+	const DirectorAction buy{DirectorActionKind::BuyCompany, DirectorReason::BuyCompanyForSale, target->index};
+	CHECK(GetDirectorActionRefusal(buyer->index, buy).empty());
+	buyer->money = 999'999;
+	CHECK(GetDirectorActionRefusal(buyer->index, buy) == "not enough cash");
+
+	delete buyer;
 	delete target;
 }
 

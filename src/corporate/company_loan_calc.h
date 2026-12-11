@@ -15,7 +15,8 @@
 
 bool IsCompanyLoanRateAllowed(BasisPoints rate, BasisPoints base_rate);
 bool IsCompanyLoanTermAllowed(uint16_t term_months);
-Money GetCompanyLoanValue(Money owed, CreditGrade borrower_grade, Money collateral_recovery);
+BasisPoints GetCompanyLoanRecovery(CreditGrade borrower_grade, int64_t borrower_leverage);
+Money GetCompanyLoanValue(Money owed, BasisPoints recovery, Money collateral_recovery);
 Money GetCompanyLoanCollateralRecovery(Money collateral_value, Money owed, bool keep_collateral);
 Money GetCompanyLoanInterestOverTerm(Money principal, BasisPoints rate, uint16_t term_months);
 

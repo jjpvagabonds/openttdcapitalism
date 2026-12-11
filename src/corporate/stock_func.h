@@ -157,6 +157,20 @@ Money GetStockHoldingsFairValue(CompanyID holder);
 std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals);
 const PledgeableAssetClass &GetShareAssets();
 void TransferStockShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
+void ChargeStockRetainedEarnings(CompanyID company, Money loss);
+void InvalidateStockVehicleValues();
+
+/**
+ * While one lives, game logic takes every company's vehicle value from a single walk over the vehicles
+ * (StockQueryBasis::Now): the corporate layer's periodic work opens one around all of its subsystems'
+ * callbacks. See stock.cpp.
+ */
+struct StockVehicleValueScope {
+	StockVehicleValueScope();
+	~StockVehicleValueScope();
+	StockVehicleValueScope(const StockVehicleValueScope &) = delete;
+	StockVehicleValueScope &operator=(const StockVehicleValueScope &) = delete;
+};
 std::span<const RetiredFounder> GetRetiredFounders();
 std::string GetRetiredFounderName(const RetiredFounder &founder);
 std::string GetRetiredCompanyName(const RetiredFounder &founder);

@@ -57,6 +57,7 @@ void RegisterInsolvencyConsoleCommands();
 void AnnounceInsolvencyEvent(const InsolvencyEvent &event);
 void AdviseInsolvencyDeadline(CompanyID company);
 void AdviseInsolvencyDistress(CompanyID company);
+void AdviseRestructuredHolidayEnd(CompanyID company);
 void ResetInsolvencyNews();
 
 #endif /* INSOLVENCY_BASE_H */

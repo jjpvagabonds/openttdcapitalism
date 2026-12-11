@@ -22,6 +22,7 @@
 #include "auction_calc.h"
 #include "restructured_loan_calc.h"
 #include "stock_balance.h"
+#include "stock_calc.h"
 
 #include "../safeguards.h"
 
@@ -155,6 +156,23 @@ uint16_t GetTermLoanInstallments(Money principal, Money annual_capacity, BasisPo
  * @param inputs The claims and the company's figures.
  * @return The plan; every claim's outcome adds up to what it was owed.
  */
+/**
+ * Get what a settlement adds to a company's earnings value besides the debt it cancels: before it, the
+ * trailing earnings carry the interest of every claim and the multiple the default's grade; after it the
+ * claims are gone (swept, termed out at the restructured loan's rate, or cancelled) and the probation's
+ * grade applies. The new shares must be priced on the company as it will be, or the old shareholders' part
+ * (their equity, or the floor) is worth several times what the plan meant once the market sees the result.
+ * @param inputs The settlement's inputs (earnings, interest, multiples, the term rate).
+ * @param termed The restructured loan's principal, which bears interest afterwards.
+ * @return The change of the earnings value; zero for a company the exchange does not value.
+ */
+Money GetRestructuringRevaluation(const RestructuringInputs &inputs, Money termed)
+{
+	const Money new_interest = ApplyBasisPoints(std::max<Money>(termed, 0), inputs.term_rate, Rounding::Up);
+	const Money earnings_after = inputs.annual_earnings + std::max<Money>(inputs.annual_interest, 0) - new_interest;
+	return GetEarningsValue(earnings_after, inputs.multiple_after) - GetEarningsValue(inputs.annual_earnings, inputs.multiple_before);
+}
+
 RestructuringPlan PlanRestructuring(const RestructuringInputs &inputs)
 {
 	RestructuringPlan plan;
@@ -200,7 +218,9 @@ RestructuringPlan PlanRestructuring(const RestructuringInputs &inputs)
 		}
 		plan.equity_after = inputs.equity + shortfall;
 	} else if (cancelled_total > 0) {
-		const Money equity_after = inputs.equity + cancelled_total;
+		/* Priced on the company as it will be: the debt cancelled and the settlement's revaluation (M2 review). */
+		plan.revaluation = GetRestructuringRevaluation(inputs, term);
+		const Money equity_after = inputs.equity + cancelled_total + plan.revaluation;
 		plan.equity_after = equity_after;
 		const BasisPoints creditors_most{BASIS_POINTS_PER_UNIT - INSOLVENCY_OLD_EQUITY_FLOOR.base()};
 		Money value = 0;
