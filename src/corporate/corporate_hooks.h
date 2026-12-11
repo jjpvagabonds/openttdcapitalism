@@ -89,10 +89,12 @@ StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer);
 /**
  * Check whether a company may give money to another one (upstream's CmdGiveMoney()).
  * @param company The giving company.
- * @return INVALID_STRING_ID when it may, otherwise the error: a company in arrears or under an
- *         insolvency court order gives nothing away, its creditors come first.
+ * @param amount What it would give.
+ * @return INVALID_STRING_ID when it may, otherwise the error: only cash beyond every debt (not only
+ *         upstream's loan) and the escrow of its tender offers may be given; a company in arrears or
+ *         under an insolvency court order gives nothing away, its creditors come first.
  */
-StringID CorporateGetGiveMoneyRefusal(CompanyID company);
+StringID CorporateGetGiveMoneyRefusal(CompanyID company, Money amount);
 
 /**
  * Get the cash a company holds but may not spend: the escrow of its open tender offers (tender_func.h).

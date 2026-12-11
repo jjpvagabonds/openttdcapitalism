@@ -8,7 +8,7 @@
 /**
  * @file restructured_loan_type.h Types of the term loan a restructuring leaves: one loan of the
  * company, owed to every creditor whose claim the court termed out, each holding a share of it. It
- * starts with a payment holiday (neither interest nor principal), then is repaid in equal monthly
+ * starts with a payment holiday (interest only, no principal), then is repaid in equal monthly
  * installments with interest at a rate fixed at the settlement, every payment shared out among the
  * creditors in proportion to what each is owed (insolvency_court.h, GAME_PLAN.md §5.3).
  */
@@ -38,9 +38,9 @@ struct RestructuredLoan {
 	uint32_t id = 0; ///< The loan's number; never reused.
 	CompanyID debtor = CompanyID::Invalid(); ///< The company that owes it.
 	TimerGameEconomy::Date start{}; ///< Day of the settlement that made it.
-	TimerGameEconomy::Date first_payment{}; ///< Day of the first installment (the first of a month); before it nothing is due and no interest runs.
+	TimerGameEconomy::Date first_payment{}; ///< Day of the first installment (the first of a month); before it only the interest is due.
 	TimerGameEconomy::Date maturity{}; ///< Day of the last installment (the first of a month).
-	BasisPoints rate{0}; ///< Fixed interest per year, charged from the first installment on.
+	BasisPoints rate{0}; ///< Fixed interest per year, charged from the first month after the settlement (the holiday spares the principal only).
 	uint8_t arrears_months = 0; ///< Whole months something has been overdue; 0 while nothing is.
 	std::vector<RestructuredShare> shares{}; ///< The creditors' shares, in the order of the claims they replaced.
 
@@ -76,7 +76,7 @@ struct RestructuredLoan {
 
 /** The terms a court sets for a restructured loan. */
 struct RestructuredLoanTerms {
-	BasisPoints rate{0}; ///< Fixed interest per year after the payment holiday.
+	BasisPoints rate{0}; ///< Fixed interest per year, from the settlement (the payment holiday spares the principal only).
 	uint16_t holiday_months = 0; ///< Months from the settlement without any payment or interest.
 	uint16_t installments = 0; ///< Monthly installments after the holiday; at least one.
 };

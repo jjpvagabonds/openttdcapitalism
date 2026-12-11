@@ -173,7 +173,8 @@ std::string_view GetInsolvencyRungName(InsolvencyRung rung);
 bool IsCompanyInLiquidation(CompanyID company);
 void RecordFounderDividend(CompanyID company, Money amount);
 StringID GetCompanyPurchaseRefusal(CompanyID buyer);
-StringID GetGiveMoneyRefusal(CompanyID company);
+Money GetCompanyPurchasePrice(CompanyID company, CompanyID buyer);
+StringID GetGiveMoneyRefusal(CompanyID company, Money amount);
 void AdviseInsolvencyArrears(CompanyID company);
 void SellHoldingsBeforeDefault(CompanyID company);
 

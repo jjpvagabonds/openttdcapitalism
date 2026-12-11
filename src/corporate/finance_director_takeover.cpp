@@ -128,7 +128,7 @@ void ReviewTenderHoldings(DirectorReview &r)
  * Merge a controlled company once the buy-out and its debts, net of its cash, fit the money the director
  * may commit: its own, and for a personality that runs on debt also the borrowing room (drawn first, from
  * the cheapest bank that lends it). The merged company's debt must stay within the director's ceiling for
- * both companies' assets.
+ * both companies' assets. The merger is one transaction: the target's own cash pays its part of the buy-out.
  * @param r The review.
  * @param target The company.
  * @return True when the merger is decided; the review ends with it.
@@ -138,9 +138,10 @@ static bool Merge(DirectorReview &r, const DirectorRival &target)
 	if (!target.merger_allowed && target.merger_refusal != StockRefusal::NotEnoughCash) return false;
 	const Money net_cost = target.merger_cost + target.loan - target.cash;
 	Money draw = std::max<Money>(net_cost - std::max<Money>(r.budget.own, 0), 0);
-	/* The cash the buy-out needs must be there after what this review paid and raised so far: draw what is missing. */
+	/* The cash the buy-out (and the banks' repayment) needs beyond what the target's own cash pays must be there after what this review paid and raised so far: draw what is missing. */
 	const Money cash_now = r.own.cash - r.own.escrow + (r.budget.liquid - r.finances.liquid);
-	draw = std::max(draw, target.merger_cost - std::max<Money>(cash_now, 0));
+	const Money cash_needed = std::max<Money>(target.merger_cost + target.merger_repayment - target.merger_target_cash, 0);
+	draw = std::max(draw, cash_needed - std::max<Money>(cash_now, 0));
 	if (draw > 0) {
 		if (!r.MayPrey() || draw > r.budget.credit) return false;
 		const Money debt_after = r.GetTotalDebt() + draw + target.loan;
@@ -243,11 +244,13 @@ static DirectorTenderPlan PlanTender(const DirectorReview &r, const DirectorRiva
 	const Money own_money = std::min(std::max<Money>(r.budget.own, 0), std::max<Money>(r.budget.liquid, 0));
 	if (worth <= 0) return plan;
 
-	/* A first probe at the worth: the system's minimum price and what may be sought. */
+	/* A first probe at the worth: the system's lowest and highest price and what may be sought. */
 	TenderRequest request = MakeTenderRequest(action, offer, target.id, worth, sought > 0 ? sought : ShareCount{1}, lender, 0);
 	const TenderQuote first = r.markets.PreviewTender(request).quote;
-	if (first.refusal != TenderRefusal::None && first.refusal != TenderRefusal::NotEnoughCash && first.refusal != TenderRefusal::TooFewShares && first.refusal != TenderRefusal::ConditionUnreachable) return plan;
+	if (first.refusal != TenderRefusal::None && first.refusal != TenderRefusal::NotEnoughCash && first.refusal != TenderRefusal::TooFewShares && first.refusal != TenderRefusal::ConditionUnreachable && first.refusal != TenderRefusal::PriceTooHigh) return plan;
 	if (first.min_price > worth || first.min_price <= 0) return plan;
+	/* Above the price at which the whole float tenders more buys nothing (and the exchange refuses it): bid no higher. */
+	const SharePrice top = first.max_price > 0 ? std::min(worth, first.max_price) : worth;
 	if (sought <= 0) {
 		const ShareCount goal = GetSharesForStake(target.total_shares, DIRECTOR_TENDER_STAKE) - target.held;
 		sought = std::min(std::max(goal, GetTenderMinimumSought(target.total_shares, first.available)), first.available);
@@ -256,11 +259,11 @@ static DirectorTenderPlan PlanTender(const DirectorReview &r, const DirectorRiva
 	request.shares = sought;
 
 	/* The chance rises with the price: the lowest price whose chance is enough, by bisection. */
-	request.price = worth;
+	request.price = top;
 	TenderPreview at_worth = PreviewFinancedTender(r, request, own_money);
 	if (!at_worth.quote.IsAllowed() || at_worth.success_chance < r.credit_profile.tender_min_chance) return plan;
 	SharePrice lo = first.min_price;
-	SharePrice hi = worth;
+	SharePrice hi = top;
 	TenderPreview best = at_worth;
 	Money best_borrow = request.borrow;
 	for (int step = 0; step < DIRECTOR_TENDER_PRICE_STEPS && hi.base() - lo.base() > DIRECTOR_TENDER_PRICE_RESOLUTION.base(); step++) {

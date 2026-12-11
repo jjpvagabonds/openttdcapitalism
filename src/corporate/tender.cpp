@@ -228,18 +228,6 @@ void ExecuteTenderAction(CompanyID company, const TenderRequest &request)
 	ApplyTenderSettlement(_tender_book.Execute(executed, models, env, GetCreditContext()));
 }
 
-/**
- * End the offers of a bidder that files for restructuring, before the court settles: its escrow is part of
- * the estate and its creditors are stayed, so nothing is repaid and nothing charged.
- * @param bidder The bidder.
- */
-void VoidTenderBidsOf(CompanyID bidder)
-{
-	if (_tender_book.CountOffersBy(bidder) == 0) return;
-	TenderModels models = GetTenderModels();
-	ApplyTenderSettlement(_tender_book.VoidBidsOf(bidder, models));
-}
-
 /* Lifecycle. */
 
 /** Drop every offer before a new game or a savegame load. */
@@ -262,6 +250,19 @@ static void VoidTenderOffersOf(CompanyID company)
 	TenderModels models = GetTenderModels();
 	const GameDebtEnvironment env(StockQueryBasis::Now);
 	ApplyTenderSettlement(_tender_book.VoidForCompany(company, true, models, env, GetCreditContext()));
+}
+
+/**
+ * End the offers of a company that files for restructuring, before the court settles, as for one whose
+ * default put it before the court (TenderEconomyMonth()): its own offers end without repaying their
+ * financing (its escrow is part of the estate and its creditors are stayed), offers for its shares end and
+ * their bidders' financing is repaid (the court's new shares would change what they bid for), and what it
+ * tendered is taken back. A filing is settled at once, so the monthly void never sees it before the court.
+ * @param company The company that files.
+ */
+void VoidTenderOffersBeforeCourt(CompanyID company)
+{
+	VoidTenderOffersOf(company);
 }
 
 /**

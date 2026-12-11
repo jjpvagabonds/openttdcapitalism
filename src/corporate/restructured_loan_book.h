@@ -9,8 +9,8 @@
  * @file restructured_loan_book.h Every term loan a restructuring left, as a self-contained model.
  *
  * The court makes a loan when it settles a company's claims (insolvency_court.h); the book then
- * serves it every month after the banks and the bondholders and before the lending companies: nothing
- * during the payment holiday, then the interest of the month and an equal share of the principal, plus
+ * serves it every month after the banks and the bondholders and before the lending companies: the
+ * interest of the month (during the payment holiday only that), then also an equal share of the principal, plus
  * anything overdue, from the debtor's available cash. A payment the cash does not cover is shared out
  * among the creditors in proportion to what each is due, and the rest is overdue (unpaid interest is
  * added to the principal). Every creditor receives its share of every payment.

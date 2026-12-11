@@ -5,12 +5,13 @@
 #   - company 4 lists and issues a 5-year and a 10-year bond; the first coupon is paid six months on;
 #     later the 5-year bond is redeemed early;
 #   - company 3 offers company 5 a loan secured by company 5's shares of company 4, the lender keeping
-#     the collateral on a default; company 5 accepts, then gives its cash away: three months in
+#     the collateral on a default; company 5 accepts, then spends all its cash ("corporate drain"; a
+#     company may give away only cash beyond all its debts): three months in
 #     arrears and company 3 takes shares worth what is owed;
 #   - company 1 offers company 2 a loan nobody answers (it lapses); company 2 asks company 3 for one,
 #     which company 3 declines;
 #   - company 2 buys shares of company 4 for three months, pledges them to Meridian Capital, borrows
-#     all Meridian lends against them and gives its cash away: arrears, default, and Meridian seizes
+#     all Meridian lends against them and spends all its cash: arrears, default, and Meridian seizes
 #     the shares; companies 3 and 1 bid in the auction (a contested auction: 1 bids more and wins),
 #     the proceeds repay Meridian; the default also opens restructuring proceedings, and a month later
 #     the court settles what is left of company 2's debts (docs/magnate/DEV_NOTES.md, "Insolvency");
@@ -70,8 +71,8 @@ printf 'script debt_console.log\r\nschedule on-next-calendar-month scripts/m1.sc
 printf 'corporate money 1 5000000\r\ncorporate money 2 3000000\r\ncorporate money 3 5000000\r\ncorporate money 4 2000000\r\ncorporate money 5 2000000\r\nstock ipo 4 max\r\nbank repay 4 crown all\r\nbank repay 2 crown all\r\nbank repay 5 crown all\r\nschedule on-next-calendar-month scripts/m2.scr\r\n' > scripts/m1.scr
 printf 'stock buy 2 4 max\r\nstock buy 5 4 max\r\ndebt bond issue 4 5 100000\r\ndebt bond issue 4 10 100000\r\ndebt loan offer 3 5 100000 base+300 12 4 max keep\r\ndebt loan accept 5 first\r\ndebt loan offer 1 2 50000 base+200 12\r\ndebt loan ask 2 3 50000 base+200 12\r\ndebt loan decline 3 first\r\ndebt info\r\nschedule on-next-calendar-month scripts/m3.scr\r\n' > scripts/m2.scr
 printf 'stock buy 2 4 max\r\nschedule on-next-calendar-month scripts/m4.scr\r\n' > scripts/m3.scr
-printf 'stock buy 2 4 max\r\ndebt pledge 2 meridian 4 max\r\nbank draw 2 meridian max\r\ndebt info 2\r\ncorporate give 2 1 max\r\ncorporate give 5 1 max\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/m4.scr
-printf 'corporate give 2 1 max\r\ncorporate give 5 1 max\r\ndebt auctions 3\r\ndebt bid 3 first reserve\r\ndebt bid 1 first reserve+25000\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/drain.scr
+printf 'stock buy 2 4 max\r\ndebt pledge 2 meridian 4 max\r\nbank draw 2 meridian max\r\ndebt info 2\r\ncorporate drain 2\r\ncorporate drain 5\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/m4.scr
+printf 'corporate drain 2\r\ncorporate drain 5\r\ndebt auctions 3\r\ndebt bid 3 first reserve\r\ndebt bid 1 first reserve+25000\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/drain.scr
 run a runs/start.sav $((11 * TICKS_PER_YEAR / 12)) 1
 expect a "Stock: company 3 IPO" "company 4 did not list"
 expect a "Debt: company 3 issues bond" "company 4 issued no bond"

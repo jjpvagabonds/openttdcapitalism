@@ -217,7 +217,8 @@ public:
 	 */
 	StockQuote Merge(CompanyID acquirer, CompanyID target)
 	{
-		const StockMergerRequest request{acquirer, target, this->Fundamentals(target), this->cash[acquirer], this->multiple};
+		StockMergerRequest request{acquirer, target, this->Fundamentals(target), this->cash[acquirer], this->multiple};
+		request.target_cash = this->cash[target];
 		const StockQuote quote = this->market.QuoteMerger(request);
 		if (quote.IsAllowed()) {
 			RetiredFounder identity;
@@ -535,6 +536,78 @@ TEST_CASE("Stock market - a merger needs control and the cash for it", "[corpora
 	CHECK(economy.market.QuoteMerger(poor).refusal == StockRefusal::NotEnoughCash);
 	CHECK(economy.Merge(ALPHA, ALPHA).refusal == StockRefusal::OwnShares);
 	CHECK(economy.Merge(ALPHA, BETA).refusal == StockRefusal::NotListed);
+}
+
+TEST_CASE("Stock market - a merger is one transaction: the target's own cash pays for the buy-out", "[corporate]")
+{
+	/* A cash-rich target and an acquirer whose own cash does not pay the buy-out of the minority. */
+	TestEconomy economy;
+	economy.Found(ALPHA, 6'000'000, 500'000, 50'000);
+	economy.Found(BETA, 20'000'000, 0, 0);
+	FloatMajority(economy, ALPHA);
+	economy.BuildStake(BETA, ALPHA, economy.market.Get(ALPHA).total_shares.base() / 2 + 1);
+
+	StockMergerRequest request{BETA, ALPHA, economy.Fundamentals(ALPHA), Money{0}, economy.multiple};
+	const StockQuote cost = economy.market.QuoteMerger(request);
+	REQUIRE(cost.refusal == StockRefusal::NotEnoughCash);
+	const Money buyout = cost.value;
+	REQUIRE(economy.cash[ALPHA] > buyout / 2);
+
+	/* With the target's cash counted the acquirer needs only the rest; a penny less of its own is too little. */
+	request.target_cash = buyout / 2;
+	request.available_cash = buyout - buyout / 2;
+	CHECK(economy.market.QuoteMerger(request).IsAllowed());
+	const StockOrderPreview preview = economy.market.PreviewMerger(request);
+	CHECK(preview.target_cash_used == buyout / 2);
+	CHECK(preview.acquirer_cash_needed == buyout - buyout / 2);
+	request.available_cash -= 1;
+	CHECK(economy.market.QuoteMerger(request).refusal == StockRefusal::NotEnoughCash);
+	CHECK(economy.market.PreviewMerger(request).acquirer_cash_needed == preview.acquirer_cash_needed);
+	/* More target cash than the merger costs: it pays all of it, and only that. */
+	request.target_cash = buyout * 3;
+	request.available_cash = 0;
+	CHECK(economy.market.QuoteMerger(request).IsAllowed());
+	CHECK(economy.market.PreviewMerger(request).target_cash_used == buyout);
+	CHECK(economy.market.PreviewMerger(request).acquirer_cash_needed == 0);
+
+	/* Cash held in escrow for the target's own offers is not its own to spend: the shell passes its cash less the escrow. */
+	request.available_cash = 0;
+	request.target_cash = buyout - 1;
+	CHECK(economy.market.QuoteMerger(request).refusal == StockRefusal::NotEnoughCash);
+	/* A repayment to the banks of the acquisition loan is paid as well, from either company's cash. */
+	request.target_cash = buyout;
+	request.pledge_repayment = 1'000;
+	CHECK(economy.market.QuoteMerger(request).refusal == StockRefusal::NotEnoughCash);
+	request.available_cash = 1'000;
+	CHECK(economy.market.QuoteMerger(request).IsAllowed());
+	CHECK(economy.market.PreviewMerger(request).target_cash_used == buyout);
+	request.pledge_repayment = 0;
+	/* An overdrawn target: the acquirer covers its overdraft as well as the buy-out, so the merged company is not left spending what it does not have. */
+	request.target_cash = -50'000;
+	request.available_cash = buyout + 49'999;
+	CHECK(economy.market.QuoteMerger(request).refusal == StockRefusal::NotEnoughCash);
+	CHECK(economy.market.PreviewMerger(request).acquirer_cash_needed == buyout + 50'000);
+	CHECK(economy.market.PreviewMerger(request).target_cash_used == 0);
+	request.available_cash = buyout + 50'000;
+	CHECK(economy.market.QuoteMerger(request).IsAllowed());
+
+	/* Without control, the target's cash is nobody's but the target's. */
+	StockMergerRequest stranger{GAMMA, ALPHA, economy.Fundamentals(ALPHA), Money{0}, economy.multiple};
+	stranger.target_cash = economy.cash[ALPHA];
+	economy.Found(GAMMA, 0, 0, 0);
+	CHECK(economy.market.QuoteMerger(stranger).refusal == StockRefusal::NoControl);
+
+	/* Executed: money is conserved, the minority is paid in full, and the merged cash is both cashes less the buy-out. */
+	economy.cash[BETA] = std::max<Money>(buyout - economy.cash[ALPHA], 0);
+	const Money merged_cash = economy.cash[BETA] + economy.cash[ALPHA] - buyout;
+	const Money gamma_cash = economy.cash[GAMMA];
+	const Money total_now = economy.TotalMoney();
+	REQUIRE(economy.Merge(BETA, ALPHA).IsAllowed());
+	CHECK(economy.cash[BETA] == merged_cash);
+	CHECK(economy.cash[BETA] >= 0);
+	CHECK(economy.cash[GAMMA] == gamma_cash);
+	CHECK(economy.TotalMoney() == total_now);
+	CHECK_FALSE(economy.market.HasCompany(ALPHA));
 }
 
 TEST_CASE("Stock market - monthly volume cap", "[corporate]")
@@ -1420,6 +1493,88 @@ TEST_CASE("Stock market - buying every share below fair value and selling at fai
 	INFO("return after fees " << return_after_fees.base() << " bp over " << RUNS << " runs of " << YEARS << " years, " << losing << " runs losing");
 	CHECK(return_after_fees < BasisPoints{0});
 	CHECK(losing > RUNS / 2);
+}
+
+/**
+ * Play a growing listed company for some years and measure how far its price sits from its fair value
+ * on average. Its profit grows by a steady share every quarter, with noise of up to a tenth either way.
+ * The company pays no dividend, so the earnings are the only news. Its history before the listing
+ * already follows the growth, so the first quarters are no change of pace. The mood of the market (a
+ * random walk without a direction, tested on its own above) moves only when asked for: it would bury
+ * the bias of the news under its own noise.
+ * @param seed The seed of the run.
+ * @param years The years played.
+ * @param growth The growth of the profit per quarter.
+ * @param mood Whether the mood moves daily as in the game.
+ * @return The sum of the monthly gaps between the settled price and the fair value, and the number of months.
+ */
+static std::pair<int64_t, int> PlayGrowingCompany(uint64_t seed, int years, BasisPoints growth, bool mood)
+{
+	TestEconomy economy;
+	economy.Found(ALPHA, 2'000'000, 500'000, 100'000);
+	auto &history = economy.profit_history[ALPHA];
+	for (size_t quarter = 1; quarter < history.size(); quarter++) {
+		history[quarter] = MulDivSaturating(static_cast<int64_t>(history[quarter - 1]), BASIS_POINTS_PER_UNIT, BASIS_POINTS_PER_UNIT + growth.base(), Rounding::Down);
+	}
+	economy.RevalueAll();
+	const StockQuote ipo = economy.Capital(ALPHA, StockCapitalAction::Ipo, 6'666);
+	REQUIRE(ipo.IsAllowed());
+	/* The IPO's fee is an operating cost of its quarter, as the ledger books it in the game (the exchange corrects it out of the earnings again). */
+	Money booked_costs = ipo.fee;
+	StockTestRandom random(seed);
+	static constexpr std::array<ClimatePhase, 5> PHASES{ClimatePhase::Recovery, ClimatePhase::Expansion, ClimatePhase::Boom, ClimatePhase::Recession, ClimatePhase::Depression};
+	const size_t first_phase = random.Next() % PHASES.size();
+
+	Money steady = economy.quarterly_profit[ALPHA];
+	int64_t gap_sum = 0;
+	int months = 0;
+	for (int month = 0; month < years * 12; month++) {
+		const ClimatePhase phase = PHASES[(first_phase + month / 24) % PHASES.size()];
+		for (int day = 0; day < 30; day++) {
+			const BasisPoints noise = DrawDailyNoise(random.Next(), GetDailyNoiseAmplitude(phase));
+			economy.market.AdvanceDay(ALPHA, mood ? noise : BASIS_POINTS_NONE);
+		}
+		economy.Months(1);
+		if (month % 3 == 2) {
+			steady = ApplyBasisPoints(steady, BASIS_POINTS_FULL + growth, Rounding::Down);
+			const int64_t noise = static_cast<int64_t>(random.Next() % 2'001) - 1'000;
+			economy.quarterly_profit[ALPHA] = steady + Money{MulDivSaturating(static_cast<int64_t>(steady), noise, 10'000, Rounding::TowardZero)} - booked_costs;
+			booked_costs = 0;
+			economy.CloseQuarter(false);
+		}
+		const StockIssuer &issuer = economy.market.Get(ALPHA);
+		gap_sum += GetPriceGap(issuer.GetSettledPrice(), issuer.valuation.fair_value).base();
+		months++;
+	}
+	economy.CheckInvariants();
+	return {gap_sum, months};
+}
+
+TEST_CASE("Stock market - steady growth is no news: a growing company's price sits at its fair value on average", "[corporate]")
+{
+	/* Measured against the trailing mean, a company growing by 3 % a quarter beat its earnings every
+	 * quarter and its price sat six percent above its fair value for good (a shrinking one four percent
+	 * below). Against the extrapolated trend only a change of pace is news: noise as often disappoints
+	 * as it pleases. */
+	constexpr int RUNS = 200;
+	constexpr int YEARS = 10;
+	for (const BasisPoints growth : {BasisPoints{300}, BasisPoints{0}, BasisPoints{-200}}) {
+		for (const bool mood : {false, true}) {
+			int64_t gap_sum = 0;
+			int64_t months = 0;
+			for (int run = 0; run < RUNS; run++) {
+				const auto [run_gap, run_months] = PlayGrowingCompany(9'000 + run, YEARS, growth, mood);
+				gap_sum += run_gap;
+				months += run_months;
+			}
+			const int64_t mean_gap = gap_sum / months;
+			INFO("growth " << growth.base() << " bp a quarter, mood " << (mood ? "moving" : "still") << ": mean price gap to fair value " << mean_gap << " bp over " << RUNS << " runs of " << YEARS << " years");
+			/* The news alone: within 0.75 % (measured: +0.53 %, +0.19 %, +0.41 %; against the trailing mean it was
+			 * +5.96 %, +0.07 % and -3.71 %). With the mood the mean is as noisy as a random walk's (these seeds' mood
+			 * averages about -0.7 %). */
+			CHECK(std::abs(mean_gap) < (mood ? 250 : 75));
+		}
+	}
 }
 
 TEST_CASE("Stock market - the best remaining sure thing is slow and small: buying deep below fair value", "[corporate]")

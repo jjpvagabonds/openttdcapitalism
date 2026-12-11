@@ -638,9 +638,11 @@ TEST_CASE("Insolvency court - probation forbids dividends, buybacks, mergers and
 
 	const CompanyLoanTerms unsecured{50'000, BasisPoints{900}, 12, {}, false};
 	CHECK(economy.debt.QuoteLoanProposal(other, debtor, true, unsecured, economy.banks, economy, economy.context).refusal == DebtRefusal::CourtOrder);
-	economy.Give(debtor, other, 1'000);
-	economy.stocks.issuers.Get(other).valuation.fair_value = SharePrice{100 * SHARE_PRICE_SCALE};
-	const CompanyLoanTerms secured{50'000, BasisPoints{900}, 12, {AssetKind::Shares, other, 1'000}, false};
+	/* Against shares of a third company (never the lender's own: debt_market.cpp CheckSecurity()). */
+	const CompanyID third = economy.Add(1'000'000, 1'000'000, 100'000);
+	economy.Give(debtor, third, 1'000);
+	economy.stocks.issuers.Get(third).valuation.fair_value = SharePrice{100 * SHARE_PRICE_SCALE};
+	const CompanyLoanTerms secured{50'000, BasisPoints{900}, 12, {AssetKind::Shares, third, 1'000}, false};
 	CHECK(economy.debt.QuoteLoanProposal(other, debtor, true, secured, economy.banks, economy, economy.context).refusal == DebtRefusal::None);
 	CHECK(economy.debt.QuoteBondIssue(debtor, 5, 100'000, economy.banks, economy, economy.context).refusal == DebtRefusal::CourtOrder);
 
@@ -919,6 +921,29 @@ TEST_CASE("Insolvency court - a merger carries a restructured loan to the acquir
 	CHECK(economy.Stage(acquirer) == InsolvencyStage::None);
 }
 
+TEST_CASE("Insolvency court - a lending company's share of a restructured loan stays on its balance sheet", "[corporate]")
+{
+	TestCourtEconomy economy;
+	const CompanyID debtor = economy.Add(0, 2'000'000, 150'000);
+	const CompanyID lender = economy.Add(2'000'000, 1'000'000, 100'000);
+	economy.Lend(lender, debtor, 400'000);
+	economy.SetCash(debtor, -10'000);
+	const Money before = economy.debt.GetReceivablesValue(lender, economy.banks, economy.assets);
+	REQUIRE(before > 0);
+	economy.Apply(economy.court.OpenRestructuring(debtor, true, economy.Models(), economy, economy.context));
+	economy.Apply(economy.court.Settle(debtor, economy.Models(), economy, economy.context));
+	REQUIRE(economy.debt.restructured.loans.size() == 1);
+	Money termed = 0;
+	for (const RestructuredShare &share : economy.debt.restructured.loans.front().shares) {
+		if (share.creditor.kind == CreditorKind::Company && share.creditor.company == lender) termed += share.principal;
+	}
+	REQUIRE(termed > 0);
+	/* The loan ended, but the part termed out is still owed to the lender: it is worth what the debtor's grade lets it recover, as a loan is. */
+	CHECK(economy.debt.loans.loans.empty());
+	const CreditGrade grade = economy.banks.Get(debtor).record.grade;
+	CHECK(economy.debt.GetReceivablesValue(lender, economy.banks, economy.assets) == GetCompanyLoanValue(termed, grade, 0));
+}
+
 TEST_CASE("Insolvency court - a restructured loan is served after its holiday and repaid early", "[corporate]")
 {
 	TestCourtEconomy economy;
@@ -931,12 +956,19 @@ TEST_CASE("Insolvency court - a restructured loan is served after its holiday an
 	const RestructuredLoan loan = economy.debt.restructured.loans.front();
 	const Money owed = loan.GetPrincipal();
 	REQUIRE(owed > 0);
-	/* Nothing is due during the holiday. */
+	/* During the holiday no principal is due, but the interest is: the creditors' money is not free for a year. */
+	economy.SetCash(debtor, 1'000'000);
+	const Money profit = economy.companies[debtor.base()].quarterly_profit;
+	economy.companies[debtor.base()].quarterly_profit = 0;
 	while (economy.context.today < CourtTestMonthStart(loan.first_payment, 0) - 1) {
+		const Money cash_before = economy.companies[debtor.base()].cash;
 		economy.Month();
 		if (economy.context.today >= loan.first_payment) break;
 		CHECK(economy.debt.restructured.GetOwed(debtor) == owed);
+		CHECK(economy.debt.restructured.GetArrears(debtor) == 0);
+		CHECK(cash_before - economy.companies[debtor.base()].cash == GetMonthlyInterest(owed, loan.rate));
 	}
+	economy.companies[debtor.base()].quarterly_profit = profit;
 	/* Then it is served: the principal falls. */
 	for (int month = 0; month < 3; month++) economy.Month();
 	CHECK(economy.debt.restructured.GetOwed(debtor) < owed);

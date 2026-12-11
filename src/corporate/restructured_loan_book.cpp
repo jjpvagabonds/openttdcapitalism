@@ -276,10 +276,11 @@ Money RestructuredLoanBook::EndShare(uint32_t id, const Creditor &creditor)
 }
 
 /**
- * Serve one loan for the month that ended: nothing during the payment holiday; then what is overdue,
- * the month's interest and an equal part of the principal, every creditor in proportion to what it is
- * due, from the debtor's available cash. Unpaid interest is added to the principal; whatever is unpaid
- * is overdue.
+ * Serve one loan for the month that ended: what is overdue, the month's interest and, after the payment
+ * holiday, an equal part of the principal, every creditor in proportion to what it is due, from the
+ * debtor's available cash. The holiday spares the principal, not the interest: a year without interest
+ * would hand the creditors' money to the old shareholders and make the probation's earnings look better
+ * than the business is. Unpaid interest is added to the principal; whatever is unpaid is overdue.
  * @param loan The loan.
  * @param accounts The debtor's figures; the payments are taken off them.
  * @param context The date (the first of the new month).
@@ -288,14 +289,14 @@ Money RestructuredLoanBook::EndShare(uint32_t id, const Creditor &creditor)
  */
 Money RestructuredLoanBook::ServeLoan(RestructuredLoan &loan, CompanyAccounts &accounts, const CreditContext &context, DebtSettlement &settlement)
 {
-	if (context.today < loan.first_payment) return 0;
+	const bool holiday = context.today < loan.first_payment;
 	const uint payments_left = GetRestructuredPaymentsLeft(context.today, loan.maturity);
 
 	std::vector<Money> overdue, interest, installment, due;
 	for (const RestructuredShare &share : loan.shares) {
 		overdue.push_back(share.arrears);
 		interest.push_back(GetMonthlyInterest(share.principal, loan.rate));
-		installment.push_back(GetRestructuredInstallment(share.principal - share.arrears, payments_left));
+		installment.push_back(holiday ? Money{0} : GetRestructuredInstallment(share.principal - share.arrears, payments_left));
 		due.push_back(overdue.back() + interest.back() + installment.back());
 	}
 	Money total_due = 0;

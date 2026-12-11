@@ -69,9 +69,36 @@ ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, 
 }
 
 /**
- * Get the latest quarter of earnings and the trend it is measured against: the average of the four
- * quarters before it. Both are corrected as GetValuationEarnings() corrects them, so the exchange's
- * own flows surprise nobody.
+ * Extrapolate a run of quarterly profits one quarter on: the least-squares line through them, read off
+ * at the next quarter. For k quarters y(1) ... y(k), y(1) the newest, that is
+ * sum of 2 (2k + 1 - 3x) y(x) over x, divided by k (k - 1); a company whose profit grows (or shrinks)
+ * by the same amount every quarter meets its trend exactly. Each profit is split into a multiple of the
+ * divisor and a remainder, so that large profits cannot overflow and small ones are not rounded.
+ * @param earlier The profits, the newest first; at least two.
+ * @return The extrapolated profit, rounded towards zero (saturated for absurd profits).
+ */
+static Money ExtrapolateProfitTrend(std::span<const Money> earlier)
+{
+	const int64_t count = static_cast<int64_t>(earlier.size());
+	assert(count >= 2);
+	const int64_t divisor = count * (count - 1);
+	Money whole = 0;
+	int64_t parts = 0;
+	for (int64_t x = 1; x <= count; x++) {
+		const int64_t weight = 2 * (2 * count + 1 - 3 * x);
+		const int64_t profit = static_cast<int64_t>(earlier[x - 1]);
+		whole += Money{MulDivSaturating(profit / divisor, weight, 1, Rounding::TowardZero)};
+		parts += (profit % divisor) * weight;
+	}
+	return whole + Money{parts / divisor};
+}
+
+/**
+ * Get the latest quarter of earnings and the trend it is measured against: the quarters before it
+ * (up to seven) extrapolated to it (ExtrapolateProfitTrend()). A company that keeps growing at its
+ * pace is no news; only a change of pace is. (Against the trailing mean, a growing company beat its
+ * trend every quarter, and its price sat above its fair value for good.) Both are corrected as
+ * GetValuationEarnings() corrects them, so the exchange's own flows surprise nobody.
  * @param fundamentals The company's fundamentals.
  * @param profit_adjustments Adjustments per quarter: [0] the current quarter, [1] the last complete quarter, and so on.
  * @return The surprise; std::nullopt with fewer than five complete quarters of accounts.
@@ -83,9 +110,10 @@ std::optional<EarningsSurprise> GetEarningsSurprise(const CompanyFundamentals &f
 		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
 		return fundamentals.quarterly_profit[quarter] + adjustment;
 	};
-	Money sum = 0;
-	for (size_t quarter = 1; quarter <= TRAILING_QUARTERS; quarter++) sum += adjusted(quarter);
-	return EarningsSurprise{adjusted(0), MulDivSaturating(static_cast<int64_t>(sum), 1, static_cast<int64_t>(TRAILING_QUARTERS), Rounding::TowardZero)};
+	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
+	std::array<Money, STOCK_PROFIT_QUARTERS - 1> earlier{};
+	for (size_t quarter = 1; quarter < known; quarter++) earlier[quarter - 1] = adjusted(quarter);
+	return EarningsSurprise{adjusted(0), ExtrapolateProfitTrend(std::span<const Money>(earlier).first(known - 1))};
 }
 
 /**

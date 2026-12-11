@@ -24,7 +24,7 @@ bool AreTenderOffersEnabled();
 bool IsCompanyInTender(CompanyID company);
 Money GetTenderEscrow(CompanyID company);
 std::array<Money, LENDER_COUNT> GetTenderCommittedCollateral(CompanyID company);
-void VoidTenderBidsOf(CompanyID bidder);
+void VoidTenderOffersBeforeCourt(CompanyID company);
 
 /** One open offer as a company sees it. */
 struct TenderOfferInfo {
@@ -110,7 +110,7 @@ struct TenderBidRange {
 	SharePrice fair_value{0}; ///< The target's fair value per share.
 	SharePrice min_price{0}; ///< The lowest price a launch may name (the minimum premium, or the step over the best rival); a raise: its own price, which a raise of the shares or the condition keeps.
 	SharePrice raise_price{0}; ///< A raise: the lowest new price (the step over its own and every rival's).
-	SharePrice full_price{0}; ///< The lowest price at which the public is expected to tender all it ever tenders; a higher price buys no more acceptance. At least #min_price.
+	SharePrice full_price{0}; ///< The highest price the exchange accepts (TenderQuote::max_price): the lowest at which the public is expected to tender all it ever tenders (a higher price buys no more acceptance), or the step over a rival if that is higher. At least #min_price.
 	ShareCount total_shares{0}; ///< The target's shares outstanding.
 	ShareCount held{0}; ///< The bidder's holding.
 	ShareCount available{0}; ///< The shares a bid may seek: the public's and the other holders' (the founder's never tender).

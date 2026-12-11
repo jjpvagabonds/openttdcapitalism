@@ -103,7 +103,7 @@ struct ValuationInputs {
 /** The latest quarter of earnings against the trend of the year before it, for the market's reaction to quarterly results. */
 struct EarningsSurprise {
 	Money latest = 0; ///< Profit of the quarter that just ended, corrected as the valuation corrects it.
-	Money trend = 0; ///< Average profit of the four quarters before it.
+	Money trend = 0; ///< Profit the quarters before it extrapolate to (the least-squares line through up to seven of them): steady growth meets it.
 };
 
 std::array<Money, STOCK_PROFIT_QUARTERS> GetCorrectedQuarterlyProfits(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);

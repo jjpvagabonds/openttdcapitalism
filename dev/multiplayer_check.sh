@@ -20,10 +20,11 @@
 #   restructure  the tender scenario's last save, after a single-player preparation in which the player's
 #              company (rated BB, rich, about 27 % of company 5) pledges its holding and borrows all Union
 #              Commercial and Meridian Capital lend; the client plays it: it launches a tender offer for
-#              company 5 that closes, then gives its cash away: arrears, the default, restructuring
+#              company 5 that closes, then gives away what its cash holds beyond its debts and spends
+#              the rest on shares it pledges to Meridian Capital: arrears, the default, restructuring
 #              proceedings (the court's stay) and their settlement.
 #   liquidate  the same company after a longer preparation (it filed, was restructured, waited out its
-#              probation and borrowed again): it gives its cash away, and since it was restructured less
+#              probation and borrowed again): it spends its cash the same way, and since it was restructured less
 #              than a decade ago its default is liquidation: the sale, the auctions, its end; the client
 #              watches the rest.
 #
@@ -123,9 +124,12 @@ rm -f "$WORK/watchdog.log"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HELPER" -Watch -ShellPid "$(cat /proc/$$/winpid)" -PidFile "$(cygpath -w "$PID_FILE")" -Match multiplayer -TimeoutSeconds $((TIMEOUT + 60)) -Log "$(cygpath -w "$WORK/watchdog.log")" > /dev/null 2>&1 &
 
 # write_config <file> <more [gui] lines> <more [network] lines> <more sections>: the configuration of
-# either process: no network service beyond this machine, no autosaves, patient time-outs.
+# either process: no network service beyond this machine, no autosaves, patient time-outs. The court
+# phases' client posts some eighty commands at the start of a month (halving gifts and purchases, each
+# executed or refused by the server): upstream's default of 16 queued commands would drop it as a flood
+# ("was sending too many commands"), hence max_commands_in_queue.
 write_config() {
-	printf "[gui]\r\nautosave_interval = 0\r\nautosave_on_exit = false\r\nautosave_on_network_disconnect = false\r\n%b[network]\r\nserver_game_type = local\r\nuse_relay_service = never\r\nparticipate_survey = no\r\nmax_lag_time = 5000\r\nmax_join_time = 5000\r\nmax_download_time = 5000\r\nmax_init_time = 5000\r\n%b%b" "$2" "$3" "$4" > "$1"
+	printf "[gui]\r\nautosave_interval = 0\r\nautosave_on_exit = false\r\nautosave_on_network_disconnect = false\r\n%b[network]\r\nserver_game_type = local\r\nuse_relay_service = never\r\nparticipate_survey = no\r\nmax_lag_time = 5000\r\nmax_join_time = 5000\r\nmax_download_time = 5000\r\nmax_init_time = 5000\r\nmax_commands_in_queue = 256\r\n%b%b" "$2" "$3" "$4" > "$1"
 }
 
 # start_server <dir> <arguments for loading: "-g" for a new game, or the savegame>
@@ -316,12 +320,14 @@ echo "human: $DEBT_HUMAN events of the human company's bonds, pledges and loans"
 # Meridian Capital (so the court, not a forced sale, disposes of it) and repays the Crown loan, and a month
 # later borrows all Union Commercial and Meridian lend. (Not through the network: a client's console
 # computes "max" from the state before the month's work, which the server does before the command
-# arrives, so the whole limit would be refused by a few pounds.) Over the network it gives its cash to
-# company 4 in halving amounts from 2^24 pounds down to 1,024, each of which the server pays or refuses,
-# so whatever the cash, less than 1,024 pounds is left (upstream gives at most 20 million at a time, and
-# none of an open tender offer's escrow). It misses its interest, is three months in arrears and
-# defaults: material arrears and nothing free to sell. Its months come from a chain of console scripts
-# (cm1, cm2, ...).
+# arrives, so the whole limit would be refused by a few pounds.) Over the network it gives cash to
+# company 4 in halving amounts from 2^24 pounds down to 1,024, each of which the server pays or refuses:
+# since the M2 review a company gives away only what its cash holds beyond all its debts and its escrow
+# (before, borrowed money could be handed to a friend before a default). It spends the rest on shares of
+# the other companies, in halving numbers each of which the server executes or refuses (the cash, the
+# monthly volume), and pledges them to Meridian Capital the month after, so that nothing is free to sell
+# before a default. It misses its interest, is in arrears, Meridian calls its loan, and it defaults:
+# material arrears and nothing free to sell. Its months come from a chain of console scripts (cm1, ...).
 # write_client_chain <scripts dir> <months> <function>: the commands of month n come from <function> n.
 write_client_chain() {
 	for n in $(seq 1 "$2"); do
@@ -361,12 +367,35 @@ give_away() {
 	printf 'insolvency info me\r\n'
 }
 
+# spend_away: what the cash holds beyond the debts goes to company 4 (give_away), the rest buys shares of the
+# other companies (halving numbers from 4,096; the server executes or refuses each); the shares bought the
+# month before are pledged to Meridian Capital.
+spend_away() {
+	give_away
+	for issuer in 1 2 3 4 5; do
+		printf 'debt pledge me meridian %d max\r\n' $issuer
+		shares=4096
+		while [ $shares -ge 1 ]; do
+			printf 'stock buy me %d %d\r\n' $issuer $shares
+			shares=$((shares / 2))
+		done
+	done
+	printf 'bank info me\r\n'
+}
+
+# pledge_bought: the shares bought last month are pledged too.
+pledge_bought() {
+	for issuer in 1 2 3 4 5; do printf 'debt pledge me meridian %d max\r\n' $issuer; done
+	printf 'insolvency info me\r\n'
+}
+
 # Phase 3: a tender offer over the network (it closes in the third month), then the cash given away in the
 # fifth and sixth: restructuring proceedings and their settlement.
 month_court_restructure() {
 	case "$1" in
 		1) printf 'tender launch me 5 min+1000 max none\r\ntender info me\r\ninsolvency info me\r\n' ;;
-		5|6) give_away ;;
+		5|6|7) spend_away ;;
+		8) pledge_bought ;;
 		*) printf 'tender info me\r\ninsolvency info me\r\n' ;;
 	esac
 }
@@ -410,7 +439,8 @@ prepare_borrowing "$WORK/liquidate_prep" "$PREP/save/autosave/exit.sav"
 
 month_court_liquidate() {
 	case "$1" in
-		1|2) give_away ;;
+		1|2|3) spend_away ;;
+		4) pledge_bought ;;
 		*) printf 'insolvency info me\r\n' ;;
 	esac
 }

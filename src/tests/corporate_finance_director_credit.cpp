@@ -732,6 +732,37 @@ TEST_CASE("Finance director credit - a company in liquidation is bought when its
 	CHECK(Find(Decide(snapshot), DirectorActionKind::BuyCompany).empty());
 }
 
+TEST_CASE("Finance director credit - a controlled company is merged with its own cash paying for the buy-out", "[corporate]")
+{
+	/* £600k of cash (£200k spare) and no bank: the buy-out of £1.2M is more than the director's cash, but the target's £3M pays it. */
+	DirectorSnapshot snapshot = MakeSnapshot(DirectorPersonality::Raider);
+	snapshot.own.cash = 600'000;
+	snapshot.rivals = {MakeRival(RIVAL)};
+	DirectorRival &target = snapshot.rivals[0];
+	target.held = ShareCount{10'200};
+	target.public_float = ShareCount{1'800};
+	target.cash = 3'000'000;
+	target.merger_allowed = true;
+	target.merger_cost = 1'200'000;
+	target.merger_target_cash = 1'200'000;
+	DirectorDecision decision = Decide(snapshot);
+	REQUIRE_FALSE(decision.actions.empty());
+	CHECK(decision.actions.back().kind == DirectorActionKind::Merge);
+	CHECK(Find(decision, DirectorActionKind::Draw).empty());
+
+	/* When the target's cash pays only a quarter, the rest is more than the director's cash, and without a bank it waits. */
+	target.cash = 300'000;
+	target.merger_target_cash = 300'000;
+	target.merger_allowed = false;
+	target.merger_refusal = StockRefusal::NotEnoughCash;
+	CHECK(Find(Decide(snapshot), DirectorActionKind::Merge).empty());
+	/* An overdrawn target's overdraft is the director's to cover too. */
+	target.cash = -100'000;
+	target.merger_target_cash = -100'000;
+	target.merger_cost = 400'000;
+	CHECK(Find(Decide(snapshot), DirectorActionKind::Merge).empty());
+}
+
 TEST_CASE("Finance director credit - distress: arrears are cured before anything else, the company files when nothing can pay", "[corporate]")
 {
 	/* £200k overdue to the Union, £50k of cash, the Crown's £300k untouched: the Crown pays, the Union is repaid at once, the dividend goes. */

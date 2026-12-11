@@ -123,7 +123,8 @@ TenderBidRange GetTenderBidRange(CompanyID company, TenderAction action, Company
 	range.fair_value = issuer.valuation.fair_value;
 	range.raise_price = quote.min_price;
 	range.min_price = action == TenderAction::Raise ? range.offer.price : quote.min_price;
-	range.full_price = std::max(range.min_price, GetTenderFullAcceptancePrice(GetTenderAcceptanceEstimate(target, range.min_price).reservation_price));
+	/* The exchange's own ceiling (TenderBook::GetMaximumPrice()): beating a rival by the step is always within it. */
+	range.full_price = std::max(range.min_price, quote.max_price);
 	range.total_shares = issuer.total_shares;
 	range.held = issuer.holdings[company];
 	range.available = quote.available;
@@ -361,7 +362,7 @@ StringID GetTenderRefusalMessage(TenderRefusal refusal)
 		STR_ERROR_TENDER_BELOW_RIVAL, STR_ERROR_TENDER_TOO_FEW_SHARES, STR_ERROR_TENDER_TOO_MANY_SHARES, STR_ERROR_TENDER_CONDITION_UNREACHABLE, STR_ERROR_TENDER_NOT_ENOUGH_CASH,
 		STR_ERROR_TENDER_FINANCING_REFUSED, STR_ERROR_DEBT_NO_PLEDGES_TAKEN, STR_ERROR_TENDER_UNKNOWN_OFFER, STR_ERROR_TENDER_NOT_BIDDER, STR_ERROR_TENDER_NO_RAISES_LEFT,
 		STR_ERROR_TENDER_NOT_BETTER, STR_ERROR_TENDER_WITHDRAWAL_NOT_ALLOWED, STR_ERROR_TENDER_IS_BIDDER, STR_ERROR_TENDER_NO_SHARES, STR_ERROR_STOCK_PLEDGED,
-		STR_ERROR_TENDER_NOTHING_TENDERED,
+		STR_ERROR_TENDER_NOTHING_TENDERED, STR_ERROR_TENDER_PRICE_TOO_HIGH,
 	};
 	return to_underlying(refusal) < MESSAGES.size() ? MESSAGES[to_underlying(refusal)] : STR_ERROR_TENDER_INVALID_ACTION;
 }
@@ -405,6 +406,7 @@ std::string GetTenderRefusalReason(TenderRefusal refusal, BankRefusal bank_refus
 		case TenderRefusal::NoShares: return GetString(STR_TENDER_REFUSAL_NO_SHARES);
 		case TenderRefusal::Pledged: return GetString(STR_TENDER_REFUSAL_PLEDGED);
 		case TenderRefusal::NothingTendered: return GetString(STR_TENDER_REFUSAL_NOTHING_TENDERED);
+		case TenderRefusal::PriceTooHigh: return GetString(STR_TENDER_REFUSAL_PRICE_TOO_HIGH, TENDER_MIN_STEP.base() / BASIS_POINTS_PER_PERCENT);
 		default: return GetString(STR_TENDER_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -420,7 +422,7 @@ std::string_view GetTenderRefusalName(TenderRefusal refusal)
 		"allowed", "exchange disabled", "invalid company", "invalid action", "invalid amount", "own company", "not listed", "target before the court", "court order",
 		"in arrears", "stake too small", "already bidding", "too many offers", "cooling off", "price too low", "below the rival offer", "too few shares", "too many shares",
 		"condition unreachable", "not enough cash", "financing refused", "no pledges taken", "unknown offer", "not the bidder", "no raises left", "not better",
-		"withdrawal not allowed", "is the bidder", "no shares", "pledged", "nothing tendered",
+		"withdrawal not allowed", "is the bidder", "no shares", "pledged", "nothing tendered", "price too high",
 	};
 	return to_underlying(refusal) < NAMES.size() ? NAMES[to_underlying(refusal)] : "invalid";
 }

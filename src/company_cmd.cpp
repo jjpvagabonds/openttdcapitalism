@@ -1319,13 +1319,13 @@ uint32_t CompanyInfrastructure::GetRoadTramTotal(RoadTramType rtt) const
 CommandCost CmdGiveMoney(DoCommandFlags flags, Money money, CompanyID dest_company)
 {
 	if (!_settings_game.economy.give_money) return CMD_ERROR;
-	if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company); refusal != INVALID_STRING_ID) return CommandCost(refusal); // MAGNATE: a company in arrears or under a court order gives nothing away: its creditors come first
 
 	const Company *c = Company::Get(_current_company);
 	CommandCost amount(EXPENSES_OTHER, std::min<Money>(money, 20000000LL));
 
 	/* You can only transfer funds that is in excess of your loan */
 	if (c->money - c->current_loan < amount.GetCost() || amount.GetCost() < 0) return CommandCost(STR_ERROR_INSUFFICIENT_FUNDS);
+	if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company, amount.GetCost()); refusal != INVALID_STRING_ID) return CommandCost(refusal); // MAGNATE: only cash beyond every debt and escrow may be given away, and nothing in arrears or under a court order: its creditors come first
 	if (!Company::IsValidID(dest_company)) return CMD_ERROR;
 
 	if (flags.Test(DoCommandFlag::Execute)) {

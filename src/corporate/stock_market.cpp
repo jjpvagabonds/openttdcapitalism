@@ -794,8 +794,33 @@ StockQuote StockMarket::QuoteMerger(const StockMergerRequest &request) const
 	/* The target's shares the acquirer pledged to banks cease to exist: what the merged company's limits do not cover is repaid with the merger. */
 	quote.cash = -(quote.value + request.pledge_repayment);
 	quote.price_after = quote.price;
-	if (request.available_cash < quote.value + request.pledge_repayment) quote.refusal = StockRefusal::NotEnoughCash;
+	if (GetMergerCashNeeded(request, quote) > request.available_cash) quote.refusal = StockRefusal::NotEnoughCash;
 	return quote;
+}
+
+/**
+ * Get the part of the target's own cash a merger spends: the merger is one transaction, so the target's cash
+ * that is not held in escrow pays for the buy-out and the banks' repayment first (StockMergerRequest::target_cash).
+ * @param request The merger.
+ * @param quote Its quote (the buy-out and the repayment: StockQuote::cash).
+ * @return The target's cash used; never more than it has nor than the merger costs.
+ */
+Money StockMarket::GetMergerTargetCashUsed(const StockMergerRequest &request, const StockQuote &quote)
+{
+	return std::clamp<Money>(-quote.cash, 0, std::max<Money>(request.target_cash, 0));
+}
+
+/**
+ * Get the cash the acquirer itself must bring to a merger: the part of the buy-out and the banks' repayment
+ * the target's own cash does not pay (GetMergerTargetCashUsed()), and the target's overdraft, which the merged
+ * company takes over.
+ * @param request The merger.
+ * @param quote Its quote.
+ * @return The acquirer's part; never negative.
+ */
+Money StockMarket::GetMergerCashNeeded(const StockMergerRequest &request, const StockQuote &quote)
+{
+	return std::max<Money>(-quote.cash - GetMergerTargetCashUsed(request, quote), 0) + std::max<Money>(-request.target_cash, 0);
 }
 
 /**
@@ -930,6 +955,11 @@ StockOrderPreview StockMarket::PreviewMerger(const StockMergerRequest &request) 
 {
 	StockOrderPreview preview;
 	preview.quote = this->QuoteMerger(request);
+	/* Who pays what, also when the cash does not suffice: the dialog says how much the acquirer itself must bring. */
+	if (preview.quote.IsAllowed() || preview.quote.refusal == StockRefusal::NotEnoughCash) {
+		preview.target_cash_used = GetMergerTargetCashUsed(request, preview.quote);
+		preview.acquirer_cash_needed = GetMergerCashNeeded(request, preview.quote);
+	}
 	if (!preview.quote.IsAllowed()) return preview;
 
 	StockMarket after = *this;

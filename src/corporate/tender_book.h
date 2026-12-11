@@ -63,6 +63,7 @@ public:
 
 	/* What the market and the bidders' bankers see. */
 	TenderAcceptanceInputs GetAcceptanceInputs(CompanyID target, SharePrice price, const TenderModels &models) const;
+	SharePrice GetMaximumPrice(CompanyID target, SharePrice min_price, const TenderModels &models) const;
 	TenderOutcomeInputs GetOutcomeInputs(const TenderOffer &offer, const TenderModels &models) const;
 	BasisPoints GetSuccessChance(const TenderOffer &offer, const TenderModels &models) const;
 	void UpdateBidSupport(CompanyID target, TenderModels &models) const;

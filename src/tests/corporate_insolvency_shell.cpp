@@ -17,13 +17,19 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../company_base.h"
+#include "../company_cmd.h"
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
+#include "../economy_cmd.h"
 #include "../corporate/bank_base.h"
+#include "../corporate/bank_func.h"
 #include "../corporate/corporate_hooks.h"
+#include "../corporate/corporate_save_version.h"
 #include "../corporate/debt_base.h"
 #include "../corporate/insolvency_base.h"
 #include "../corporate/insolvency_cmd.h"
+#include "../corporate/insolvency_court.h"
+#include "../corporate/insolvency_func.h"
 #include "../corporate/stock_base.h"
 #include "../settings_type.h"
 
@@ -144,6 +150,107 @@ TEST_CASE("Insolvency shell - an overdraft beyond the Crown's headroom is arrear
 
 	delete debtor;
 	delete rival;
+}
+
+TEST_CASE("Insolvency shell - the court pays out exactly what upstream's purchase charges the buyer", "[corporate]")
+{
+	CourtShellBackup backup;
+	/* With the exchange closed upstream's takeover of an AI company is open, also of one in liquidation. */
+	_settings_game.corporate.stock_exchange = false;
+	AutoRestoreBackup local_company(_local_company, COMPANY_SPECTATOR);
+	REQUIRE(Company::CanAllocateItem(3));
+	Company *target = FoundCourtTestCompany(100'000, 20'000);
+	Company *asked = FoundCourtTestCompany(5'000'000, 100'000);
+	Company *other = FoundCourtTestCompany(5'000'000, 100'000);
+	target->is_ai = true;
+	target->current_loan = 300'000;
+	_insolvency_court.records.Get(target->index).stage = InsolvencyStage::Liquidation;
+	target->bankrupt_value = 12'345;
+	target->bankrupt_asked = CompanyMask{}.Set(target->index).Set(asked->index);
+	auto charged = [&](CompanyID buyer) {
+		AutoRestoreBackup cur_company(_current_company, buyer);
+		return CmdBuyCompany(DoCommandFlags{}, target->index, true);
+	};
+
+	/* The company the court offered it to pays the court's price; any other buyer upstream's takeover price, which the court must pay out instead. */
+	const CommandCost by_asked = charged(asked->index);
+	REQUIRE(by_asked.Succeeded());
+	CHECK(by_asked.GetCost() == 12'345);
+	CHECK(GetCompanyPurchasePrice(target->index, asked->index) == by_asked.GetCost());
+	const CommandCost by_other = charged(other->index);
+	REQUIRE(by_other.Succeeded());
+	CHECK(by_other.GetCost() != 12'345);
+	CHECK(GetCompanyPurchasePrice(target->index, other->index) == by_other.GetCost());
+
+	delete other;
+	delete asked;
+	delete target;
+}
+
+TEST_CASE("Insolvency shell - a savegame from before the ladder ends upstream's sale of a company; a complete one keeps its own", "[corporate]")
+{
+	CourtShellBackup backup;
+	AutoRestoreBackup version(_corporate_sl_version, CSV_DEBT_INSTRUMENTS);
+	REQUIRE(Company::CanAllocateItem(2));
+	Company *bankrupt = FoundCourtTestCompany(-900'000, 0);
+	Company *asked = FoundCourtTestCompany(1'000'000, 50'000);
+	/* Upstream's bankruptcy had offered it for sale when the game was saved. */
+	auto offer = [&]() {
+		bankrupt->months_of_bankruptcy = 7;
+		bankrupt->bankrupt_value = 25'000;
+		bankrupt->bankrupt_asked = CompanyMask{}.Set(bankrupt->index).Set(asked->index);
+		bankrupt->bankrupt_timeout = 100;
+	};
+	offer();
+	_insolvency_subsystem.after_load();
+	/* The ladder decides from now on: no stale offer at upstream's price is left to accept. */
+	CHECK(bankrupt->months_of_bankruptcy == 0);
+	CHECK(bankrupt->bankrupt_asked.None());
+	CHECK(bankrupt->bankrupt_value == 0);
+	CHECK(bankrupt->bankrupt_timeout == 0);
+	CHECK(GetInsolvencyStatus(bankrupt->index).rung == InsolvencyRung::Arrears);
+
+	/* A savegame of the current version loads unchanged (a client joining a network game must see what the server has). */
+	_corporate_sl_version = CSV_CURRENT;
+	offer();
+	_insolvency_subsystem.after_load();
+	CHECK(bankrupt->months_of_bankruptcy == 7);
+	CHECK(bankrupt->bankrupt_value == 25'000);
+
+	delete asked;
+	delete bankrupt;
+}
+
+TEST_CASE("Insolvency shell - only cash beyond every debt and the escrow may be given away", "[corporate]")
+{
+	CourtShellBackup backup;
+	const bool give_money = _settings_game.economy.give_money;
+	_settings_game.economy.give_money = true;
+	REQUIRE(Company::CanAllocateItem(2));
+	Company *giver = FoundCourtTestCompany(1'000'000, 50'000);
+	Company *friend_company = FoundCourtTestCompany(0, 0);
+	auto give = [&](Money amount) {
+		AutoRestoreBackup cur_company(_current_company, giver->index);
+		return CmdGiveMoney(DoCommandFlags{}, amount, friend_company->index);
+	};
+
+	/* Upstream gives only cash beyond its own loan... */
+	giver->current_loan = 200'000;
+	CHECK(give(800'000).Succeeded());
+	CHECK(give(800'001).GetErrorMessage() == STR_ERROR_INSUFFICIENT_FUNDS);
+	/* ... and cash borrowed from another bank is no more the company's to give: its lenders would carry the loss of a default. */
+	_credit_market.companies.Get(giver->index).facilities[to_underlying(Lender::MeridianCapital)].drawn = 300'000;
+	REQUIRE(GetCompanyTotalDebt(giver->index) == 500'000);
+	CHECK(give(500'000).Succeeded());
+	CHECK(give(500'001).GetErrorMessage() == STR_ERROR_INSUFFICIENT_FUNDS);
+	/* Nor is cash beyond what it owes once a company in arrears: its creditors come first. */
+	_credit_market.companies.Get(giver->index).facilities[to_underlying(Lender::MeridianCapital)].arrears = 1'000;
+	_credit_market.companies.Get(giver->index).record.in_arrears = true;
+	CHECK(give(1'000).GetErrorMessage() == STR_ERROR_INSOLVENCY_GIFT_IN_ARREARS);
+
+	_settings_game.economy.give_money = give_money;
+	delete friend_company;
+	delete giver;
 }
 
 TEST_CASE("Insolvency shell - a removed company's estate pays its creditors and its loans pass to the public", "[corporate]")

@@ -269,6 +269,8 @@ private:
 				add(STR_STOCK_ORDER_TERM_BUYOUT_PRICE, GetStockPriceString(q.price));
 				add(STR_STOCK_ORDER_TERM_SHARES_BOUGHT_OUT, GetCorporateSharesString(q.shares));
 				add(STR_STOCK_ORDER_TERM_TOTAL_COST, GetCorporateMoneyString(q.value));
+				add(STR_STOCK_ORDER_TERM_PAID_BY_TARGET, GetCorporateMoneyString(p.target_cash_used));
+				add(STR_STOCK_ORDER_TERM_PAID_BY_YOU, GetCorporateMoneyString(p.acquirer_cash_needed), q.refusal == StockRefusal::NotEnoughCash ? TC_RED : TC_WHITE);
 				add(STR_STOCK_ORDER_TERM_TO_FOUNDER, allowed ? GetCorporateMoneyString(p.founder_income) : na);
 				add(STR_STOCK_ORDER_TERM_CASH_TAKEN_OVER, allowed ? GetCorporateMoneyString(p.inherited_cash) : na, p.inherited_cash < 0 ? TC_ORANGE : TC_WHITE);
 				add(STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER, allowed ? GetCorporateMoneyString(p.inherited_loan) : na, p.inherited_loan > 0 ? TC_ORANGE : TC_WHITE);
@@ -287,7 +289,7 @@ private:
 		const StockQuote &q = this->preview.quote;
 		quote.verdict_colour = TC_RED;
 		if (q.refusal == StockRefusal::NotEnoughCash) {
-			quote.verdict = GetString(STR_STOCK_ORDER_VERDICT_CASH, this->order == StockOrder::Merge ? q.value : -q.cash);
+			quote.verdict = GetString(STR_STOCK_ORDER_VERDICT_CASH, this->order == StockOrder::Merge ? this->preview.acquirer_cash_needed : -q.cash);
 			return;
 		}
 		if (q.refusal == StockRefusal::DividendNotCovered) {

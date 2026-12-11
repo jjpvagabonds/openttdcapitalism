@@ -13,6 +13,7 @@
 #include "insolvency_base.h"
 #include "insolvency_calc.h"
 #include "stock_base.h"
+#include "tender_func.h"
 
 #include "../company_base.h"
 #include "../company_func.h"
@@ -425,14 +426,36 @@ StringID GetCompanyPurchaseRefusal(CompanyID buyer)
 }
 
 /**
- * Check whether a company may give money away (upstream's give-money command): not while it is in
- * arrears or under a court order, when its cash is its creditors' first.
+ * Get what upstream's purchase of a company (CmdBuyCompany()) charges a buyer, which the court pays out:
+ * the sale price (the court's, for a company in liquidation) when the company asked the buyer, upstream's
+ * takeover price otherwise. The court's stage does not decide it: a company in liquidation may be taken
+ * over by a company it never asked (while the exchange is closed), and a savegame may carry upstream's own
+ * offer of a company the court never put up for sale.
+ * @param company The company bought; must exist.
+ * @param buyer The buyer.
+ * @return The price.
+ */
+Money GetCompanyPurchasePrice(CompanyID company, CompanyID buyer)
+{
+	const Company *c = Company::Get(company);
+	return c->bankrupt_asked.Test(buyer) ? c->bankrupt_value : CalculateHostileTakeoverValue(c);
+}
+
+/**
+ * Check whether a company may give money away (upstream's give-money command). Only cash beyond every
+ * debt and beyond the escrow of its tender offers is its own to give, as upstream gives only cash beyond
+ * its own loan: borrowed money handed to a friend before a default would leave its lenders with the loss,
+ * and escrow given away would leave an offer unpaid. Nothing at all while it is in arrears or under a
+ * court order, when its cash is its creditors' first.
  * @param company The giving company.
+ * @param amount What it would give.
  * @return INVALID_STRING_ID when it may; otherwise the error.
  */
-StringID GetGiveMoneyRefusal(CompanyID company)
+StringID GetGiveMoneyRefusal(CompanyID company, Money amount)
 {
-	if (!IsInsolvencyLadderActive() || !Company::IsValidID(company)) return INVALID_STRING_ID;
+	if (!_settings_game.corporate.enabled || !Company::IsValidID(company)) return INVALID_STRING_ID;
+	if (Company::Get(company)->money - GetTenderEscrow(company) - GetCompanyTotalDebt(company) < amount) return STR_ERROR_INSUFFICIENT_FUNDS;
+	if (!IsInsolvencyLadderActive()) return INVALID_STRING_ID;
 	if (GetCompanyCourtRestriction(company) != CourtRestriction::None) return STR_ERROR_INSOLVENCY_COURT_ORDER;
 	if (IsCompanyInArrears(company)) return STR_ERROR_INSOLVENCY_GIFT_IN_ARREARS;
 	return INVALID_STRING_ID;

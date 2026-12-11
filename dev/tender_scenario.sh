@@ -3,7 +3,8 @@
 # five AI companies for three years, lists three of them and dilutes their founders below half with two
 # follow-on issues, lets raiders build stakes of about 30 %, then drives three tender offers with the real
 # commands from console scripts:
-#   A  company 1 bids for company 2 at a rich premium for every share it does not own, on condition of
+#   A  company 1 bids for company 2 at the highest price allowed (where the whole float is expected to
+#      tender) for every share it does not own, on condition of
 #      control, financed by Meridian Capital against the shares the offer buys (a leveraged buy-out); it
 #      succeeds, and company 1 merges company 2: the pledged shares cease to exist, the pledge ends and the
 #      bank is repaid what the merged company's limit does not cover;
@@ -103,8 +104,8 @@ run setup runs/start.sav $((30 * 31 * TICKS_PER_DAY)) 1
 # raider raises and a second offer for the same target is refused.
 month_l() {
 	case "$1" in
-		1) printf 'tender launch 1 2 min+2500 max control meridian max\r\ntender launch 4 3 min max control\r\ntender launch 4 5 min+500 max control\r\ntender withdraw 4 3\r\ntender info\r\n' ;;
-		2) printf 'tender launch 6 5 min+1000 max none\r\ntender raise 4 3 min same same\r\ntender launch 4 3 min max control\r\ntender info 3\r\n' ;;
+		1) printf 'tender launch 1 2 max max control meridian max\r\ntender launch 4 3 min max control\r\ntender launch 4 5 min+500 max control\r\ntender withdraw 4 3\r\ntender info\r\n' ;;
+		2) printf 'tender launch 6 5 max max none\r\ntender raise 4 3 min same same\r\ntender launch 4 3 min max control\r\ntender info 3\r\n' ;;
 	esac
 }
 chain l 2

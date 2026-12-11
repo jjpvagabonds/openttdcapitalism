@@ -232,6 +232,8 @@ struct StockOrderPreview {
 	BasisPoints dividend_yield{0}; ///< Dividends: the annual yield at the current price.
 	Money inherited_cash = 0; ///< Mergers: the target's cash, which passes to the acquirer; may be negative.
 	Money inherited_loan = 0; ///< Mergers: the target's total debt (every bank's loan), which the acquirer takes over.
+	Money target_cash_used = 0; ///< Mergers: the part of the buy-out (and of the banks' repayment) the target's own cash pays: the merger is one transaction (StockMergerRequest::target_cash). Also filled in for a merger refused for lack of cash.
+	Money acquirer_cash_needed = 0; ///< Mergers: the part the acquirer's own cash must pay. Also filled in for a merger refused for lack of cash.
 	std::vector<StakeChange> stake_changes{}; ///< Threshold crossings the action causes.
 };
 

@@ -66,6 +66,7 @@ enum class TenderRefusal : uint8_t {
 	NoShares, ///< The company holds no shares of the target that are free to tender (or fewer than it tendered).
 	Pledged, ///< The shares are pledged as security: they cannot be tendered until the pledge ends.
 	NothingTendered, ///< The company has tendered nothing to this offer.
+	PriceTooHigh, ///< The price is above the one at which the whole float is expected to tender: more buys no shares, it only gives money away (a rival may still be beaten by the minimum step).
 
 	End, ///< End marker.
 };
@@ -170,6 +171,7 @@ struct TenderQuote {
 	BankRefusal bank_refusal = BankRefusal::None; ///< For TenderRefusal::FinancingRefused: the bank's reason.
 	SharePrice market_price{0}; ///< The target's market price without any offer (its fair value times the sentiment).
 	SharePrice min_price{0}; ///< The lowest price allowed now: the minimum premium over the market price, or the step over the best rival offer.
+	SharePrice max_price{0}; ///< The highest price allowed now: the one at which the whole float is expected to tender, or #min_price if that is higher (TenderBook::GetMaximumPrice()).
 	SharePrice best_rival_price{0}; ///< The best price of another open offer for the target; zero if none.
 	ShareCount shares{0}; ///< Shares sought (launch, raise) or tendered (tender, untender).
 	ShareCount available{0}; ///< Shares that could be sought: the public float and the other holders' shares (founder's excluded).

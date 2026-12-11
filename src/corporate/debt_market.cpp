@@ -190,7 +190,10 @@ Money DebtMarket::GetLoanValue(const CompanyLoan &loan, const CreditMarket &bank
 }
 
 /**
- * Get what a company's loans to other companies are worth to it.
+ * Get what a company's loans to other companies are worth to it: its loans, and its shares of restructured
+ * loans (what a court termed out of its claims is still owed to it), each at what the debtor's grade lets
+ * it recover. Without the second, a lender's balance sheet lost the termed part of its claim at the
+ * settlement and won it back installment by installment.
  * @param lender The company.
  * @param banks The credit market.
  * @param assets The pledgeable assets.
@@ -201,6 +204,12 @@ Money DebtMarket::GetReceivablesValue(CompanyID lender, const CreditMarket &bank
 	Money value = 0;
 	for (const CompanyLoan &loan : this->loans.loans) {
 		if (loan.lender == lender) value += this->GetLoanValue(loan, banks, assets);
+	}
+	for (const RestructuredLoan &loan : this->restructured.loans) {
+		const CreditGrade grade = banks.HasCompany(loan.debtor) ? banks.Get(loan.debtor).record.grade : CreditGrade::D;
+		for (const RestructuredShare &share : loan.shares) {
+			if (share.creditor.kind == CreditorKind::Company && share.creditor.company == lender) value += GetCompanyLoanValue(share.principal, grade, 0);
+		}
 	}
 	return value;
 }
@@ -513,8 +522,10 @@ DebtSettlement DebtMarket::RedeemBond(CompanyID company, uint32_t bond, CreditMa
 /* Loans between companies. */
 
 /**
- * Check the security of a loan: shares of another company that the borrower holds free of pledges,
- * which the lender may hold if it is to keep them on a default.
+ * Check the security of a loan: an asset of a third company that the borrower holds free of pledges and
+ * the lender may hold. A lender never lends against its own shares, even to have them auctioned: on a
+ * default they would be sold to pay the lender itself, and a sale of the lender in liquidation would buy
+ * them out after its estate was paid out, leaving the proceeds with a company about to go.
  * @param borrower The borrower.
  * @param lender The lender.
  * @param terms The terms.
@@ -527,7 +538,7 @@ DebtRefusal DebtMarket::CheckSecurity(CompanyID borrower, CompanyID lender, cons
 	const PledgeableAssetClass *asset_class = assets.Get(terms.security.kind);
 	if (terms.security.quantity <= 0 || asset_class == nullptr || !asset_class->Exists(terms.security)) return DebtRefusal::InvalidSecurity;
 	if (!asset_class->MayHold(borrower, terms.security)) return DebtRefusal::InvalidSecurity;
-	if (terms.keep_collateral && !asset_class->MayHold(lender, terms.security)) return DebtRefusal::InvalidSecurity;
+	if (!asset_class->MayHold(lender, terms.security)) return DebtRefusal::InvalidSecurity;
 	if (this->liens.CountOf(borrower) >= DEBT_MAX_LIENS_PER_COMPANY) return DebtRefusal::TooManyLiens;
 	const int64_t free = asset_class->GetHolding(borrower, terms.security) - this->liens.GetPledged(borrower, terms.security);
 	if (terms.security.quantity > free) return DebtRefusal::NotEnoughFreeAssets;

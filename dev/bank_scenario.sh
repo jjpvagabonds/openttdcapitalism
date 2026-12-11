@@ -2,8 +2,8 @@
 # Headless banking scenario (docs/magnate/DEV_NOTES.md, "Banking and credit"): plays a new game with
 # three AI companies for three years, then drives the banks' real command from console scripts:
 # company 2 (the healthiest with seed 4242) borrows all the Union Commercial Bank and Meridian
-# Capital lend, repays its Crown loan, and its cash is given away to company 1 at the start of every
-# month (upstream's give-money command; refused while it is in arrears), so the month's interest
+# Capital lend, repays its Crown loan, and spends all its cash at the start of every month ("corporate
+# drain": since the M2 review a company may give away only cash beyond all its debts), so the month's interest
 # finds nothing to collect: a missed payment, arrears, the rating falling to C, Meridian calling its
 # loan (its covenant wants CCC), the call unpaid, default (D) after the grace period. At the default
 # the insolvency ladder takes over (docs/magnate/DEV_NOTES.md, "Insolvency"): the court settles the
@@ -61,8 +61,13 @@ grep -a -q "Credit: company 0 first rated" runs/start.log || fail "the new compa
 # the next month, before the banks' monthly work of the same day. Fourteen months: the default, the
 # settlement and the probation's first months.
 printf 'script bank_console.log\r\nschedule on-next-calendar-month scripts/borrow.scr\r\n' > scripts/game_start.scr
-printf 'bank info\r\nbank draw 2 union max\r\nbank draw 2 meridian max\r\nbank repay 2 crown all\r\nbank draw 3 crown 50000\r\nbank repay 3 crown 20000\r\ncorporate give 2 1 max\r\nbank info 2\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/borrow.scr
-printf 'corporate give 2 1 max\r\nbank info 2\r\nschedule on-next-calendar-month scripts/drain.scr\r\n' > scripts/drain.scr
+printf 'bank info\r\nbank draw 2 union max\r\nbank draw 2 meridian max\r\nbank repay 2 crown all\r\nbank draw 3 crown 50000\r\nbank repay 3 crown 20000\r\ncorporate drain 2\r\nbank info 2\r\nschedule on-next-calendar-month scripts/drain2.scr\r\n' > scripts/borrow.scr
+# Drained until its default (five months); on probation it lives on its business again and pays the
+# restructured loan's interest (the holiday spares the principal only).
+for n in 2 3 4 5; do
+	if [ $n -lt 5 ]; then NEXT="schedule on-next-calendar-month scripts/drain$((n + 1)).scr\r\n"; else NEXT=""; fi
+	printf "corporate drain 2\r\nbank info 2\r\n$NEXT" > "scripts/drain$n.scr"
+done
 run a runs/start.sav $((14 * TICKS_PER_YEAR / 12)) 1
 expect a "Bank: company 1 Union Commercial Bank: draws" "company 2 did not borrow from the Union Commercial Bank"
 expect a "Bank: company 1 Meridian Capital: draws" "company 2 did not borrow from Meridian Capital"

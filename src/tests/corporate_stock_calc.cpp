@@ -376,6 +376,68 @@ TEST_CASE("Stock calc - news moves the sentiment in proportion, within bounds", 
 	CHECK_FALSE(GetStakeNews(StakeLevel::None, StakeLevel::Tender, false, holder).has_value());
 }
 
+/**
+ * Make fundamentals whose quarterly profits follow a path, the most recent quarter first.
+ * @param path Profit by quarter, newest first; as many quarters as there are entries.
+ * @return The fundamentals.
+ */
+static CompanyFundamentals MakeProfitPath(std::initializer_list<int64_t> path)
+{
+	CompanyFundamentals fundamentals;
+	size_t quarter = 0;
+	for (int64_t profit : path) fundamentals.quarterly_profit[quarter++] = profit;
+	fundamentals.quarters = static_cast<uint8_t>(quarter);
+	return fundamentals;
+}
+
+TEST_CASE("Stock calc - an earnings surprise is measured against the extrapolated trend", "[corporate]")
+{
+	const std::array<Money, STOCK_PROFIT_QUARTERS + 1> no_adjustments{};
+
+	/* Steady growth is no news: a company that grows by the same amount, or the same share, every quarter meets its trend. */
+	std::optional<EarningsSurprise> surprise = GetEarningsSurprise(MakeProfitPath({180, 170, 160, 150, 140, 130, 120, 110}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->trend == 180);
+	CHECK_FALSE(GetEarningsNews(*surprise).has_value());
+	surprise = GetEarningsSurprise(MakeProfitPath({123'000, 119'400, 115'900, 112'600, 109'300, 106'100, 103'000, 100'000}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK_FALSE(GetEarningsNews(*surprise).has_value());
+	/* So is steady decline. */
+	surprise = GetEarningsSurprise(MakeProfitPath({60, 70, 80, 90, 100, 110, 120, 130}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->trend == 60);
+	CHECK_FALSE(GetEarningsNews(*surprise).has_value());
+
+	/* A change of pace is news: growth that stops is bad news, growth that starts is good news. */
+	surprise = GetEarningsSurprise(MakeProfitPath({140, 140, 130, 120, 110, 100, 90, 80}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(GetEarningsNews(*surprise)->kind == SentimentNewsKind::EarningsBelowTrend);
+	surprise = GetEarningsSurprise(MakeProfitPath({130, 100, 100, 100, 100, 100, 100, 100}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->trend == 100);
+	CHECK(GetEarningsNews(*surprise)->kind == SentimentNewsKind::EarningsAboveTrend);
+
+	/* Five quarters are enough; fewer are no trend. */
+	surprise = GetEarningsSurprise(MakeProfitPath({150, 140, 130, 120, 110}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->trend == 150);
+	CHECK_FALSE(GetEarningsSurprise(MakeProfitPath({150, 140, 130, 120}), no_adjustments).has_value());
+
+	/* The exchange's own flows are corrected away before the trend is drawn. */
+	std::array<Money, STOCK_PROFIT_QUARTERS + 1> adjustments{};
+	adjustments[1] = -30;
+	surprise = GetEarningsSurprise(MakeProfitPath({210, 170, 160, 150, 140, 130, 120, 110}), adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->latest == 180);
+	CHECK(surprise->trend == 180);
+
+	/* Huge profits saturate instead of overflowing. */
+	const int64_t huge = std::numeric_limits<int64_t>::max() / 2;
+	surprise = GetEarningsSurprise(MakeProfitPath({huge, huge, huge, huge, huge, huge, huge, huge}), no_adjustments);
+	REQUIRE(surprise.has_value());
+	CHECK(surprise->trend > 0);
+}
+
 TEST_CASE("Stock calc - daily noise covers its range", "[corporate]")
 {
 	const BasisPoints amplitude{200};

@@ -58,7 +58,7 @@ OpenTTD 15.3 code. Read `CLAUDE.md` first; this file assumes it. Paths are relat
 | `economy.cpp` `CompanyCheckBankrupt()` first line | `if (CorporateOwnsBankruptcy()) return;` | While banking is on the insolvency ladder decides what happens to a company that cannot pay (see "Insolvency"); upstream's countdown, sale offer and deletion never run. With banking off upstream's bankruptcy is untouched. |
 | `economy.cpp` `ChangeOwnershipOfCompanyItems()` first line | `if (new_owner == INVALID_OWNER) CorporateOnCompanyDissolving(old_owner);` | Every deletion passes here with the company still whole (cash, shares, debts) before upstream clears its money: the court pays out the estate of a company it liquidates (`company_dissolving`), and the safety net settles any other removed company's claims. |
 | `economy.cpp` `CmdBuyCompany()` | `if (StringID refusal = CorporateGetCompanyPurchaseRefusal(_current_company); …) return CommandCost(refusal);` | A buyer in arrears or under a court order (proceedings, probation) may not buy a company, a bankrupt one included. |
-| `company_cmd.cpp` `CmdGiveMoney()` | `if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company); …) return CommandCost(refusal);` | A company in arrears or under a court order gives no money away (its creditors' money). |
+| `company_cmd.cpp` `CmdGiveMoney()`, after upstream's own check of the loan | `if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company, amount.GetCost()); …) return CommandCost(refusal);` | Upstream gives only cash beyond its loan; the fork extends that to every debt (banks, bonds, loans from companies) and the escrow of tender offers, and a company in arrears or under a court order gives nothing away (its creditors' money). Before the M2 review only the last rule existed: borrowed money could be handed to a friend before a default, and a loan given back as a gift made the lender's receivable out of nothing. |
 | `openttd.cpp` `StateGameLoop()` after `cur_company.Restore()` (+ include) | `CorporateOnStateGameLoopEnd()` | A merger of the local player's company inside the game loop (a finance director, a scheduled console script) makes the player a spectator; the game loop then restores the current company it started with, the absorbed one, and `assert(IsLocalCompany())` would fail. The hook sets the current company to the local company again, as upstream's network command queue does after commands. It also writes the daily digest of the corporate state at desync debug level ≥ 1 (see "Multiplayer check"). |
 | `network/network_server.cpp` `NetworkServer_Tick()` | the sync packet is sent **before** the frame packet | Upstream sent the frame first. A client that polls faster than the two packets arrive (the headless client of `dev/multiplayer_check.sh`, whose null video driver never sleeps) played the checked frame before it learnt of the check, missed every check ("Missed frame for sync-test" at `net` level 1), never sent its first ack and was dropped after `max_join_time` ("processing map took too long"). Only the order changed; a GUI client, which reads the network once per tick, gets both packets before it plays the frame either way. `dev/multiplayer_check.sh` is the regression check: without the change its client never joins. |
 | `settingentry_gui.cpp` `GetSettingsTree()` | `AddCorporateSettingsPage()` | Page between "Environment" and "Competitors". |
@@ -375,7 +375,9 @@ a friendly purchase), and a large sale leaves no dip for others to buy.
 share below fair value is not a bargain for being below fair value. The news part (±10 %) fades by
 3 % a month and comes from readable events (`SentimentNewsKind`): a dividend raised (+yield added,
 ≤ 3 %, only if the earnings cover it) or cut (−1 % − yield removed, ≤ 5 %), missed (−5 %); earnings
-against the trend (latest quarter versus the mean of the four before, beyond ±5 %: ×10 %, ≤ 2.5 %);
+against the trend (latest quarter versus the least-squares line through the quarters before it, up to seven,
+extrapolated one quarter on, `GetEarningsSurprise()`; beyond ±5 %: ×10 %, ≤ 2.5 %): steady growth or decline
+is no news, only a change of pace is;
 a disclosed stake whose holder could win control (±1 % per threshold, so in and out nets nothing);
 a merger (−3 % for the acquirer). The last three items (24 months) are kept to explain it.
 `GetExpectedSentiment(s, 12)` (the *outlook*) is where it goes in a year if nothing new happens.
@@ -402,6 +404,22 @@ Directors trade 0.6–1.2 times per listed company-year (buys on outlook and div
 "overvalued", some for cash); none missed a dividend, ten cut one because the earnings no longer
 covered it; raiders built stakes but no game saw a merger in 45 years; no refused director action,
 no broken invariant.
+
+*The trend extrapolated* (M2 review). The bias above came from measuring the surprise against the
+trailing mean, which lags a growing company by two and a half quarters. Against the least-squares
+line extrapolated one quarter on, steady growth meets its trend (3 % a quarter is 0.5 % short of it,
+inside the 5 % that is no news). `corporate_stock_market.cpp`, "steady growth is no news", plays 200
+seeded ten-year runs of a company whose profit grows by +3 %, 0 % or −2 % a quarter with ±10 % noise
+(no dividend, the mood held still so the news part is what is measured): the mean gap of price to fair
+value was +5.96 %, +0.07 % and −3.71 % against the trailing mean, and is +0.53 %, +0.19 % and +0.41 %
+now (the test bounds it at 0.75 %); with the mood moving, the same seeds give −0.19 %, −0.54 % and
+−0.32 % (the mood is a random walk; these seeds' averages about −0.7 %). The extrapolation is noisier
+than the mean of four (its weights reach back seven quarters), so more quarters are news, both ways.
+Dividend raises remain good news as earnings grow: they still lift a payer a little. In the M2 review's
+45-year soaks (seeds 4242, 1234, 777; `Stock YYYY:` lines of 1,116 listed company-years) the news part
+averages +1.28 %, +0.31 % and +0.53 % and the price sits +0.50 %, +1.04 % and −1.59 % from fair value
+(31–39 % of the samples carry bad news); the M2-C1 baseline soaks of the same seeds showed +3.47 %, +2.92 %
+and +3.93 % of news and +6.74 %, +3.25 % and +6.58 % of gap (16–22 % bad news).
 
 **Rules and why they deviate from the plan.**
 * IPO: 8 complete quarters of accounts, positive book value, 5–40 % of the post-issue total, fair
@@ -450,7 +468,17 @@ no broken invariant.
 * Merger: holder of > 50 % pays every other share at **max(market, fair value) + 15 %** (plan:
   market + 15 %); the founder's payout goes into the fortune. The target's holdings pass to the
   acquirer (shares of the acquirer itself are cancelled), its cash (even negative) and its loan
-  move to the acquirer, then upstream's `DoAcquireCompany()` absorbs it. Upstream's hostile
+  move to the acquirer, then upstream's `DoAcquireCompany()` absorbs it. **The merger is one
+  transaction** (M2 review, plan §12): the target's own cash less its escrow
+  (`StockMergerRequest::target_cash`) pays the buy-out and the banks' repayment first, the acquirer's
+  available cash the rest (`StockMarket::GetMergerTargetCashUsed()`, `GetMergerCashNeeded()`); an overdrawn
+  target's overdraft counts against the acquirer's cash too, so the merged company is not left spending
+  what it does not have. The shell moves that cash to the acquirer before the pledges are settled and the
+  shareholders paid (`ExecuteStockMerger()`), so the acquirer's cash never dips below zero on the way (an
+  overdraft beyond the Crown's headroom would be arrears); `AbsorbCompany()` moves the rest (the escrow,
+  or the overdraft). Control is still required, so nobody drains a company it does not control. The
+  preview says who pays what (`StockOrderPreview::target_cash_used`, `acquirer_cash_needed`, also for a
+  merger refused for lack of cash), and so do the order dialog and the director's rule. Upstream's hostile
   takeover is blocked while the exchange is open; a bankruptcy sale writes the shares off and gives
   the target's holdings to the buyer. A deleted company's holdings return to the public float.
   Upstream's vehicle limits refuse a merger whatever the cash: since M2-C2 `QuoteStockMerger()` and
@@ -894,7 +922,9 @@ redemption of a whole bond at face + max(1 %, 0.5 % per year or part left) + acc
 bondholders are the public. Issue = a borrowing review (grade can only fall).
 
 **Loans between companies.** Principal ≥ £10,000, rate between the base rate and base + 20 %, term
-6–120 months, optional security (shares of another company the borrower holds free of pledges) and
+6–120 months, optional security (shares of a third company the borrower holds free of pledges: never the
+lender's own, M2 review, `CheckSecurity()`: they would be sold to pay the lender itself, and a sale of the
+lender in liquidation would buy them out after its estate was paid) and
 `keep_collateral`. Interest monthly on the average daily balance, rounded up; principal at maturity;
 early repayment (overdue first; in full with the interest accrued this month). Interest paid is an
 expense (`LoanInterestPaid`) and joins the interest record; interest **received** is a capital flow
@@ -948,7 +978,9 @@ the arrears rule. An auction may carry a bidder past 50 %; the merger then still
 loans to companies are an asset at what they are worth: owed × recovery of the borrower's grade (AAA–
 BBB 100 %, BB 95 %, B 85 %, CCC 70 %, CC 55 %, C 40 %, D 25 %), or the collateral's forced-sale value if
 more, never above face (`GetCompanyLoanReceivablesValue()`: book value, asset value, upstream's company
-value through `CorporateGetFinancialAssetsValue()`). Coupons and loan interest are in the interest
+value through `CorporateGetFinancialAssetsValue()`). A lending company's share of a restructured loan counts
+the same way (since the M2 review; before, the termed part of its claim vanished from its balance sheet at
+the settlement and came back installment by installment). Coupons and loan interest are in the interest
 record (EBIT adds them back) and the annual interest cost (interest cover).
 
 **Money integrity** (tests in `corporate_debt_market.cpp` / `corporate_debt_shell.cpp`): loans in a
@@ -1098,8 +1130,10 @@ funds the overdraft (it becomes a senior Crown claim with the Crown loan, which 
 `CrownLoanOrder`), seizes every lien and closes the company's auctions with the bids they have. Then:
 (1) cash above a month's costs pays senior claims (banks, bonds, the Crown; the secured part of a
 company loan ranks by its lien) before junior ones, pro rata within a rank; (2) up to 50 % of what is
-left, and no more than half the EBIT can serve, becomes one restructured loan, seniors first (12-month
-holiday, 24–96 equal installments, base + 1 % fixed); (3) the rest is cancelled for new shares worth
+left, and no more than half the EBIT can serve, becomes one restructured loan, seniors first (12 months of
+interest only, then 24–96 equal installments, base + 1 % fixed; until the M2 review the holiday was free of
+interest, a year of the creditors' money handed to the old shareholders and earnings that looked better
+than the business); (3) the rest is cancelled for new shares worth
 the equity the cancellation creates, less what the old shareholders keep — their equity if it was
 positive, else the 10 % floor of the shares; (4) what the shares cannot pay for is written off, junior
 claims first. A company that could pay therefore gives up control, not its creditors' money. Shares
@@ -1148,7 +1182,7 @@ retirement as bankrupt), `ScriptEventCompanyInTrouble`. With banking off nothing
 | Path | What happens to the company's claims and receivables |
 |------|---------------------------------------------------------|
 | Liquidation sale (`CMD_BUY_COMPANY` on a company in liquidation) | the price pays creditors by seniority, the rest the shareholders; the buyer takes the business free of debts |
-| Upstream's purchase outside the exchange (exchange closed) | as a sale, at upstream's takeover price |
+| Upstream's purchase outside the exchange (exchange closed) | as a sale, at exactly what the buyer paid (`GetCompanyPurchasePrice()`: the sale price when the company asked the buyer, upstream's takeover price otherwise; before the M2 review the court paid out the sale price of a company in liquidation that a buyer it never asked had taken over at the takeover price, creating or destroying the difference) |
 | The exchange's merger | everything transfers to the acquirer (restructured loans too); a probation does not |
 | Deletion (end of a liquidation, inactivity autoclean, a server's `reset_company`) | `Dissolve()`: liens seized, auctions closed, holdings sold, estate paid by seniority |
 | A lender disappears | its loans and restructured-loan shares pass to the public at their value (`SellReceivables()`); the borrowers keep owing |
@@ -1180,7 +1214,14 @@ earned or spent meanwhile (test "the stay: …").
 a friendly junior creditor gets nothing while seniors lose; dividends banked within four quarters are
 clawed back; once per decade; nobody can put another company into the court (only the company files,
 and only in distress); a company on probation cannot merge or buy; a buyer in arrears cannot buy a
-company; nobody can give money away in arrears. **Best remaining:** dividends banked more than four
+company; nobody can give money away in arrears, nor ever more than its cash holds beyond all its debts
+and its escrow (M2 review: upstream's give-money command only kept back the Crown loan, so borrowed money
+could go to a friend before a default, and a loan given back as a gift was a receivable made of nothing,
+`GetGiveMoneyRefusal()`); a filing ends the tender offers for the filer too, as a default does
+(`VoidTenderOffersBeforeCourt()`: before the M2 review offers for a company that filed stayed open across
+its settlement and bought diluted shares at the old price). A savegame from before the ladder that is in
+the middle of upstream's bankruptcy has its sale offer ended on load (`AfterLoadInsolvency()`, older saves
+only): the ladder decides. **Best remaining:** dividends banked more than four
 quarters before the default, funded by debt the banks were willing to lend (the rating and covenants
 limit it), and the 10 % floor an insolvent founder keeps.
 
@@ -1251,8 +1292,10 @@ a going concern; a forced restructuring, relapse, a contested auction and dissol
 save identity at every stage. Since M2-C1 the third company first sells part of its holding before its
 default (and, before the change, was liquidated over a few hundred pounds while holding shares worth
 far more — the case that prompted the materiality rules); on probation it pledges the rest and spends
-everything, so the interest on the Crown's working line goes unpaid; those arrears are trivial for about
-two years and only then material, so it relapses into liquidation, which auctions the pledged holding. The materiality and the stay: `corporate_insolvency_court.cpp` ("trivial arrears
+everything, so the interest on its restructured loan (due from the first month since the M2 review: the
+holiday spares the principal only) and on the Crown's working line goes unpaid; the arrears soon become
+material, so it relapses into liquidation, which auctions the pledged holding (`dev/gui_crash_test.sh` takes
+the save of the segment before its winding-up). The materiality and the stay: `corporate_insolvency_court.cpp` ("trivial arrears
 …", "the stay: …"), the sale before a default: `corporate_tender_shell.cpp`. By hand: `insolvency` and
 `corporate drain <company>` in the console.
 
@@ -1284,7 +1327,12 @@ later treaties) need.
 
 | Step | Rule |
 |------|------|
-| Launch | A holder of at least 25 % (`StakeLevel::Tender`) — or anyone, once the target is in play — offers a price at least 10 % above the target's market price without any offer (`TENDER_MIN_PREMIUM`) for 5 %+ of the shares (or all there are), up to every share the public and the other holders own; the founder's never tender. Optional condition: the bidder must end with more than X % (50 % = control, as a merger needs; 0 = none); it must be reachable. Bidder: not in arrears, no court order, at most 2 open offers, one per target, not waiting after a failed bid. Target: listed, not before the court. 1 % advisers' fee on the consideration, paid at once. |
+| Launch | A holder of at least 25 % (`StakeLevel::Tender`) — or anyone, once the target is in play — offers a price at least 10 % above the target's market price without any offer (`TENDER_MIN_PREMIUM`) for 5 %+ of the shares (or all there are), up to every share the public and the other holders own; the founder's never tender. At most the price at which the whole float is expected to tender
+(`TenderBook::GetMaximumPrice()`, `TenderQuote::max_price`: the full-acceptance price of the public's reservation price,
+about 30 % above the higher of market and fair value), or the minimum step over a rival if that is higher:
+more buys no shares, it only gives money away (`PriceTooHigh`; M2 review: a staged offer between friends, or by a
+bidder about to default, paid any premium to a friend's holding). The console's price `max` names it, and the
+directors bid no higher. Optional condition: the bidder must end with more than X % (50 % = control, as a merger needs; 0 = none); it must be reachable. Bidder: not in arrears, no court order, at most 2 open offers, one per target, not waiting after a failed bid. Target: listed, not before the court. 1 % advisers' fee on the consideration, paid at once. |
 | Financing | The whole consideration (price x shares sought) is held in **escrow** from the launch: it stays in the bidder's cash and balance sheet, but `GetAvailableMoney()` (upstream's, tagged hook) and `CheckCompanyHasMoney()` subtract it, so nothing — building, vehicles, scripts, dividends, trades, creditors' collection — can spend it. A bank that lends against shares (Union, Meridian) may finance part of it: at the launch it lends against the shares the offer will buy, counted at the market price at its advance, up to what it lends (`CompanyAccounts::committed_collateral`, which `DebtMarket::FillAccounts()` adds to `collateral`); the draw is an ordinary draw of its facility, drawn into the escrow. A bid is never a free bluff (fee, interest, failure cost, the money tied up) and its bank cannot strand it: the money is there, whatever a review or a call does meanwhile. |
 | Open | Closes on the first of the month three months after the launch (`TENDER_OFFER_MONTHS`). Every offer for a target closes on the same day. Nobody trades the target's shares (`StockRefusal::TenderOpen`; holders tender or wait), the target issues no shares and cannot be merged. Holders tender (`Tender`: their free shares, replacing an earlier tender) or take back (`Untender`) until the close; pledged shares cannot be tendered, and only what is still free at the close counts. |
 | Contest | A rival offer must beat the best price by 3 % (`TENDER_MIN_STEP`); a raise improves the price (by the step over its own and every rival's), the shares sought or the condition and worsens none; at most 3 raises per offer. A rival offer or a raise keeps every offer for the target open to the first of the month two months on (`TENDER_ANSWER_MONTHS`, so a director's monthly review always sees it), never beyond the first of the month six months after the first launch (`TENDER_CONTEST_MAX_MONTHS`). Finite steps, finite raises, one offer per bidder and target, a last day: the war ends. An offer cannot be withdrawn — except by a bidder a rival has outbid. |
@@ -1330,7 +1378,7 @@ shares gone). The merger's quote asks the acquirer for that repayment on top of 
 A lending company's lien on those shares, or a seized one, still stops the merger (repay first). No bank is
 ever left with a loan above what it would lend the merged company.
 
-**Abuses closed** (tests "Tender book - abuse: ..."): a bid to pump a holding (the founder's score and the
+**Abuses closed** (tests "Tender book - abuse: ..."): an offer priced above what the whole float tenders at (a gift; refused); a bid to pump a holding (the founder's score and the
 bidder's own valuation ignore the bid, nobody may sell into it, the bidder cannot withdraw, the price falls
 back, it pays fee and failure cost); two friends bidding against each other (no score moves, both pay and
 wait); a bidder in arrears, on probation or before the court; tendering pledged shares (refused, and only
@@ -1532,12 +1580,15 @@ the setting lets directors prey and no deal is being digested (12 months, and th
 Crown's back within the cycle's target), bids for a company in which it holds a quarter (or one in play,
 then as a contest): for the shares that lift it to 55 %, on condition of more than half, at the lowest
 price (bisection on `PreviewTender()`) at which the bankers give the offer the personality's chance
-(65 % / 80 %), never above what control is worth to it (fair value plus its control premium: 30 % / 15 %),
+(65 % / 80 %), never above what control is worth to it (fair value plus its control premium: 30 % / 15 %)
+nor above the exchange's ceiling (`TenderQuote::max_price`: more would buy no acceptance),
 paid from its own money first, else financed by the cheapest bank that lends against the shares, and only
 if the interest afterwards is at most a third of its EBIT. Outbid, it raises to the lowest price that wins
 while that is below its worth, else it withdraws; a best offer short of its chance in the last month is
 raised the same way. Controlled companies are merged when the buy-out and the debts fit (borrowing the gap
-within the ceiling, for a personality that runs on debt). A shareholder tenders its free shares to an offer
+within the ceiling, for a personality that runs on debt); the target's own cash pays its part of the buy-out
+(the merger is one transaction: `DirectorRival::merger_target_cash`, from `PreviewStockMerger()`), so a
+cash-rich company is merged without a draw. A shareholder tenders its free shares to an offer
 5 % over what they are worth unless it contends itself. A board fights an offer that may give its bidder
 control (chance ≥ 30 %) by personality unless it pays the welcome premium over fair value (40 % / 20 % / 30 %).
 
@@ -1930,16 +1981,19 @@ dedicated server and a headless client on this machine play two network games.
    company 5) pledges its holding to Meridian Capital, repays the Crown and borrows all Union Commercial
    and Meridian lend (`build/multiplayer/restructure_prep/borrowed.sav`). The server loads that; the client
    is moved into company 6, launches a tender offer for company 5 that closes two months later, then gives
-   its cash to company 4 (`corporate give me …`, now allowed in a network game for one's own company:
+   cash to company 4 (`corporate give me …`, now allowed in a network game for one's own company:
    upstream's ordinary command) in halving amounts from 2^24 pounds down to 1,024, each of which the
-   server pays or refuses, and misses its interest: arrears, the default, restructuring proceedings (the
-   stay), the settlement. 2 years. The borrowing is prepared in single player because a client's console
+   server pays or refuses (since the M2 review only what the cash holds beyond all the debts may be given),
+   and spends the rest on shares of the other companies (halving numbers, executed or refused) which it
+   pledges to Meridian Capital the month after, so that nothing is free to sell before the default; it
+   misses its interest: arrears, Meridian's call, the default, restructuring proceedings (the stay), the
+   settlement. 2 years. The borrowing is prepared in single player because a client's console
    computes "max" from the state before the month's work, which the server does before the command
    arrives: a draw of the whole limit was refused by a few pounds.
 4. *liquidate*: a single-player run takes the same save, has company 6 borrow from the Crown, spend
    everything, file, repay its restructured loan and wait out its probation, then borrow as in phase 3
-   (`build/multiplayer/liquidate_prep/borrowed.sav`); in the network game the client gives its cash away
-   and, restructured less than a decade ago, the company defaults into liquidation: the sale, the auctions,
+   (`build/multiplayer/liquidate_prep/borrowed.sav`); in the network game the client spends its cash as in
+   phase 3 and, restructured less than a decade ago, the company defaults into liquidation: the sale, the auctions,
    its end (the client watches as a spectator). 2 years.
 
 **Verdict.** Both processes run at desync debug level 1 (upstream's `commands-out.log`, see
@@ -1947,7 +2001,9 @@ dedicated server and a headless client on this machine play two network games.
 The corporate layer adds `msg: <date>; <fract>; corporate state <hash>`, written once per economy
 day by every process (`LogCorporateStateDigest()` in `CorporateOnStateGameLoopEnd()`): an FNV-1a
 hash of `DescribeCorporateState()`, the dump of every subsystem (`CorporateSubsystem::dump`:
-ledger, climate, stock market, banks, debt market, directors). A difference that leaves the random generator alone (a
+ledger, climate, stock market, banks with the court orders, debt market, insolvency court, tender book,
+directors) and every company's money, loans and upstream's sale state (`months_of_bankruptcy`,
+`bankrupt_value`, `bankrupt_asked`, `bankrupt_timeout`, which the court drives). A difference that leaves the random generator alone (a
 trade on other terms, another valuation) shows there too. The check passes when the client played
 to the server's last day, without a sync error, with the same digest every day. `MP_DESYNC_LEVEL=2`
 also writes the full dump on the first day of every month (`corporate …` lines): diff them to find
@@ -2126,7 +2182,9 @@ sh dev/debt_scenario.sh                                # DEBT SCENARIO OK; needs
 sh dev/insolvency_scenario.sh                          # INSOLVENCY SCENARIO OK; needs WrightAI in build/insolvency_scenario/ai
 sh dev/determinism_check.sh [seed]                     # DETERMINISM CHECK OK (~5 min): same seed twice, and play-through
                                                        # versus save -> load in the middle, must end in identical states
-                                                       # (tender offers open across the load in the middle since M2-C1)
+                                                       # (tender offers open across the load in the middle since M2-C1;
+                                                       # since the M2 review also a financed offer, bank debt against a pledge,
+                                                       # a loan between companies and a company in arrears and before the court)
 sh dev/tender_scenario.sh                              # TENDER SCENARIO OK; needs WrightAI in build/tender_scenario/ai
 sh dev/deal_scenario.sh                                # DEAL SCENARIO OK (~1 min, needs banking_scenario's healthy.sav)
 sh dev/gui_scenario.sh && sh dev/gui_crash_test.sh     # GUI SCENARIO OK, GUI CRASH TEST OK (needs the deal saves)

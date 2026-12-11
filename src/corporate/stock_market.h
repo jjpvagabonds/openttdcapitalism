@@ -148,6 +148,13 @@ struct StockMergerRequest {
 	CourtRestriction acquirer_court = CourtRestriction::None; ///< The acquirer's insolvency court order: on probation or in proceedings it merges nothing.
 	bool target_suspended = false; ///< Whether the target is in insolvency proceedings: the court, not a shareholder, decides its fate meanwhile.
 	bool target_in_tender = false; ///< Whether a tender offer for the target is open: the contest is decided first.
+	/**
+	 * The target's own cash it may spend: its cash less what it holds in escrow for its own tender offers. The
+	 * merger is one transaction and the acquirer controls that cash already, so it pays for the buy-out (and the
+	 * banks' repayment) as much as the acquirer's own; the shell moves it first. Negative for an overdraft, which
+	 * the acquirer's cash must cover as well: the merged company must not end up spending what it does not have.
+	 */
+	Money target_cash = 0;
 };
 
 /** New shares a court issues to one creditor in a restructuring. */
@@ -199,6 +206,8 @@ public:
 	StockQuote QuoteMerger(const StockMergerRequest &request) const;
 	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
 	StockOrderPreview PreviewMerger(const StockMergerRequest &request) const;
+	static Money GetMergerTargetCashUsed(const StockMergerRequest &request, const StockQuote &quote);
+	static Money GetMergerCashNeeded(const StockMergerRequest &request, const StockQuote &quote);
 	Money EstimateStakeCost(CompanyID trader, CompanyID issuer, ShareCount shares) const;
 
 	void AdvanceDay(CompanyID company, BasisPoints noise);

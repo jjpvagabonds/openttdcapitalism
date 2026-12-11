@@ -442,6 +442,8 @@ TEST_CASE("Debt market - stale and invalid acceptances are refused", "[corporate
 	CHECK(propose({100'000, BasisPoints{500 + COMPANY_LOAN_MAX_MARGIN.base() + 1}, 12, {}, false}) == DebtRefusal::InvalidRate);
 	CHECK(propose(economy.Terms(100'000, 12, {AssetKind::Shares, borrower, 100})) == DebtRefusal::InvalidSecurity); // its own shares
 	CHECK(propose(economy.Terms(100'000, 12, {AssetKind::Shares, lender, 100}, true)) == DebtRefusal::InvalidSecurity); // the lender cannot keep its own shares
+	/* Nor lend against them at all: on a default its own shares would be sold to pay itself, and a sale of the lender buys them out after its estate is paid. */
+	CHECK(propose(economy.Terms(100'000, 12, {AssetKind::Shares, lender, 100})) == DebtRefusal::InvalidSecurity);
 	CHECK(propose(economy.Terms(100'000, 12, {}, true)) == DebtRefusal::InvalidSecurity);
 	CHECK(propose(economy.Terms(5'000'000, 12)) == DebtRefusal::NotEnoughCash);
 	CHECK(economy.debt.QuoteLoanProposal(lender, lender, true, economy.Terms(100'000, 12), economy.banks, economy, economy.context).refusal == DebtRefusal::OwnCompany);

@@ -231,8 +231,8 @@ void ExecuteInsolvencyAction(CompanyID company, InsolvencyAction action, uint32_
 	const CreditContext context = GetCreditContext();
 	switch (action) {
 		case InsolvencyAction::File: {
-			/* Its tender offers end first: the escrow belongs to the estate (tender_func.h). */
-			VoidTenderBidsOf(company);
+			/* The tender offers it is part of end first: its escrow belongs to the estate, offers for it end (VoidTenderOffersBeforeCourt()). */
+			VoidTenderOffersBeforeCourt(company);
 			/* A filing is settled at once, exactly as the company's preview showed it (PreviewRestructuring()). */
 			const RestructuringForecast forecast = _insolvency_court.Forecast(company, GetInsolvencyModels(), env, context);
 			ApplyInsolvencySettlement(_insolvency_court.OpenRestructuring(company, true, GetInsolvencyModels(), env, context));
@@ -474,9 +474,8 @@ static void AddInsolvencyCompany(CompanyID company)
 static void SettleInsolvencySale(CompanyID absorbed, CompanyID acquirer)
 {
 	if (!IsInsolvencyLadderActive() || !_insolvency_court.HasCompany(absorbed) || !_credit_market.HasCompany(absorbed)) return;
-	const Company *c = Company::Get(absorbed);
-	const bool liquidation = _insolvency_court.Get(absorbed).stage == InsolvencyStage::Liquidation;
-	const Money price = liquidation ? c->bankrupt_value : CalculateHostileTakeoverValue(c);
+	/* Exactly what the buyer pays: a takeover of a company in liquidation by a company it did not ask pays upstream's takeover price, not the court's. */
+	const Money price = GetCompanyPurchasePrice(absorbed, acquirer);
 	const GameInsolvencyEnvironment env(StockQueryBasis::Now);
 	ApplyInsolvencySettlement(_insolvency_court.SellCompany(absorbed, acquirer, price, GetInsolvencyModels(), env, GetCreditContext()));
 }
@@ -511,6 +510,18 @@ static void AfterLoadInsolvency()
 	const auto result = _insolvency_court.records.Reconcile([](CompanyID company) { return Company::IsValidID(company); });
 	if (result.created != 0) Debug(corporate, 1, "Insolvency: {} companies without a court record are in no proceedings", result.created);
 	if (result.dropped != 0) Debug(corporate, 0, "Insolvency: dropped the court records of {} companies that do not exist", result.dropped);
+	/* A savegame from before the ladder may be in the middle of upstream's bankruptcy: the ladder decides from now on
+	 * (an overdraft beyond the Crown's headroom is arrears), and upstream's offer of the company, which no court made, ends. */
+	if (IsCorporateSaveVersionBefore(CSV_INSOLVENCY) && IsInsolvencyLadderActive()) {
+		for (Company *c : Company::Iterate()) {
+			if (c->months_of_bankruptcy == 0 && c->bankrupt_asked.None()) continue;
+			Debug(corporate, 1, "Insolvency: company {} was {} months into upstream's bankruptcy; the insolvency ladder takes over", c->index, c->months_of_bankruptcy);
+			c->months_of_bankruptcy = 0;
+			c->bankrupt_asked = CompanyMask{};
+			c->bankrupt_timeout = 0;
+			c->bankrupt_value = 0;
+		}
+	}
 	CheckInsolvencyConsistency("after load");
 
 	if (_debug_corporate_level < 2) return;

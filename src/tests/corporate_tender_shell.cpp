@@ -20,13 +20,16 @@
 #include "../company_func.h"
 #include "../core/backup_type.hpp"
 #include "../corporate/bank_base.h"
+#include "../corporate/bank_func.h"
 #include "../corporate/corporate_hooks.h"
+#include "../corporate/credit_func.h"
 #include "../corporate/debt_base.h"
 #include "../corporate/insolvency_base.h"
 #include "../corporate/stock_base.h"
 #include "../corporate/stock_cmd.h"
 #include "../corporate/tender_base.h"
 #include "../corporate/tender_cmd.h"
+#include "../corporate/tender_func.h"
 #include "../settings_type.h"
 #include "../timer/timer_game_economy.h"
 
@@ -139,7 +142,7 @@ TEST_CASE("Tender shell - the command, the escrow upstream cannot spend, suspend
 	TenderRequest launch;
 	launch.action = TenderAction::Launch;
 	launch.target = target->index;
-	launch.price = ScaleSharePrice(market, BasisPoints{14'000}, Rounding::Up);
+	launch.price = ScaleSharePrice(market, BasisPoints{12'500}, Rounding::Up);
 	launch.shares = ShareCount{8'500};
 	launch.condition = BasisPoints{5'000};
 
@@ -216,6 +219,57 @@ TEST_CASE("Tender shell - the command, the escrow upstream cannot spend, suspend
 	CHECK(_stock_market.Get(target->index).holdings[bidder->index] > ShareCount{8'500});
 	CHECK(_stock_market.Get(target->index).GetSettledPrice() == _stock_market.Get(target->index).GetUndisturbedPrice());
 	CHECK_FALSE(_stock_market.FindInconsistency().has_value());
+
+	delete holder;
+	delete target;
+	delete bidder;
+}
+
+TEST_CASE("Tender shell - a target that files for restructuring ends the offers for it, their financing repaid", "[corporate]")
+{
+	TenderShellBackup backup;
+	REQUIRE(Company::CanAllocateItem(3));
+	Company *bidder = FoundTenderTestCompany(3'000'000, 200'000);
+	Company *target = FoundTenderTestCompany(500'000, 50'000);
+	Company *holder = FoundTenderTestCompany(500'000, 50'000);
+	ListTenderTestCompany(target->index, 15'000);
+	GiveTenderTestShares(bidder->index, target->index, 6'500);
+	GiveTenderTestShares(holder->index, target->index, 2'000);
+
+	/* A leveraged offer for the target, which a holder tendered to. */
+	TenderRequest launch;
+	launch.action = TenderAction::Launch;
+	launch.target = target->index;
+	launch.price = ScaleSharePrice(_stock_market.Get(target->index).GetUndisturbedPrice(), BasisPoints{12'500}, Rounding::Up);
+	launch.shares = ShareCount{8'500};
+	launch.lender = Lender::MeridianCapital;
+	launch.borrow = 100'000;
+	REQUIRE(RunTenderCommand(bidder->index, launch).Succeeded());
+	REQUIRE(_tender_book.offers.size() == 1);
+	TenderRequest tender;
+	tender.action = TenderAction::Tender;
+	tender.offer = _tender_book.offers.front().id;
+	tender.shares = ShareCount{2'000};
+	REQUIRE(RunTenderCommand(holder->index, tender).Succeeded());
+	const BankFacility &meridian = _credit_market.Get(bidder->index).facilities[to_underlying(Lender::MeridianCapital)];
+	REQUIRE(meridian.drawn >= 100'000);
+
+	/* The target falls into arrears (an overdraft beyond what the Crown lends) and files: it is before the court, so every offer for it ends. */
+	target->money = -650'000;
+	REQUIRE(IsCompanyInArrears(target->index));
+	ExecuteInsolvencyAction(target->index, InsolvencyAction::File, 0, 0);
+	REQUIRE(GetCompanyCourtRestriction(target->index) == CourtRestriction::Probation);
+	CHECK(_tender_book.offers.empty());
+	CHECK_FALSE(IsCompanyInTender(target->index));
+	CHECK(CorporateGetReservedMoney(bidder->index) == 0);
+	/* Not the bidder's doing: no cost, no wait, and the bank's financing repaid from the escrow. */
+	CHECK(meridian.drawn == 0);
+	CHECK(GetTenderCooldownEnd(bidder->index, target->index) == TimerGameEconomy::Date{});
+	/* Nothing changed hands: the holder keeps its shares. */
+	CHECK(_stock_market.Get(target->index).holdings[holder->index] == ShareCount{2'000});
+	CHECK(_stock_market.Get(target->index).holdings[bidder->index] == ShareCount{6'500});
+	CHECK_FALSE(_stock_market.FindInconsistency().has_value());
+	CHECK_FALSE(_tender_book.FindInconsistency().has_value());
 
 	delete holder;
 	delete target;

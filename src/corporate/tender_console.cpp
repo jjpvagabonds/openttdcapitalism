@@ -59,7 +59,7 @@ static void PrintTenderHelp()
 	IConsolePrint(CC_HELP, "  tender estimate <target> <price>                          what the public would tender at a price");
 	IConsolePrint(CC_HELP, "  tender defence <target>                                   what each defence costs the target now");
 	IConsolePrint(CC_HELP, "  tender launch <bidder> <target> <price> <shares> <condition> [<bank> <amount>|max]");
-	IConsolePrint(CC_HELP, "      price: pounds with decimals, 'min' or 'min+<bp>'; shares: a number or 'max'; condition: 'none', 'control' or basis points");
+	IConsolePrint(CC_HELP, "      price: pounds with decimals, 'min', 'min+<bp>' or 'max' (where the whole float tenders); shares: a number or 'max'; condition: 'none', 'control' or basis points");
 	IConsolePrint(CC_HELP, "  tender raise <bidder> <offer>|first <price> <shares>|same|max <condition>|same [<bank> <amount>|max]");
 	IConsolePrint(CC_HELP, "  tender withdraw <bidder> <offer>|first                    withdraw an outbid offer");
 	IConsolePrint(CC_HELP, "  tender tender <holder> <offer>|first <shares>|all          tender shares (replaces the earlier tender)");
@@ -80,14 +80,17 @@ static void ReportTenderPosted(bool posted)
 }
 
 /**
- * Parse a price: pounds with up to two decimals, "min" (the lowest price allowed now) or "min+<bp>".
+ * Parse a price: pounds with up to two decimals, "min" (the lowest price allowed now), "min+<bp>" or "max"
+ * (the highest price allowed now: the one at which the whole float tenders, TenderQuote::max_price).
  * @param arg The argument.
  * @param min The lowest price allowed now.
+ * @param max The highest price allowed now.
  * @return The price, if valid.
  */
-static std::optional<SharePrice> ParseTenderPrice(std::string_view arg, SharePrice min)
+static std::optional<SharePrice> ParseTenderPrice(std::string_view arg, SharePrice min, SharePrice max)
 {
 	if (arg == "min") return min;
+	if (arg == "max") return max;
 	if (arg.starts_with("min+")) {
 		const std::optional<int32_t> extra = ParseInteger<int32_t>(arg.substr(4));
 		if (!extra.has_value()) return std::nullopt;
@@ -272,7 +275,7 @@ static bool ConTender(std::span<std::string_view> argv)
 		return true;
 	}
 	if (verb == "estimate" && argv.size() >= 4) {
-		const std::optional<SharePrice> price = ParseTenderPrice(argv[3], SharePrice{0});
+		const std::optional<SharePrice> price = ParseTenderPrice(argv[3], SharePrice{0}, SharePrice{0});
 		const TenderAcceptanceEstimate estimate = GetTenderAcceptanceEstimate(*company, price.value_or(SharePrice{0}));
 		IConsolePrint(CC_INFO, "At {} the public weighs the offer against {} (loyalty {}): premium {}, expected to tender {} of the float ({}..{}).", FormatLogPrice(price.value_or(SharePrice{0})),
 				FormatLogPrice(estimate.reservation_price), FormatLogPercent(estimate.loyalty), FormatLogPercent(estimate.premium), FormatLogPercent(estimate.expected),
@@ -303,7 +306,7 @@ static bool ConTender(std::span<std::string_view> argv)
 		probe.price = SharePrice{1};
 		probe.shares = ShareCount{1};
 		const TenderQuote bounds = QuoteTenderAction(*company, probe);
-		const std::optional<SharePrice> price = ParseTenderPrice(argv[4], bounds.min_price);
+		const std::optional<SharePrice> price = ParseTenderPrice(argv[4], bounds.min_price, bounds.max_price);
 		const std::optional<BasisPoints> condition = ParseTenderCondition(argv[6]);
 		if (!price.has_value() || !condition.has_value()) {
 			PrintTenderHelp();
@@ -329,7 +332,7 @@ static bool ConTender(std::span<std::string_view> argv)
 		probe.shares = offer->sought;
 		probe.condition = offer->condition;
 		const TenderQuote bounds = QuoteTenderAction(*company, probe);
-		const std::optional<SharePrice> price = argv[4] == "same" ? std::optional<SharePrice>{offer->price} : ParseTenderPrice(argv[4], bounds.min_price);
+		const std::optional<SharePrice> price = argv[4] == "same" ? std::optional<SharePrice>{offer->price} : ParseTenderPrice(argv[4], bounds.min_price, bounds.max_price);
 		const std::optional<BasisPoints> condition = argv[6] == "same" ? std::optional<BasisPoints>{offer->condition} : ParseTenderCondition(argv[6]);
 		if (!price.has_value() || !condition.has_value()) {
 			PrintTenderHelp();

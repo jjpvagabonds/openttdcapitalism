@@ -290,6 +290,8 @@ struct DirectorRival {
 	bool merger_allowed = false; ///< Whether a merger is allowed now (control, cash, vehicle limits); only asked when the director holds more than half.
 	StockRefusal merger_refusal = StockRefusal::None; ///< Why a merger is refused now, when the director holds more than half.
 	Money merger_cost = 0; ///< What the merger pays the other shareholders; only asked when the director holds more than half.
+	Money merger_repayment = 0; ///< What the merger repays the banks holding its shares the director pledged, on top of #merger_cost.
+	Money merger_target_cash = 0; ///< The part of #merger_cost and #merger_repayment its own cash pays (the merger is one transaction, StockOrderPreview::target_cash_used); negative by its overdraft, which the acquirer's cash must cover.
 	CreditGrade grade = CreditGrade::End; ///< Its credit grade.
 	int64_t debt_ratio = 0; ///< Its total debt against its asset value, basis points.
 	Money asset_value = 0; ///< Its asset value as the banks count it.

@@ -208,7 +208,8 @@ quoted, charted, used for every valuation of holdings and for the score.
   generator: a *mood* that drifts daily with climate-dependent noise and fades only over decades
   (±20 %), plus a *news* part (±10 %) that fades by 3 % a month and comes from readable events — a
   dividend raised (if the earnings cover it), cut or missed; quarterly earnings well above or below
-  their trend ("earnings surprise"); a disclosed stake whose holder could win control (takeover
+  the trend the earlier quarters extrapolate to ("earnings surprise": steady growth is no news, only a
+  change of pace is); a disclosed stake whose holder could win control (takeover
   speculation, and its fading when the stake is sold); a merger (the acquirer's market doubts the
   price). The shares window shows the sentiment in words ("warm", "gloomy"), the latest news with
   their effect, and where the news part leaves the price in a year.
@@ -242,10 +243,13 @@ the record (multiple); raising it is good news, cutting or missing it bad news (
 | ≥ 5 % | Public disclosure (newspaper item) — the target is warned |
 | ≥ 10 % | Insider view: full financial statements of the target |
 | ≥ 25 % | May launch a **tender offer** for the public float at a premium, announced in advance so the target can respond *(arrives with M2, when credit makes large bids affordable)* |
-| > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %, and never below fair value; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts* |
+| > 50 % | **Control**: may execute a merger. Minority holders are bought out at market + 15 %, and never below fair value; the founder is paid out for their shares into fortune; the acquirer absorbs all assets *and all debts*. The merger is one transaction: the target's own cash (not held in escrow) pays its part of the buy-out, and the acquirer covers any overdraft of the target *(M2 review)* |
 
 *Tender offers, as built (M2-C1):* from 25 % a holder announces an offer for shares the public and the
-other holders own, at least 10 % above the market price without any offer, for 5 % or more of the shares,
+other holders own, at least 10 % above the market price without any offer and at most the price at which
+the whole float is expected to tender (about 30 % above the higher of market and fair value; more buys no
+shares and would only be a gift, M2 review; beating a rival by the minimum step is always allowed), for 5 %
+or more of the shares,
 optionally on condition of ending above a stake (50 % = control). The whole price is held in escrow from
 the launch (the cash stays on the bidder's balance sheet but nothing may spend it); Union and Meridian
 may finance part of it against the shares it will buy, which are pledged to them at the close. It is
@@ -328,7 +332,8 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   the lender the collateral or a claim convertible into shares. Lending to a weak rival is a
   legitimate takeover strategy.
   *As built (M2-B1):* a borrower may also ask a named company; rate between the base rate and base
-  + 20 %; the lender chooses at the offer whether it keeps the collateral (shares worth what is owed)
+  + 20 %; security is shares of a third company (never the lender's own, M2 review); the lender chooses
+  at the offer whether it keeps the collateral (shares worth what is owed)
   or has it auctioned; the conversion of a claim into shares belongs to restructuring (M2-B2).
   Interest received is not earnings (circular lending must not create any); a loan to a shaky
   borrower is worth less than its face value on the lender's balance sheet. A server may switch
@@ -353,7 +358,7 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   a filing is settled **at once, exactly as the preview showed it**. The haircut is not a fixed
   30–50 %: it follows from **absolute priority**. Cash above a month's costs pays senior claims
   first; up to half of what is left becomes one restructured term loan, no more than half of the
-  company's EBIT can serve (24–96 monthly installments after a 12-month holiday, base + 1 %); the
+  company's EBIT can serve (24–96 monthly installments after 12 months of interest only, base + 1 %); the
   rest is cancelled for new shares worth the equity the cancellation creates, less what the old
   shareholders keep (their positive equity, else a 10 % floor); only what those shares cannot pay
   for is written off, junior claims first. A company that could pay therefore loses control rather
@@ -374,6 +379,12 @@ punishes over-reach, and replace "game over" bankruptcy with a dramatic but surv
   (at most £1,000 or 1 % of a quarter's costs) are collected even into an overdraft, and arrears still
   trivial never become a default. Once proceedings open the court stays every creditor: nothing is charged,
   collected or accrued until the settlement, which is the one shown at the opening.
+
+  *As built (M2 review):* a company gives away only the cash it holds beyond all its debts and its escrow
+  (upstream kept back only its own loan: borrowed money could be handed to a friend before a default); a
+  filing ends the tender offers for the filer as a default does; a company bought outside the exchange pays
+  its creditors exactly what the buyer paid; the restructured loan's holiday spares the principal, not the
+  interest.
 
 **Decisions.** Loans are flexible but variable-rate and callable; bonds are cheap but rigid; equity
 is permanent but dilutive. Each crisis type punishes a different financing mix.
@@ -806,7 +817,7 @@ there is something worth fighting over.
 | Stock | Private-company discount | 5 % of the earnings part of the fair value |
 | Stock | P/E by climate | Depression 6 · Recession 8 · Recovery 11 · Expansion 13 · Boom 16 |
 | Stock | Market sentiment: mood / news / total | ±20 %, fades 0.6 %/month, daily noise ±0.2–0.5 % / ±10 %, fades 3 %/month / ±25 % |
-| Stock | Sentiment news | dividend raise +yield added (≤ 3 %), cut −1 % − yield removed (≤ 5 %), miss −5 %; earnings vs trend beyond ±5 %: ×10 % (≤ 2.5 %); takeover speculation ±1 % per threshold; acquirer −3 % |
+| Stock | Sentiment news | dividend raise +yield added (≤ 3 %), cut −1 % − yield removed (≤ 5 %), miss −5 %; earnings vs the extrapolated trend (least squares over up to 7 quarters) beyond ±5 %: ×10 % (≤ 2.5 %); takeover speculation ±1 % per threshold; acquirer −3 % |
 | Stock | Price impact of a trade | 50 % × shares / float, the trader's own, reset monthly |
 | Stock | Dividend record bonus | up to 8 % of the multiple: × min(streak, 12 quarters) / 12 × min(payout, 50 %) / 50 % |
 | Stock | Dividends | at most the retained earnings (and the cash) |
@@ -832,10 +843,10 @@ there is something worth fighting over.
 | Credit | Auctions (as built M2-B1) | open one month, sealed bids, reserve = value − 20 %, fee 2 % |
 | Credit | Receivables on the lender's books | owed × recovery by the borrower's grade (100 % to BBB … 25 % at D), or the collateral's forced-sale value, never above face |
 | Credit | Restructuring haircut / lock-up | 30–50 % / 3 years |
-| Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after a 12-month holiday at base + 1 %; old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
+| Credit | Restructuring (as built M2-B2) | haircut by absolute priority (not fixed); ≤ 50 % termed out, debt service ≤ 50 % of EBIT, 24–96 installments after 12 months of interest only (M2 review: the holiday was interest-free) at base + 1 %; old shareholders keep ≥ 10 %; probation 36 months, ceiling CCC → B → BB yearly, Crown line 3 months' costs; once per 10 years; settled ≥ 28 days after a default, at once on a filing |
 | Credit | Liquidation (as built M2-B2) | sale of the whole company 2 months at the auction reserve of its going-concern value; auctions 1 month; claw-back of the founder's dividends of the last 4 quarters |
 | Credit | Material default (as built M2-C1) | trivial arrears ≤ max(£1,000, 1 % of a quarter's costs) collected; free holdings sold before a default; no accrual or collection during proceedings |
-| Stock | Tender offers (as built M2-C1) | from 25 %; premium ≥ 10 % over the market; ≥ 5 % of the shares; open 3 months; rival/raise step 3 %, 3 raises, answer window to the month after next, contest ≤ 6 months; fee 1 %, failure cost 1 %, a year's wait; public: 20 % at the reservation price + 2.5 % per 1 % premium, ≤ 95 %, noise ±10 %; loyalty = record bonus + ½ rating adjustment, ±10 %; price moves ≤ 90 % towards the offer by its chance |
+| Stock | Tender offers (as built M2-C1) | from 25 %; premium ≥ 10 % over the market, price ≤ where the whole float tenders (or the step over a rival; M2 review); ≥ 5 % of the shares; open 3 months; rival/raise step 3 %, 3 raises, answer window to the month after next, contest ≤ 6 months; fee 1 %, failure cost 1 %, a year's wait; public: 20 % at the reservation price + 2.5 % per 1 % premium, ≤ 95 %, noise ±10 %; loyalty = record bonus + ½ rating adjustment, ±10 %; price moves ≤ 90 % towards the offer by its chance |
 | AI | Director debt target by phase (recovery / expansion / boom / recession / depression) and ceiling, of the asset value (as built M2-C2) | conservative 15/15/10/10/10 % ≤ 25 %; opportunist 40/35/10/20/30 % ≤ 45 %; raider 50/45/25/30/45 % ≤ 60 %; +5 % when aggressive |
 | AI | Director credit (as built M2-C2) | a tranche of two cash reserves when the script AI spent its cash and Crown loan and earns its rate plus 5 / 3 / 0 %; bonds while the base rate ≤ 6 / 5 / 8 %; lends 40 / 25 / 0 % of spare cash (≥ 4 reserves) to BBB / BB (to B against 150 % in shares), 0.5 % below the borrower's bank; a raider lends ≤ 30 % of a B–CCC rival's value |
 | AI | Director tender offers (as built M2-C2) | for 55 % on condition of control, at the lowest price the bankers give 65 % (raider) / 80 % (opportunist), never above fair + 30 % / 15 %; interest cover ≥ 3× afterwards; 12 months between deals; boards fight bids below fair + 40 / 20 / 30 % |
@@ -870,9 +881,9 @@ Decided by the project owner:
 
 Open questions for later milestones: fractional industry stakes; armoured trains and patrol boats; whether script AIs or the built-in director should have
 priority when both want to act; multiplayer etiquette settings (e.g. disabling covert operations
-or offensive units on public servers); whether an earnings surprise should be measured against an
-extrapolated trend rather than the trailing mean (in M1-F soaks a growing company's news is good
-news quarter after quarter, and listed prices sit 2–8 % above fair value on average).
+or offensive units on public servers). *(Settled in the M2 review: an earnings surprise is measured
+against the extrapolated trend, so steady growth is no news; a growing company's price no longer sits
+above its fair value on average.)*
 
 Findings to act on, from the M2 director simulations (eight 45-year games):
 
@@ -881,8 +892,9 @@ Findings to act on, from the M2 director simulations (eight 45-year games):
   in free play. This is stock OpenTTD's late-game weakness showing through. Industry purchases
   (M3), crises (M4) and taxes (M5) are the intended answers; re-run the director simulations and
   re-tune after M3 rather than forcing distress through director rules now.
-* **Merger cash timing** (decided, to implement in the M2 review): a company with control may
-  count the target's own cash towards the buy-out of the minority, because the merger is one
-  transaction and the acquirer already controls that cash.
+* **Merger cash timing** (decided; built in the M2 review): a company with control may count the
+  target's own cash (less what it holds in escrow) towards the buy-out of the minority and the banks'
+  repayment, because the merger is one transaction and the acquirer already controls that cash; an
+  overdrawn target's overdraft must be covered by the acquirer's cash as well.
 * **Contested tenders never arise**, because a first bidder who already holds 45–50 % cannot be
   beaten. Revisit with diplomacy (M7: white knights by treaty).

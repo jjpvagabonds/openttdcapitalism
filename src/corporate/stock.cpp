@@ -246,6 +246,17 @@ StockTradeRequest MakeStockTradeRequest(CompanyID trader, StockTradeAction actio
 }
 
 /**
+ * Get the target's own cash a merger may spend: its cash less what it holds in escrow for its own tender
+ * offers (StockMergerRequest::target_cash). Its real cash, also with infinite money: the shell moves it.
+ * @param target The target; must exist.
+ * @return The cash; negative for an overdraft.
+ */
+static Money GetMergerTargetCash(CompanyID target)
+{
+	return Company::Get(target)->money - GetTenderEscrow(target);
+}
+
+/**
  * Gather a merger with the target's current fundamentals and the acquirer's cash.
  * @param acquirer The controlling shareholder.
  * @param target The company to absorb.
@@ -266,7 +277,10 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 	request.target_suspended = GetCompanyCourtRestriction(target) == CourtRestriction::Proceedings;
 	request.target_in_tender = IsCompanyInTender(target);
 	if (Company::IsValidID(acquirer)) request.available_cash = GetAvailableMoney(acquirer);
-	if (Company::IsValidID(target)) request.target_fundamentals = GatherCompanyFundamentals(target, basis);
+	if (Company::IsValidID(target)) {
+		request.target_fundamentals = GatherCompanyFundamentals(target, basis);
+		request.target_cash = GetMergerTargetCash(target);
+	}
 	return request;
 }
 
@@ -696,6 +710,10 @@ void ExecuteStockMerger(CompanyID acquirer, CompanyID target)
 	const StockMergerRequest request = MakeStockMergerRequest(acquirer, target, StockQueryBasis::Now);
 	const StockQuote quote = _stock_market.QuoteMerger(request);
 	const Money fortune_before = _stock_market.Get(target).fortune;
+	/* The merger is one transaction: the target's own cash passes first and pays its part of the buy-out and the banks' repayment, so the acquirer's cash never dips below zero on the way (AbsorbCompany() moves the rest: escrow, or an overdraft). */
+	const Money target_cash = StockMarket::GetMergerTargetCashUsed(request, quote);
+	BookCorporateCashFlow(target, LedgerCategory::Mergers, -target_cash);
+	BookCorporateCashFlow(acquirer, LedgerCategory::Mergers, target_cash);
 	/* The target's shares the acquirer pledged to banks end first: the merger cancels them. */
 	SettleMergerPledges(acquirer, target);
 	const StockSettlement settlement = _stock_market.ExecuteMerger(request, DescribeFounder(target, FounderExit::Merger));

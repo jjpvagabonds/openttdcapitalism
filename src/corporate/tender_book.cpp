@@ -297,6 +297,23 @@ TenderAcceptanceInputs TenderBook::GetAcceptanceInputs(CompanyID target, SharePr
 }
 
 /**
+ * Get the highest price an offer for a company may name now: the price at which the whole float is
+ * expected to tender (GetTenderFullAcceptancePrice() of the public's reservation price). More buys no
+ * shares; it only hands money to whoever tenders, which would make an offer between friends a gift that
+ * nothing caps (a bidder about to default paying its creditors' money to a friend's holding). When the
+ * lowest price allowed is higher (the step over a rival), that step is allowed: a contest is never stuck.
+ * @param target The company; must be registered.
+ * @param min_price The lowest price allowed now.
+ * @param models The models.
+ * @return The highest price; never below the lowest one.
+ */
+SharePrice TenderBook::GetMaximumPrice(CompanyID target, SharePrice min_price, const TenderModels &models) const
+{
+	const SharePrice reservation = EstimatePublicAcceptance(this->GetAcceptanceInputs(target, min_price, models)).reservation_price;
+	return std::max(min_price, GetTenderFullAcceptancePrice(reservation));
+}
+
+/**
  * Get what decides whether an offer succeeds at its close as things stand: the public float and its
  * expected acceptance, what the holders tendered (as far as they still hold it free of pledges), the
  * bidder's holding and the condition.
@@ -514,12 +531,17 @@ TenderQuote TenderBook::QuoteLaunch(const TenderRequest &request, const TenderMo
 	quote.market_price = issuer.GetUndisturbedPrice();
 	quote.best_rival_price = this->GetBestPrice(target);
 	quote.min_price = GetTenderMinimumPrice(quote.market_price, quote.best_rival_price);
+	quote.max_price = this->GetMaximumPrice(target, quote.min_price, models);
 	quote.available = issuer.public_shares + issuer.GetSharesHeldByCompanies() - held;
 	quote.shares = request.shares;
 	if (request.price <= 0 || request.price > STOCK_MAX_PRICE || request.shares <= 0) return TenderQuote::Refused(TenderRefusal::InvalidAmount);
 	if (request.condition < 0 || request.condition >= BASIS_POINTS_FULL) return TenderQuote::Refused(TenderRefusal::InvalidAmount);
 	if (request.price < quote.min_price) {
 		quote.refusal = in_play && request.price >= GetTenderMinimumPrice(quote.market_price, SharePrice{0}) ? TenderRefusal::BelowRivalOffer : TenderRefusal::PriceTooLow;
+		return quote;
+	}
+	if (request.price > quote.max_price) {
+		quote.refusal = TenderRefusal::PriceTooHigh;
 		return quote;
 	}
 	if (request.shares > quote.available) {
@@ -571,6 +593,7 @@ TenderQuote TenderBook::QuoteRaise(const TenderRequest &request, const TenderMod
 	quote.market_price = issuer.GetUndisturbedPrice();
 	quote.best_rival_price = this->GetBestPrice(offer->target, offer->id);
 	quote.min_price = ClampSharePrice(ScaleSharePrice(std::max(offer->price, quote.best_rival_price), BASIS_POINTS_FULL + TENDER_MIN_STEP, Rounding::Up));
+	quote.max_price = this->GetMaximumPrice(offer->target, quote.min_price, models);
 	quote.available = issuer.public_shares + issuer.GetSharesHeldByCompanies() - held;
 	quote.shares = request.shares;
 
@@ -583,6 +606,10 @@ TenderQuote TenderBook::QuoteRaise(const TenderRequest &request, const TenderMod
 	}
 	if (better_price && request.price < quote.min_price) {
 		quote.refusal = quote.best_rival_price >= offer->price ? TenderRefusal::BelowRivalOffer : TenderRefusal::NotBetter;
+		return quote;
+	}
+	if (better_price && request.price > quote.max_price) {
+		quote.refusal = TenderRefusal::PriceTooHigh;
 		return quote;
 	}
 	if (request.shares > quote.available) {

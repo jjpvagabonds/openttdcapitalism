@@ -29,7 +29,7 @@
 # Usage (Git Bash, from the repository root):  sh dev/gui_crash_test.sh
 #   Needs build/gui_scenario/gui.sav (sh dev/gui_scenario.sh) and build/banking_scenario/*.sav
 #   (sh dev/banking_scenario.sh) and build/deal_scenario/*.sav (sh dev/deal_scenario.sh); uses
-#   build/insolvency_scenario/runs/s32.sav when it exists.
+#   the insolvency scenario's save of the segment before company 3 is wound up, when it exists.
 set -e
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -110,7 +110,13 @@ printf 'corporate open banking 1 maturities\r\ncorporate open bond 12 issue 5\r\
 run banking_rival "$BANKING/healthy.sav" $((2 * TICKS_PER_MONTH)) "$CFG"
 
 # A company that ceases to exist under its open windows: company 3 of the insolvency scenario is wound up.
-GONE="$REPO/build/insolvency_scenario/runs/s32.sav"
+# The save of the segment before the one that winds company 3 up (its timing follows the scenario's rules).
+GONE=""
+WOUND=$(grep -a -l "Insolvency: company 2 wound up" "$REPO"/build/insolvency_scenario/runs/s*.log 2> /dev/null | head -1)
+if [ -n "$WOUND" ]; then
+	SEGMENT=$(basename "$WOUND" .log | tr -d 's')
+	GONE="$REPO/build/insolvency_scenario/runs/s$((SEGMENT - 1)).sav"
+fi
 if [ -f "$GONE" ]; then
 	printf "script banking_gone_console.log\r\ncorporate open banking 3 distress\r\ncorporate open balance 3\r\n" > scripts/game_start.scr
 	rm -f scripts/b1.scr

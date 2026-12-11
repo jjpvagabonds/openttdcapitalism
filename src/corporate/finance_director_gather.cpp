@@ -385,10 +385,12 @@ static DirectorRival GatherRival(CompanyID self, const Company *c, const Directo
 	if (toehold_missing > 0) rival.toehold_cost = GetStockStakeCost(self, id, toehold_missing);
 	/* A merger quote values the target from its vehicles: ask only when the director controls it. */
 	if (GetStockStakeLevel(self, id) == StakeLevel::Control) {
-		const StockQuote merger = QuoteStockMerger(self, id, StockQueryBasis::Now);
-		rival.merger_allowed = merger.IsAllowed();
-		rival.merger_refusal = merger.refusal;
-		rival.merger_cost = merger.value;
+		const StockOrderPreview merger = PreviewStockMerger(self, id, StockQueryBasis::Now);
+		rival.merger_allowed = merger.quote.IsAllowed();
+		rival.merger_refusal = merger.quote.refusal;
+		rival.merger_cost = merger.quote.value;
+		rival.merger_repayment = std::max<Money>(-merger.quote.cash - merger.quote.value, 0);
+		rival.merger_target_cash = -merger.quote.cash - merger.acquirer_cash_needed;
 	}
 	return rival;
 }

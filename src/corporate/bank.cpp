@@ -273,8 +273,9 @@ static std::string DumpCompanyCredit(CompanyID company)
 	const CreditRecord &r = credit.record;
 	std::string components;
 	for (size_t i = 0; i < CREDIT_COMPONENT_COUNT; i++) components += fmt::format(" {}:{}", r.values[i], r.points[i]);
-	return fmt::format("Bank loaded: company {} facilities{} overdraft {} interest{} rating {} score {} components{} reviewed {} arrears {}/{}/{}/{}",
-			company, facilities, credit.overdraft_balance_days, interest, to_underlying(r.grade), r.score, components, r.reviewed, r.months_since_arrears, r.arrears_months, r.arrears_since, r.in_arrears);
+	return fmt::format("Bank loaded: company {} facilities{} overdraft {} interest{} rating {} score {} components{} reviewed {} arrears {}/{}/{}/{} court {} ceiling {}",
+			company, facilities, credit.overdraft_balance_days, interest, to_underlying(r.grade), r.score, components, r.reviewed, r.months_since_arrears, r.arrears_months, r.arrears_since, r.in_arrears,
+			to_underlying(r.court), to_underlying(r.grade_ceiling));
 }
 
 /**

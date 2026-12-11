@@ -129,9 +129,9 @@ StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer)
 	return GetCompanyPurchaseRefusal(buyer);
 }
 
-StringID CorporateGetGiveMoneyRefusal(CompanyID company)
+StringID CorporateGetGiveMoneyRefusal(CompanyID company, Money amount)
 {
-	return GetGiveMoneyRefusal(company);
+	return GetGiveMoneyRefusal(company, amount);
 }
 
 Money CorporateGetReservedMoney(CompanyID company)
@@ -215,7 +215,11 @@ static void DescribeCorporateState(std::vector<std::string> &lines)
 	for (const CorporateSubsystem *subsystem : _corporate_subsystems) {
 		if (subsystem->dump != nullptr) subsystem->dump(lines);
 	}
-	for (const Company *c : Company::Iterate()) lines.push_back(fmt::format("Company {}: money {}, loan {}, max loan {}", c->index, c->money, c->current_loan, c->max_loan));
+	/* The court also drives upstream's sale of a company in liquidation (its price, whom it asked, the timeout). */
+	for (const Company *c : Company::Iterate()) {
+		lines.push_back(fmt::format("Company {}: money {}, loan {}, max loan {}, bankruptcy {} value {} asked {} timeout {}", c->index, c->money, c->current_loan, c->max_loan,
+				c->months_of_bankruptcy, c->bankrupt_value, c->bankrupt_asked.base(), c->bankrupt_timeout));
+	}
 }
 
 /**

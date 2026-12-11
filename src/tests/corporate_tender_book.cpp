@@ -518,10 +518,10 @@ TEST_CASE("Tender book - an over-subscribed offer buys pro rata", "[corporate]")
 	TestTenderEconomy &economy = cast.economy;
 	economy.SetCash(cast.bidder, 1'000'000);
 	/* 2,000 shares sought, unconditional: far more are tendered. */
-	economy.Execute(TestTenderEconomy::Launch(cast.bidder, cast.target, Pence(1'400), 2'000, BASIS_POINTS_NONE));
+	economy.Execute(TestTenderEconomy::Launch(cast.bidder, cast.target, Pence(1'300), 2'000, BASIS_POINTS_NONE));
 	const uint32_t id = economy.events.back().offer;
 	economy.Execute(TestTenderEconomy::On(TenderAction::Tender, cast.holder, id, 2'000));
-	const ShareCount public_tendered = GetPublicTendered(ShareCount{6'500}, cast.Expected(Pence(1'400)));
+	const ShareCount public_tendered = GetPublicTendered(ShareCount{6'500}, cast.Expected(Pence(1'300)));
 	REQUIRE(public_tendered + ShareCount{2'000} > ShareCount{2'000});
 	economy.UntilClosed();
 	const std::vector<ShareCount> allocation = AllocateProRata(ShareCount{2'000}, std::vector<ShareCount>{public_tendered, ShareCount{2'000}});
@@ -811,7 +811,7 @@ TEST_CASE("Tender book - abuse: a bid to pump a share the bidder holds", "[corpo
 	const Money holdings_value = economy.stocks.GetHoldingsFairValue(cast.bidder);
 	const SharePrice undisturbed = economy.stocks.Get(cast.target).GetUndisturbedPrice();
 	/* A rich offer with a condition nobody will meet: the price jumps... */
-	economy.Execute(TestTenderEconomy::Launch(cast.bidder, cast.target, Pence(1'500), 8'500, BasisPoints{5'900}));
+	economy.Execute(TestTenderEconomy::Launch(cast.bidder, cast.target, Pence(1'300), 8'500, BasisPoints{5'900}));
 	const uint32_t id = economy.events.back().offer;
 	/* ...but neither the founder's score nor the bidder's own valuation counts it, */
 	CHECK(economy.stocks.GetFounderNetWorth(cast.target) == worth);
@@ -832,7 +832,45 @@ TEST_CASE("Tender book - abuse: a bid to pump a share the bidder holds", "[corpo
 	/* The offer failed, the price fell back, and the bluff cost the fee and the failure cost. */
 	CHECK(economy.Count(TenderEventKind::ConditionFailed) == 1);
 	CHECK(economy.stocks.Get(cast.target).GetSettledPrice() == economy.stocks.Get(cast.target).GetUndisturbedPrice());
-	CHECK(economy.companies[cast.bidder.base()].cash == cash - GetTenderFailureCost(GetTenderConsideration(Pence(1'500), ShareCount{8'500})));
+	CHECK(economy.companies[cast.bidder.base()].cash == cash - GetTenderFailureCost(GetTenderConsideration(Pence(1'300), ShareCount{8'500})));
+}
+
+TEST_CASE("Tender book - abuse: an offer priced above what the whole float tenders at is a gift, and refused", "[corporate]")
+{
+	/* A bidder about to default, or a friend, would otherwise pay any price for a friend's holding: the premium beyond the price at which the whole float tenders buys no shares. */
+	TenderCast cast;
+	TestTenderEconomy &economy = cast.economy;
+	economy.SetCash(cast.bidder, 50'000'000);
+	TenderRequest launch = TestTenderEconomy::Launch(cast.bidder, cast.target, Pence(1'200), 8'500, BasisPoints{5'000});
+	const TenderQuote quote = economy.Quote(launch);
+	REQUIRE(quote.IsAllowed());
+	REQUIRE(quote.max_price > quote.min_price);
+	launch.price = quote.max_price;
+	CHECK(economy.Quote(launch).IsAllowed());
+	launch.price = SharePrice{quote.max_price.base() + 1};
+	CHECK(economy.Quote(launch).refusal == TenderRefusal::PriceTooHigh);
+	launch.price = Pence(10'000);
+	CHECK(economy.Quote(launch).refusal == TenderRefusal::PriceTooHigh);
+
+	/* A contest is never stuck at the ceiling: a rival may always beat the best offer by the minimum step. */
+	launch.price = quote.max_price;
+	economy.Execute(launch);
+	const uint32_t first = economy.events.back().offer;
+	const CompanyID rival = economy.Add(50'000'000, 1'000'000, 50'000);
+	TenderRequest contest = TestTenderEconomy::Launch(rival, cast.target, SharePrice{1}, 8'500, BASIS_POINTS_NONE);
+	const TenderQuote step = economy.Quote(contest);
+	REQUIRE(step.min_price > quote.max_price);
+	CHECK(step.max_price == step.min_price);
+	contest.price = step.min_price;
+	CHECK(economy.Quote(contest).IsAllowed());
+	contest.price = SharePrice{step.min_price.base() + 1};
+	CHECK(economy.Quote(contest).refusal == TenderRefusal::PriceTooHigh);
+	contest.price = step.min_price;
+	economy.Execute(contest);
+	/* The first bidder may answer by a step too, but no more. */
+	const TenderQuote raise = economy.Quote(TestTenderEconomy::On(TenderAction::Raise, cast.bidder, first, 8'500, SharePrice{1}, BasisPoints{5'000}));
+	CHECK(economy.Quote(TestTenderEconomy::On(TenderAction::Raise, cast.bidder, first, 8'500, raise.min_price, BasisPoints{5'000})).IsAllowed());
+	CHECK(economy.Quote(TestTenderEconomy::On(TenderAction::Raise, cast.bidder, first, 8'500, SharePrice{raise.min_price.base() + 1}, BasisPoints{5'000})).refusal == TenderRefusal::PriceTooHigh);
 }
 
 TEST_CASE("Tender book - abuse: two friends bidding against each other move no score and pay for it", "[corporate]")

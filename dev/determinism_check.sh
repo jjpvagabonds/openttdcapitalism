@@ -63,14 +63,24 @@ printf '[gui]\r\nautosave_on_exit = true\r\n[difficulty]\r\nmax_no_competitors =
 # against a holder that could win control from the float, which company 5 cannot (the other personalities
 # would buy the whole float back first). Company 5 gets the money, company 1 issues new shares (a float to
 # buy from) and company 5 buys it for six months (about 30 %, the float that is left is bid for); in
-# the eighteenth month, six weeks before the save -> load in the middle, company 5 bids for company 1 and
-# company 4 competes with its own cash (a rival needs no stake). The offers close two months later, after
-# the save -> load.
+# the eighteenth month, six weeks before the save -> load in the middle, company 5 bids for company 1 at the
+# highest price allowed, financed by Meridian Capital against the shares it buys, and company 4 competes with
+# its own cash by the smallest step (a rival needs no stake). The offers close two months later, after the
+# save -> load. Before that, so that the banks and the instruments are in use across the load: company 5
+# keeps buying (an issue of company 1 may dilute it), pledges part of its stake to Meridian Capital and
+# borrows from it and from the Union (bank debt, a lien, collateral counted in a limit), and borrows from
+# company 2 at its own request (a loan between companies, served monthly; company 5 has no director to repay
+# it early); company 3 borrows all the Union and Meridian lend and its cash is drained every month from then
+# on (arrears, its director's cures and sales, a filing or a default, the court).
 offers_month() {
 	case "$1" in
 		1) printf 'corporate money 5 50000000\r\nstock issue 1 max\r\n' ;;
 		2|3|4|5|6|7) printf 'stock buy 5 1 max\r\n' ;;
-		18) printf 'tender launch 5 1 min+1500 max none\r\ntender launch 4 1 min+2000 max none\r\ntender info\r\nstock info 1\r\n' ;;
+		8) printf 'stock buy 5 1 max\r\ndebt pledge 5 meridian 1 2000\r\nbank draw 5 meridian max\r\nbank draw 5 union max\r\ndebt loan ask 5 2 200000 base+300 36\r\ndebt loan accept 2 first\r\nbank info 5\r\ndebt info 5\r\n' ;;
+		9|10|11) printf 'stock buy 5 1 max\r\n' ;;
+		12) printf 'stock buy 5 1 max\r\nbank draw 3 union max\r\nbank draw 3 meridian max\r\ncorporate drain 3\r\n' ;;
+		13|14|15|16|17) printf 'stock buy 5 1 max\r\ncorporate drain 3\r\n' ;;
+		18) printf 'tender launch 5 1 max max none meridian max\r\ntender launch 4 1 min max none\r\ntender info\r\nstock info 1\r\nbank info 3\r\ninsolvency info 3\r\n' ;;
 	esac
 }
 
@@ -122,6 +132,12 @@ run part1 "$WORK/rt/openttd.exe" runs/start1.sav $HALF_TICKS 1 offers
 run part2 "$WORK/rt/openttd.exe" runs/part1.sav $((CONT_TICKS - HALF_TICKS)) 1
 grep -a "Director [0-9]* (" runs/whole.log > /dev/null || fail "the finance directors did nothing in the continuity run"
 grep -a "Tender: company [0-9]* launches offer" runs/whole.log > /dev/null || fail "no tender offer was launched in the continuity run (see runs/whole.console.log)"
+# The credit layer in use across the load (log ids start at 0): bank debt against a pledge, a loan between companies, arrears.
+grep -a -q "Debt: company 4 pledges as lien" runs/part1.log || fail "company 5 pledged nothing before the load in the middle"
+grep -a -q "Bank: company 4 Meridian Capital: draws" runs/part1.log || fail "company 5 borrowed nothing from Meridian Capital before the load in the middle"
+grep -a -q "Debt: company 4 borrows loan" runs/part1.log || fail "company 5 borrowed nothing from company 2 before the load in the middle"
+grep -a -q "Bank: company 2: arrears" runs/part1.log || fail "company 3 was never in arrears before the load in the middle"
+echo "continuity: across the load $(grep -a -c "Debt: company 4 pays interest of loan" runs/part2.log) interest payments between companies, $(grep -a -c "Insolvency: company 2 " runs/whole.log) court events of company 3, $(grep -a -c "Bank: company 2: arrears" runs/whole.log) arrears"
 # part2 launches nothing: an offer that closes in it was open across the save -> load.
 grep -a "Tender: company [0-9]* offer succeeded\|Tender: company [0-9]* offer failed" runs/part2.log > /dev/null || fail "no tender offer was open across the load in the middle"
 dump cont_whole runs/whole.sav

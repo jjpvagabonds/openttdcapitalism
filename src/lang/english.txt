@@ -6275,6 +6275,8 @@ STR_STOCK_ORDER_TERM_SHARES_BOUGHT_OUT                          :Shares bought o
 STR_STOCK_ORDER_TERM_TO_FOUNDER                                 :Of which to its founder
 STR_STOCK_ORDER_TERM_CASH_TAKEN_OVER                            :Its cash, which you take over
 STR_STOCK_ORDER_TERM_LOAN_TAKEN_OVER                            :Its debts (every bank loan), which you take over
+STR_STOCK_ORDER_TERM_PAID_BY_TARGET                             :Paid from its own cash
+STR_STOCK_ORDER_TERM_PAID_BY_YOU                                :Paid from your cash
 STR_STOCK_ORDER_COVERED_YES                                     :Yes
 STR_STOCK_ORDER_COVERED_NO                                      :No
 STR_STOCK_ORDER_STAKE_WITH_LEVEL                                :{RAW_STRING} ({STRING})
@@ -6576,6 +6578,7 @@ STR_ERROR_TENDER_ALREADY_BIDDING                                :{WHITE}... the 
 STR_ERROR_TENDER_TOO_MANY_OFFERS                                :{WHITE}... the company has as many open offers as allowed
 STR_ERROR_TENDER_COOLING_OFF                                    :{WHITE}... the company's last offer for this target failed recently
 STR_ERROR_TENDER_PRICE_TOO_LOW                                  :{WHITE}... the price is below the minimum premium over the market
+STR_ERROR_TENDER_PRICE_TOO_HIGH                                 :{WHITE}... the price is above the one at which the whole float tenders
 STR_ERROR_TENDER_BELOW_RIVAL                                    :{WHITE}... the price does not beat the best rival offer by enough
 STR_ERROR_TENDER_TOO_FEW_SHARES                                 :{WHITE}... the offer seeks too few shares
 STR_ERROR_TENDER_TOO_MANY_SHARES                                :{WHITE}... the public and the other holders do not own that many shares
@@ -6603,6 +6606,7 @@ STR_TENDER_REFUSAL_STAKE_TOO_SMALL                              :Only a holder o
 STR_TENDER_REFUSAL_ALREADY_BIDDING                              :The company has an open offer for this target already: raise that one.
 STR_TENDER_REFUSAL_TOO_MANY_OFFERS                              :A company may have at most {NUM} open offers.
 STR_TENDER_REFUSAL_COOLING_OFF                                  :The company's last offer for this target failed: it waits {NUM} months before bidding for it again.
+STR_TENDER_REFUSAL_PRICE_TOO_HIGH                               :At this price the whole float is expected to tender already: a higher price buys no more shares, it only gives money away. Beating a rival offer by {NUM}% is always allowed.
 STR_TENDER_REFUSAL_PRICE_TOO_LOW                                :An offer pays at least {NUM}% above the market price: it skips the monthly trading limit and the broker fee, so it must be worth the public's while.
 STR_TENDER_REFUSAL_BELOW_RIVAL                                  :A rival offer or a raise must beat the best other offer by at least {NUM}%.
 STR_TENDER_REFUSAL_TOO_FEW_SHARES                               :An offer seeks at least {NUM}% of the shares, or every share there is to buy if fewer are left.
