@@ -85,14 +85,14 @@ std::string FormatLogPercent(BasisPoints ratio)
 }
 
 /**
- * Format a multiple for a log, e.g. "13.4x".
- * @param multiple The multiple; not negative.
+ * Format a multiple for a log, e.g. "13.4x" or, for an interest cover of losses, "-2.3x".
+ * @param multiple The multiple.
  * @return The text.
  */
 std::string FormatLogMultiple(BasisPoints multiple)
 {
-	const int32_t tenths = multiple.base() / BASIS_POINTS_PER_MULTIPLE_TENTH;
-	return fmt::format("{}.{}x", tenths / 10, tenths % 10);
+	const int32_t tenths = std::abs(multiple.base() / BASIS_POINTS_PER_MULTIPLE_TENTH);
+	return fmt::format("{}{}.{}x", multiple < 0 ? "-" : "", tenths / 10, tenths % 10);
 }
 
 /**

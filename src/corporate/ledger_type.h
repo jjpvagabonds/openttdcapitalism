@@ -32,10 +32,19 @@ enum class LedgerCategory : uint8_t {
 	UnderwritingFees, ///< Underwriting fees paid on share issues.
 	DividendsPaid, ///< Dividends paid to shareholders.
 	DividendsReceived, ///< Dividends received from shares held in other companies.
-	BankInterest, ///< Interest on bank loans.
-	BondCoupons, ///< Coupons paid on bonds.
+	BankInterest, ///< Interest on bank loans and overdrafts (booked as upstream's loan interest, see BookCorporateLoanInterest()).
+	BankLoans, ///< Principal of the corporate banks' loans: drawn (positive) and repaid (negative). The Crown loan is upstream's and not booked here.
+	BondCoupons, ///< Coupons paid on bonds, and interest on overdue bond payments.
 	BondPrincipal, ///< Bond principal: issue proceeds (positive) and repayment (negative).
 	Mergers, ///< Mergers: buying out a target's shareholders (negative), being bought out of a holding (positive), and the cash of an absorbed company.
+	BondFees, ///< One-off costs of bonds: the underwriting fee of an issue and the premium of an early redemption. Not earnings: a fee must not move the earnings a valuation multiplies.
+	CompanyLoans, ///< Principal of loans between companies: lent (negative) and repaid to the lender (positive); borrowed (positive) and repaid by the borrower (negative).
+	LoanInterestPaid, ///< Interest the company paid on loans from other companies.
+	LoanInterestReceived, ///< Interest the company received on loans to other companies. Not earnings: interest paid in a circle between companies must not create earnings.
+	Auctions, ///< Auctions of seized assets: the price paid by the winner (negative), the proceeds received by the seller (positive).
+	Restructuring, ///< An insolvency court's restructuring: the overdraft it funded, cash it paid to the creditors, dividends it took back from the founder, and the principal of the restructured loan paid (negative) and received by a lending company (positive).
+	Liquidation, ///< A liquidation or a sale of a company by the court: the estate paying its creditors and shareholders (negative), and what they received (positive).
+	TenderOffers, ///< Tender offers: shares a bidder bought at the close (negative) and a holder sold to it (positive), the advisers' fee of a launch or a raise and the cost of an offer that failed (negative). Not earnings: a takeover is capital.
 
 	End, ///< End marker; number of categories.
 };
@@ -66,9 +75,18 @@ inline constexpr std::array<LedgerCategoryInfo, LEDGER_CATEGORY_COUNT> _ledger_c
 	{LedgerCategory::DividendsPaid,     LedgerFlowClass::Capital,          "dividends_paid"},
 	{LedgerCategory::DividendsReceived, LedgerFlowClass::OperatingIncome,  "dividends_received"},
 	{LedgerCategory::BankInterest,      LedgerFlowClass::OperatingExpense, "bank_interest"},
+	{LedgerCategory::BankLoans,         LedgerFlowClass::Capital,          "bank_loans"},
 	{LedgerCategory::BondCoupons,       LedgerFlowClass::OperatingExpense, "bond_coupons"},
 	{LedgerCategory::BondPrincipal,     LedgerFlowClass::Capital,          "bond_principal"},
 	{LedgerCategory::Mergers,           LedgerFlowClass::Capital,          "mergers"},
+	{LedgerCategory::BondFees,          LedgerFlowClass::Capital,          "bond_fees"},
+	{LedgerCategory::CompanyLoans,      LedgerFlowClass::Capital,          "company_loans"},
+	{LedgerCategory::LoanInterestPaid,  LedgerFlowClass::OperatingExpense, "loan_interest_paid"},
+	{LedgerCategory::LoanInterestReceived, LedgerFlowClass::Capital,       "loan_interest_received"},
+	{LedgerCategory::Auctions,          LedgerFlowClass::Capital,          "auctions"},
+	{LedgerCategory::Restructuring,     LedgerFlowClass::Capital,          "restructuring"},
+	{LedgerCategory::Liquidation,       LedgerFlowClass::Capital,          "liquidation"},
+	{LedgerCategory::TenderOffers,      LedgerFlowClass::Capital,          "tender_offers"},
 }};
 
 /**

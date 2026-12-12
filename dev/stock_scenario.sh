@@ -66,13 +66,14 @@ run a runs/start.sav $TICKS_PER_YEAR 1
 # Year 2: follow-on issue, founder capital injection, another dividend.
 printf 'stock issue 1 max\r\nstock inject 2 1000\r\nstock dividend 1 0.10\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly.scr\r\n' > scripts/phase.scr
 run b runs/a.sav $TICKS_PER_YEAR 1
-# Year 3: second follow-on issue; company 3 takes control of company 1.
-printf 'stock issue 1 max\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly.scr\r\n' > scripts/phase.scr
+# Year 3: second follow-on issue; company 3 takes control of company 1. How much cash an AI has by
+# now depends on the whole game (the climate's random draws, the banks' variable interest), so
+# upstream's money cheat makes company 3 rich enough for the raid and the merger; the purchases and
+# the merger are the real commands, limited by the monthly volume.
+printf 'corporate money 3 6000000\r\nstock issue 1 max\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly.scr\r\n' > scripts/phase.scr
 run c runs/b.sav $TICKS_PER_YEAR 1
-# Year 4: the merger of company 1, the local player's company. The AIs spend their cash, so
-# upstream's sandbox setting "infinite money" stands in for a rich acquirer; the merger itself is
-# the real command.
-printf 'setting difficulty.infinite_money true\r\nstock merge 3 1\r\nsetting difficulty.infinite_money false\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly_d.scr\r\n' > scripts/phase.scr
+# Year 4: the merger of company 1, the local player's company.
+printf 'stock merge 3 1\r\nstock info\r\nschedule on-next-calendar-month scripts/monthly_d.scr\r\n' > scripts/phase.scr
 printf 'stock buy 2 3 max\r\nstock buy 4 2 max\r\nschedule on-next-calendar-month scripts/monthly_d.scr\r\n' > scripts/monthly_d.scr
 run d runs/c.sav 8000 1
 grep -a "Stock: company .* merges company" runs/d.log || fail "no merger in run d"

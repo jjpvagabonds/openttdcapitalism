@@ -18,6 +18,7 @@
 
 #include "../company_type.h"
 #include "../economy_type.h"
+#include "../strings_type.h"
 
 struct SettingsContainer;
 
@@ -59,17 +60,112 @@ void CorporateOnCompanyMerged(CompanyID absorbed, CompanyID acquirer);
  */
 void CorporateOnCompanyRemoved(CompanyID company);
 
+/**
+ * A company is about to be deleted without a buyer. Called from ChangeOwnershipOfCompanyItems() when
+ * the new owner is INVALID_OWNER (upstream's CCA_DELETE: bankruptcy, removal by hand or for inactivity;
+ * the scenario editor's reset), before anything is removed and while the company's cash is still real:
+ * the insolvency court winds up its estate (its creditors in order of seniority, then its shareholders).
+ * @param company The company.
+ */
+void CorporateOnCompanyDissolving(CompanyID company);
+
+/**
+ * Check whether the corporate layer replaces upstream's bankruptcy. Called from CompanyCheckBankrupt(),
+ * which then does nothing: no countdown, no "company in trouble" news, no sale and no deletion. The
+ * insolvency ladder (arrears, restructuring, liquidation) takes its place and reuses upstream's sale of
+ * a bankrupt company and its deletion for a liquidation.
+ * @return True while banking is on.
+ */
+bool CorporateOwnsBankruptcy();
+
+/**
+ * Check whether a company may buy another one outside the stock exchange (upstream's CmdBuyCompany()).
+ * @param buyer The buying company.
+ * @return INVALID_STRING_ID when it may, otherwise the error: a company in arrears, in insolvency
+ *         proceedings or on probation buys no company.
+ */
+StringID CorporateGetCompanyPurchaseRefusal(CompanyID buyer);
+
+/**
+ * Check whether a company may give money to another one (upstream's CmdGiveMoney()).
+ * @param company The giving company.
+ * @param amount What it would give.
+ * @return INVALID_STRING_ID when it may, otherwise the error: only cash beyond every debt (not only
+ *         upstream's loan) and the escrow of its tender offers may be given; a company in arrears or
+ *         under an insolvency court order gives nothing away, its creditors come first.
+ */
+StringID CorporateGetGiveMoneyRefusal(CompanyID company, Money amount);
+
+/**
+ * Get the cash a company holds but may not spend: the escrow of its open tender offers (tender_func.h).
+ * Called from upstream's GetAvailableMoney() and CheckCompanyHasMoney(), so nothing (building, vehicles,
+ * the corporate layer's own actions, scripts) spends money that pays for an announced offer.
+ * @param company The company.
+ * @return The reserved cash; zero while the corporate layer is off.
+ */
+Money CorporateGetReservedMoney(CompanyID company);
+
 /** All chunks of a savegame have been loaded. Called from AfterLoadGame() before scripts start and before a first company may be created. */
 void CorporateOnAfterLoad();
 
 /**
- * Get the value of the shares a company holds in other companies, at market prices. Called from
- * CalculateCompanyValue(), so upstream's company value (and with it the bankruptcy sale price)
- * counts them as assets. Market prices are stored state, so cross-holdings do not recurse.
+ * Get the value of a company's financial assets: the shares it holds in other companies at market
+ * prices, and its loans to other companies at what they are worth. Called from
+ * CalculateCompanyValue(), so upstream's company value (and with it the bankruptcy sale price) counts
+ * them as assets. Prices and ratings are stored state, so cross-holdings do not recurse.
  * @param company The company.
- * @return The value; zero when the company holds no shares.
+ * @return The value; zero when the company holds no shares and lent nothing.
  */
-Money CorporateGetShareholdingsValue(CompanyID company);
+Money CorporateGetFinancialAssetsValue(CompanyID company);
+
+/**
+ * Get every debt of a company besides upstream's loan (Company::current_loan, the Crown Savings
+ * Bank's loan): the other banks', its bonds and its loans from other companies. Called from
+ * CalculateCompanyValue(), CalculateHostileTakeoverValue() and UpdateCompanyRatingAndValue(), so
+ * upstream's company value, takeover price and performance rating see the company's total debt.
+ * @param company The company.
+ * @return The debt; zero while banking is off.
+ */
+Money CorporateGetDebtBesidesLoan(CompanyID company);
+
+/**
+ * Check whether the corporate banks charge the interest of upstream's loan (and of an overdraft).
+ * Called from CompaniesPayInterest(), which then charges none: the Crown Savings Bank charges it at
+ * its variable rate, through upstream's "Loan Interest" expenses.
+ * @return True while banking is on.
+ */
+bool CorporateOwnsLoanInterest();
+
+/**
+ * Get the text of the interest rate line of upstream's finance window while the banks charge the
+ * loan's interest: the Crown Savings Bank's rate this month, which varies.
+ * @param company The company the window shows.
+ * @return The text.
+ */
+std::string CorporateGetLoanInterestRateText(CompanyID company);
+
+/**
+ * Check whether a company has a balance sheet to show: the corporate layer is on. Called from
+ * upstream's finance window, which enables its "Balance sheet" button then.
+ * @return True while the corporate layer is on.
+ */
+bool CorporateHasBalanceSheet();
+
+/**
+ * Open a company's balance sheet (corporate/balance_sheet_gui.cpp). Called from upstream's finance window.
+ * @param company The company.
+ */
+void CorporateShowBalanceSheet(CompanyID company);
+
+/**
+ * Upstream's loan (the Crown Savings Bank's loan) of a company changed through upstream's loan
+ * commands: a draw is borrowing, reviewed as a draw at the other banks is (the finance window, the
+ * banking window's Crown order and scripts all post upstream's command), and the banking windows show
+ * it. Called from the execution of CmdIncreaseLoan() and CmdDecreaseLoan().
+ * @param company The company.
+ * @param change The change of the loan: positive for a draw, negative for a repayment.
+ */
+void CorporateOnLoanChanged(CompanyID company, Money change);
 
 /**
  * Check whether upstream's hostile takeover (buying an AI company outright) is blocked. Called from

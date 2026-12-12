@@ -1,4 +1,39 @@
 add_files(
+    auction_balance.h
+    auction_calc.cpp
+    auction_calc.h
+    auction_gui.cpp
+    auction_house.cpp
+    auction_house.h
+    auction_order_gui.cpp
+    auction_query.cpp
+    auction_type.h
+    balance_sheet_gui.cpp
+    bank.cpp
+    bank_balance.h
+    bank_base.h
+    bank_calc.cpp
+    bank_calc.h
+    bank_cmd.cpp
+    bank_cmd.h
+    bank_console.cpp
+    bank_func.h
+    bank_news.cpp
+    bank_query.cpp
+    bank_type.h
+    banking_collateral_gui.cpp
+    banking_debt_gui.cpp
+    banking_distress_gui.cpp
+    banking_gui.cpp
+    banking_gui.h
+    banking_order_gui.cpp
+    banking_rating_gui.cpp
+    bond_balance.h
+    bond_book.cpp
+    bond_book.h
+    bond_calc.cpp
+    bond_calc.h
+    bond_type.h
     climate.cpp
     climate_balance.h
     climate_base.h
@@ -7,6 +42,16 @@ add_files(
     climate_func.h
     climate_gui.cpp
     climate_type.h
+    collateral_order_gui.cpp
+    company_loan_balance.h
+    company_loan_book.cpp
+    company_loan_book.h
+    company_loan_calc.cpp
+    company_loan_calc.h
+    company_loan_order_gui.cpp
+    company_loan_query.cpp
+    company_loan_type.h
+    company_loans_gui.cpp
     company_shares_gui.cpp
     corporate_company_state.h
     corporate_gui.h
@@ -15,6 +60,11 @@ add_files(
     corporate_gui_console.cpp
     corporate_hooks.cpp
     corporate_hooks.h
+    corporate_news.cpp
+    corporate_news.h
+    corporate_news_gui.cpp
+    corporate_order_gui.cpp
+    corporate_order_gui.h
     corporate_save_version.h
     corporate_settings_gui.cpp
     corporate_settings_type.h
@@ -23,22 +73,86 @@ add_files(
     corporate_text.h
     corporate_toolbar_gui.cpp
     corporate_type.h
+    credit_balance.h
+    credit_calc.cpp
+    credit_calc.h
+    credit_func.h
+    credit_market.cpp
+    credit_market.h
+    credit_query.cpp
+    credit_type.h
+    deal_gui.h
+    debt.cpp
+    debt_base.h
+    debt_cmd.cpp
+    debt_cmd.h
+    debt_console.cpp
+    debt_func.h
+    debt_market.cpp
+    debt_market.h
+    debt_news.cpp
+    debt_query.cpp
+    debt_type.h
+    disclosure_balance.h
+    disclosure_calc.cpp
+    disclosure_calc.h
+    disclosure_func.h
+    disclosure_query.cpp
+    disclosure_type.h
     finance_director.cpp
+    finance_director_act.cpp
     finance_director_balance.h
     finance_director_base.h
     finance_director_calc.cpp
     finance_director_calc.h
+    finance_director_capital.cpp
+    finance_director_distress.cpp
+    finance_director_equity.cpp
     finance_director_func.h
+    finance_director_gather.cpp
+    finance_director_invest.cpp
+    finance_director_lending.cpp
     finance_director_log.cpp
     finance_director_log.h
+    finance_director_review.h
+    finance_director_shell.h
+    finance_director_takeover.cpp
     finance_director_type.h
     founders_league_gui.cpp
+    insolvency.cpp
+    insolvency_balance.h
+    insolvency_base.h
+    insolvency_calc.cpp
+    insolvency_calc.h
+    insolvency_cmd.cpp
+    insolvency_cmd.h
+    insolvency_console.cpp
+    insolvency_court.cpp
+    insolvency_court.h
+    insolvency_func.h
+    insolvency_news.cpp
+    insolvency_order_gui.cpp
+    insolvency_query.cpp
+    insolvency_type.h
     ledger.cpp
     ledger_base.h
     ledger_calc.cpp
     ledger_calc.h
     ledger_func.h
     ledger_type.h
+    lien_registry.cpp
+    lien_registry.h
+    lien_type.h
+    offer_book.h
+    offer_type.h
+    pledge_asset.h
+    pledge_shares.cpp
+    pledge_shares.h
+    restructured_loan_book.cpp
+    restructured_loan_book.h
+    restructured_loan_calc.cpp
+    restructured_loan_calc.h
+    restructured_loan_type.h
     stock.cpp
     stock_balance.h
     stock_base.h
@@ -55,4 +169,21 @@ add_files(
     stock_order_gui.cpp
     stock_query.cpp
     stock_type.h
+    takeover_gui.cpp
+    tender.cpp
+    tender_balance.h
+    tender_base.h
+    tender_book.cpp
+    tender_book.h
+    tender_calc.cpp
+    tender_calc.h
+    tender_cmd.cpp
+    tender_cmd.h
+    tender_console.cpp
+    tender_func.h
+    tender_news.cpp
+    tender_order_gui.cpp
+    tender_panel_gui.cpp
+    tender_query.cpp
+    tender_type.h
 )

@@ -21,7 +21,8 @@
  *   can do now and how to defend (later crossings of that level get the short item), and a
  *   contender or controller falls back;
  * - it may list for the first time: what a listing gives and what it costs;
- * - its dividend was missed, for lack of cash or because its retained profits no longer covered it;
+ * - its dividend was missed, for lack of cash, because its retained profits no longer covered it,
+ *   or because it is in arrears with a bank;
  * - it was taken over (the player becomes a spectator).
  *
  * Everything here is display: news items are local and nothing is saved. The memory of reported
@@ -31,6 +32,7 @@
  */
 
 #include "../stdafx.h"
+#include "corporate_news.h"
 #include "stock_base.h"
 #include "stock_func.h"
 
@@ -206,10 +208,11 @@ static void PostStakeNews(CompanyID issuer, CompanyID holder, StakeLevel before,
 
 	if (advice) {
 		if (after > before) _stake_advice_given[to_underlying(after)] = true;
-		AddNewsItem(GetRivalStakeAdvice(holder, before, after), NewsType::Advice, NewsStyle::Normal, {});
+		/* It opens the local company's own shares window, where every defence is. */
+		AddCorporateNewsItem(GetRivalStakeAdvice(holder, before, after), NewsType::Advice, CorporateNewsWindow::CompanyShares, issuer);
 		return;
 	}
-	AddNewsItem(GetStakeNews(issuer, holder, before, after), NewsType::Economy, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetStakeNews(issuer, holder, before, after), NewsType::Economy, CorporateNewsWindow::CompanyShares, issuer);
 }
 
 /**
@@ -246,7 +249,7 @@ void AnnounceStockListing(CompanyID company, ShareCount shares, Money value)
 {
 	_listing_advice_given.Set(company);
 	if (!CanPostStockNews()) return;
-	AddNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetNewsCompanyName(company), shares.base(), value), NewsType::Economy, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetEncodedString(STR_STOCK_NEWS_IPO, GetNewsCompanyName(company), shares.base(), value), NewsType::Economy, CorporateNewsWindow::CompanyShares, company);
 }
 
 /**
@@ -274,23 +277,24 @@ void AdviseStockListing()
 	_listing_advice_given.Set(company);
 	Debug(corporate, 1, "Stock news: advice to the local company: it may list now");
 	if (!CanPostStockNews()) return;
-	AddNewsItem(GetListingAdvice(company), NewsType::Advice, NewsStyle::Normal, {});
+	AddCorporateNewsItem(GetListingAdvice(company), NewsType::Advice, CorporateNewsWindow::CompanyShares, company);
 }
 
 /**
- * Tell the local company that its dividend was missed, for lack of cash or because its retained
- * profits no longer covered it.
+ * Tell the local company that its dividend was missed, for lack of cash, because its retained
+ * profits no longer covered it, or because it is in arrears with a bank.
  * @param company The company whose dividend was missed; nothing is posted unless it is the local company.
  * @param total The payout it could not make.
  * @param dividend The dividend per share.
- * @param covered_by_profits Whether the retained earnings covered it, so that only the cash was short.
+ * @param covered_by_profits Whether the retained earnings covered it, so that only the cash (or the arrears) stopped it.
+ * @param in_arrears Whether the company is in arrears with a bank, which stops every dividend.
  */
-void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits)
+void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits, bool in_arrears)
 {
 	if (company != _local_company || !CanPostStockNews()) return;
 	Debug(corporate, 1, "Stock news: advice to the local company: its dividend was missed");
-	const StringID text = covered_by_profits ? STR_STOCK_ADVICE_DIVIDEND_MISSED : STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED;
-	AddNewsItem(GetEncodedString(text, GetNewsCompanyName(company), total, GetStockPriceString(dividend)), NewsType::Advice, NewsStyle::Normal, {});
+	const StringID text = !covered_by_profits ? STR_STOCK_ADVICE_DIVIDEND_NOT_COVERED : (in_arrears ? STR_STOCK_ADVICE_DIVIDEND_ARREARS : STR_STOCK_ADVICE_DIVIDEND_MISSED);
+	AddCorporateNewsItem(GetEncodedString(text, GetNewsCompanyName(company), total, GetStockPriceString(dividend)), NewsType::Advice, in_arrears ? CorporateNewsWindow::Banking : CorporateNewsWindow::CompanyShares, company);
 }
 
 /**
@@ -322,8 +326,8 @@ void PostStockNewsSample(uint sample, CompanyID rival)
 		case 0: AddNewsItem(GetRivalStakeAdvice(rival, StakeLevel::None, StakeLevel::Disclosure), NewsType::Advice, NewsStyle::Normal, {}); break;
 		case 1: AddNewsItem(GetRivalStakeAdvice(rival, StakeLevel::Tender, StakeLevel::Control), NewsType::Advice, NewsStyle::Normal, {}); break;
 		case 2: AddNewsItem(GetListingAdvice(local), NewsType::Advice, NewsStyle::Normal, {}); break;
-		case 3: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, true); break;
-		case 4: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, false); break;
+		case 3: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, true, false); break;
+		case 4: AdviseMissedDividend(local, Money{123'456}, SharePrice{SHARE_PRICE_SCALE / 4}, false, false); break;
 		default: AddNewsItem(GetStakeNews(local, rival, StakeLevel::Insider, StakeLevel::Tender), NewsType::Economy, NewsStyle::Normal, {}); break;
 	}
 }

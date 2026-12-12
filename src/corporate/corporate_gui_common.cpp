@@ -9,6 +9,7 @@
 
 #include "../stdafx.h"
 #include "corporate_gui_common.h"
+#include "credit_calc.h"
 #include "stock_calc.h"
 #include "stock_func.h"
 
@@ -143,7 +144,7 @@ std::string GetCorporateNotApplicableString()
  * @param phase The phase.
  * @return The name.
  */
-StringID GetClimatePhaseName(ClimatePhase phase)
+StringID GetClimatePhaseNameString(ClimatePhase phase)
 {
 	switch (phase) {
 		case ClimatePhase::Recovery: return STR_CLIMATE_PHASE_RECOVERY;
@@ -277,6 +278,117 @@ std::string GetSentimentText(CompanyID company)
 	return text;
 }
 
+/**
+ * Count the economy months from today's month to a day's month.
+ * @param date The day.
+ * @return The months; negative for a day in an earlier month.
+ */
+static int GetEconomyMonthsFromToday(TimerGameEconomy::Date date)
+{
+	const TimerGameEconomy::YearMonthDay today = TimerGameEconomy::ConvertDateToYMD(TimerGameEconomy::date);
+	const TimerGameEconomy::YearMonthDay then = TimerGameEconomy::ConvertDateToYMD(date);
+	return (then.year.base() - today.year.base()) * 12 + then.month - today.month;
+}
+
+/**
+ * Format a day of the economy as the windows and the newspaper show dues, as upstream shows such days. In
+ * calendar timekeeping the economy's date is the calendar's: month and year, e.g. "Mar 1955" (dues fall on
+ * the first of a month). In wallclock timekeeping an economy month is a minute of play and the calendar may
+ * stand still, so a due is so many minutes from now ("in 3 minutes", "2 minutes ago"), as upstream counts
+ * subsidies and services.
+ * @param date The date.
+ * @return The text.
+ */
+std::string GetCorporateDateString(TimerGameEconomy::Date date)
+{
+	if (!TimerGameEconomy::UsingWallclockUnits()) return GetString(STR_JUST_DATE_SHORT, date.base());
+	const int months = GetEconomyMonthsFromToday(date);
+	if (months > 0) return GetString(STR_CORPORATE_DATE_IN, months);
+	if (months < 0) return GetString(STR_CORPORATE_DATE_AGO, -months);
+	return GetString(STR_CORPORATE_DATE_THIS_MONTH);
+}
+
+/**
+ * Format a number of economy months: "3 months", or "3 minutes" in wallclock timekeeping.
+ * @param months The months.
+ * @return The text.
+ */
+std::string GetCorporateMonthsString(int months)
+{
+	return GetString(STR_CORPORATE_MONTHS, months);
+}
+
+/**
+ * Get a company's name, also for a company that no longer exists (a record of past deals).
+ * @param company The company; invalid for one that ceased to exist.
+ * @return Its name, or "a former company".
+ */
+std::string GetCorporateCompanyName(CompanyID company)
+{
+	if (!Company::IsValidID(company)) return GetString(STR_CORPORATE_FORMER_COMPANY);
+	return GetString(STR_COMPANY_NAME, company);
+}
+
+/**
+ * Format a figure of a company as a viewer may see it (disclosure_func.h): exactly for the company itself
+ * and insiders, rounded and marked "~" for outsiders.
+ * @param disclosure What the viewer may see.
+ * @param amount The exact figure.
+ * @return The text.
+ */
+std::string GetCorporateFigureString(const CompanyDisclosure &disclosure, Money amount)
+{
+	if (!disclosure.IsRounded(amount)) return GetCorporateMoneyString(amount);
+	return GetString(STR_CORPORATE_COARSE_MONEY, disclosure.Figure(amount));
+}
+
+/**
+ * Format a change of a figure, e.g. "£8,400 → £9,100".
+ * @param before The figure now.
+ * @param after The figure afterwards.
+ * @return The text.
+ */
+std::string GetChangeText(std::string before, std::string after)
+{
+	return GetString(STR_BANKING_CHANGE, std::move(before), std::move(after));
+}
+
+/**
+ * Format a share of a company (a leverage, an undisclosed stake) as a viewer may see it.
+ * @param disclosure What the viewer may see.
+ * @param share The exact share.
+ * @return The text.
+ */
+std::string GetCorporateShareFigureString(const CompanyDisclosure &disclosure, BasisPoints share)
+{
+	if (disclosure.IsFull()) return GetCorporatePercentString(share);
+	return GetString(STR_CORPORATE_COARSE_PERCENT, disclosure.Share(share).base() / BASIS_POINTS_PER_PERCENT);
+}
+
+/**
+ * Get the name of a credit grade, e.g. "BBB".
+ * @param grade The grade.
+ * @return The name.
+ */
+std::string GetCorporateGradeString(CreditGrade grade)
+{
+	return std::string{GetCreditGradeName(grade)};
+}
+
+/**
+ * Get the colour a credit grade is drawn in: investment grades white, speculative ones yellow, the
+ * vulnerable ones orange, arrears and default red.
+ * @param grade The grade.
+ * @return The colour.
+ */
+TextColour GetCorporateGradeColour(CreditGrade grade)
+{
+	if (IsCreditGradeAtLeast(grade, CreditGrade::BBB)) return TC_WHITE;
+	if (IsCreditGradeAtLeast(grade, CreditGrade::B)) return TC_YELLOW;
+	if (IsCreditGradeAtLeast(grade, CreditGrade::CC)) return TC_ORANGE;
+	return TC_RED;
+}
+
 /* Tables of figures. */
 
 /**
@@ -318,6 +430,220 @@ void DrawCorporateFigures(const Rect &r, const CorporateFigures &figures)
 		DrawString(r.left, r.right, y, figure.label, TC_GOLD);
 		DrawString(r.left, r.right, y, figure.value, figure.value_colour, SA_RIGHT);
 		y += GetCorporateFigureLineHeight();
+	}
+}
+
+/* Tables. */
+
+/**
+ * Get the width of every column of a table: its widest cell or title.
+ * @param table The table.
+ * @return The widths, without the gaps.
+ */
+static std::vector<int> GetCorporateTableColumnWidths(const CorporateTable &table)
+{
+	std::vector<int> widths(table.headers.size(), 0);
+	for (size_t i = 0; i < table.headers.size(); i++) widths[i] = GetStringBoundingBox(table.headers[i]).width;
+	for (const CorporateTableRow &row : table.rows) {
+		for (size_t i = 0; i < row.cells.size() && i < widths.size(); i++) widths[i] = std::max<int>(widths[i], GetStringBoundingBox(row.cells[i].text).width);
+	}
+	return widths;
+}
+
+/**
+ * Get the gap between two columns of a table.
+ * @return The gap, scaled.
+ */
+static int GetCorporateTableGap()
+{
+	return WidgetDimensions::scaled.hsep_wide * 2;
+}
+
+/**
+ * Get the height of a table's header: a line of titles and the space of its rule.
+ * @param table The table.
+ * @return The height; zero without titles.
+ */
+static int GetCorporateTableHeaderHeight(const CorporateTable &table)
+{
+	return table.headers.empty() ? 0 : GetCorporateFigureLineHeight() + WidgetDimensions::scaled.vsep_normal;
+}
+
+/**
+ * Get the size a table needs: its columns side by side and a line per row, the header and its rule included.
+ * @param table The table.
+ * @return The size, without padding.
+ */
+Dimension GetCorporateTableSize(const CorporateTable &table)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	int width = 0;
+	for (int w : widths) width += w;
+	if (!widths.empty()) width += GetCorporateTableGap() * static_cast<int>(widths.size() - 1);
+	return {static_cast<uint>(width), static_cast<uint>(GetCorporateTableHeaderHeight(table) + table.rows.size() * GetCorporateFigureLineHeight())};
+}
+
+/**
+ * Draw a table: the titles in black with a rule below, then the rows; the first column at the start
+ * of the line takes the space the others leave, every other column is right-aligned to its widest cell.
+ * @param r Where to draw; the table starts at its top.
+ * @param table The table.
+ * @param highlighted A row drawn on a highlight (a selection), or -1 for none.
+ */
+void DrawCorporateTable(const Rect &r, const CorporateTable &table, int highlighted)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	if (widths.empty()) return;
+	const bool rtl = _current_text_dir == TD_RTL;
+	const int gap = GetCorporateTableGap();
+	/* Columns from the end of the line backwards; the first column takes what is left. */
+	std::vector<Rect> columns(widths.size());
+	Rect rest = r;
+	for (size_t i = widths.size() - 1; i > 0; i--) {
+		columns[i] = rest.WithWidth(widths[i], !rtl);
+		rest = rest.Indent(widths[i] + gap, !rtl);
+	}
+	columns[0] = rest;
+
+	const int line = GetCorporateFigureLineHeight();
+	int y = r.top;
+	if (!table.headers.empty()) {
+		for (size_t i = 0; i < widths.size(); i++) DrawString(columns[i].left, columns[i].right, y, table.headers[i], TC_BLACK, i == 0 ? SA_LEFT : SA_RIGHT);
+		y += line;
+		GfxFillRect(r.left, y - WidgetDimensions::scaled.vsep_normal / 2, r.right, y - WidgetDimensions::scaled.vsep_normal / 2 + WidgetDimensions::scaled.bevel.top - 1, PC_DARK_GREY);
+		y += WidgetDimensions::scaled.vsep_normal;
+	}
+	for (size_t row = 0; row < table.rows.size(); row++) {
+		const CorporateTableRow &cells = table.rows[row];
+		if (static_cast<int>(row) == highlighted) GfxFillRect(r.left, y, r.right, y + line - 1, PC_DARK_GREY);
+		if (cells.rule) GfxFillRect(r.left, y - 1, r.right, y - 2 + WidgetDimensions::scaled.bevel.top, PC_BLACK);
+		for (size_t i = 0; i < cells.cells.size() && i < widths.size(); i++) {
+			DrawString(columns[i].left, columns[i].right, y, cells.cells[i].text, cells.cells[i].colour, i == 0 ? SA_LEFT : SA_RIGHT);
+		}
+		y += line;
+	}
+}
+
+/**
+ * Get the row of a table at a position, for clicks.
+ * @param r Where the table is drawn.
+ * @param table The table.
+ * @param y The position.
+ * @return The row, or -1 for the header or outside the rows.
+ */
+int GetCorporateTableRowAt(const Rect &r, const CorporateTable &table, int y)
+{
+	const int first = r.top + GetCorporateTableHeaderHeight(table);
+	if (y < first) return -1;
+	const int row = (y - first) / GetCorporateFigureLineHeight();
+	return row < static_cast<int>(table.rows.size()) ? row : -1;
+}
+
+/**
+ * Get the size one column of a table needs, the title included; for tables whose columns are widgets of
+ * their own (a column of figures with buttons under it).
+ * @param table The table.
+ * @param column The column.
+ * @return The size, without padding.
+ */
+Dimension GetCorporateTableColumnSize(const CorporateTable &table, size_t column)
+{
+	const std::vector<int> widths = GetCorporateTableColumnWidths(table);
+	const int width = column < widths.size() ? widths[column] : 0;
+	return {static_cast<uint>(width), static_cast<uint>(GetCorporateTableHeaderHeight(table) + table.rows.size() * GetCorporateFigureLineHeight())};
+}
+
+/**
+ * Draw one column of a table, the title included: the first column left-aligned, the others right-aligned.
+ * Its rules span the column only.
+ * @param r Where to draw the column.
+ * @param table The table.
+ * @param column The column.
+ */
+void DrawCorporateTableColumn(const Rect &r, const CorporateTable &table, size_t column)
+{
+	const StringAlignment align = column == 0 ? SA_LEFT : SA_RIGHT;
+	const int line = GetCorporateFigureLineHeight();
+	int y = r.top;
+	if (!table.headers.empty()) {
+		if (column < table.headers.size()) DrawString(r.left, r.right, y, table.headers[column], TC_BLACK, align);
+		y += line;
+		GfxFillRect(r.left, y - WidgetDimensions::scaled.vsep_normal / 2, r.right, y - WidgetDimensions::scaled.vsep_normal / 2 + WidgetDimensions::scaled.bevel.top - 1, PC_DARK_GREY);
+		y += WidgetDimensions::scaled.vsep_normal;
+	}
+	for (const CorporateTableRow &row : table.rows) {
+		if (row.rule) GfxFillRect(r.left, y - 1, r.right, y - 2 + WidgetDimensions::scaled.bevel.top, PC_BLACK);
+		if (column < row.cells.size()) DrawString(r.left, r.right, y, row.cells[column].text, row.cells[column].colour, align);
+		y += line;
+	}
+}
+
+/* Panels. */
+
+/**
+ * Get the space between two blocks of a panel.
+ * @return The space, scaled.
+ */
+static int GetCorporatePanelGap()
+{
+	return WidgetDimensions::scaled.vsep_wide;
+}
+
+/**
+ * Get the height of a block of a panel at a width.
+ * @param block The block.
+ * @param width The width of the panel.
+ * @return The height.
+ */
+static int GetCorporatePanelBlockHeight(const CorporatePanelBlock &block, int width)
+{
+	switch (block.kind) {
+		case CorporatePanelBlock::Kind::Text: return GetStringHeight(block.text, width, block.font);
+		case CorporatePanelBlock::Kind::Figures: return GetCorporateFiguresSize(block.figures).height;
+		default: return GetCorporateTableSize(block.table).height;
+	}
+}
+
+/**
+ * Get the size a panel needs: as wide as its widest table and at least a given width for its text,
+ * as high as its blocks wrapped to that width.
+ * @param panel The panel.
+ * @param text_width The width its paragraphs are laid out for, scaled.
+ * @return The size, without padding.
+ */
+Dimension GetCorporatePanelSize(const CorporatePanel &panel, int text_width)
+{
+	int width = text_width;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (block.kind == CorporatePanelBlock::Kind::Figures) width = std::max<int>(width, GetCorporateFiguresSize(block.figures).width);
+		if (block.kind == CorporatePanelBlock::Kind::Table) width = std::max<int>(width, GetCorporateTableSize(block.table).width);
+	}
+	int height = 0;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (height > 0) height += GetCorporatePanelGap();
+		height += GetCorporatePanelBlockHeight(block, width);
+	}
+	return {static_cast<uint>(width), static_cast<uint>(height)};
+}
+
+/**
+ * Draw a panel: its blocks one below the other, paragraphs wrapped to its width.
+ * @param r Where to draw.
+ * @param panel The panel.
+ */
+void DrawCorporatePanel(const Rect &r, const CorporatePanel &panel)
+{
+	int y = r.top;
+	for (const CorporatePanelBlock &block : panel.blocks) {
+		if (y > r.top) y += GetCorporatePanelGap();
+		const int height = GetCorporatePanelBlockHeight(block, r.Width());
+		const Rect area{r.left, y, r.right, y + height - 1};
+		switch (block.kind) {
+			case CorporatePanelBlock::Kind::Text: DrawStringMultiLine(area, block.text, block.colour, SA_LEFT, false, block.font); break;
+			case CorporatePanelBlock::Kind::Figures: DrawCorporateFigures(area, block.figures); break;
+			default: DrawCorporateTable(area, block.table); break;
+		}
+		y += height;
 	}
 }
 
@@ -414,10 +740,11 @@ static int64_t GetRoundGridStep(int64_t range, int lines)
  * at least a tenth of the price wide, from grid line to grid line.
  * @param closes The closes.
  * @param reference The reference price, or zero for none.
+ * @param marks Further prices drawn as lines (offers).
  * @param lines The number of grid lines wanted.
  * @return The axis.
  */
-static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, SharePrice reference, int lines)
+static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, SharePrice reference, std::span<const PriceChartLine> marks, int lines)
 {
 	int64_t low = std::numeric_limits<int64_t>::max();
 	int64_t high = std::numeric_limits<int64_t>::min();
@@ -428,6 +755,7 @@ static PriceChartAxis GetPriceChartAxis(std::span<const SharePrice> closes, Shar
 	};
 	for (SharePrice close : closes) include(close);
 	if (reference > 0) include(reference);
+	for (const PriceChartLine &mark : marks) include(mark.price);
 
 	const int64_t min_range = std::max<int64_t>(high / PRICE_CHART_MIN_RANGE_DIVISOR, 1);
 	if (high - low < min_range) {
@@ -495,14 +823,16 @@ static void DrawPriceChartTimeAxis(const Rect &plot, size_t closes, TXOf &&x_of,
 /**
  * Draw a chart of share prices, in the style of upstream's graphs: the closes as a line in the
  * company's colour, price labels on the left, months (daily chart) or years (monthly chart) below,
- * and a dashed line at a reference price. A young listing fills the right part of the chart only.
+ * a dashed line at a reference price, and solid lines at further prices (offers for the shares) in their
+ * companies' colours. A young listing fills the right part of the chart only.
  * @param r Where to draw.
  * @param closes The closes, oldest first.
  * @param period Which series they are.
  * @param reference The reference price (today's fair value), or zero for none.
  * @param colour The company's colour.
+ * @param lines Further prices to mark with a line across the chart.
  */
-void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour)
+void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, StockHistoryPeriod period, SharePrice reference, Colours colour, std::span<const PriceChartLine> lines)
 {
 	if (closes.empty()) {
 		DrawStringMultiLine(r, STR_STOCK_CHART_NO_HISTORY, TC_BLACK, SA_CENTER);
@@ -515,8 +845,9 @@ void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, Stoc
 	plot.bottom -= text_height + WidgetDimensions::scaled.vsep_normal * 2;
 	if (plot.bottom <= plot.top) return;
 
-	const int lines = std::clamp<int>(plot.Height() / (text_height * PRICE_CHART_GRID_TEXT_LINES), 1, PRICE_CHART_MAX_GRID_LINES);
-	const PriceChartAxis axis = GetPriceChartAxis(closes, reference, lines);
+	const std::span<const PriceChartLine> lines_of_offers = lines;
+	const int grid_lines = std::clamp<int>(plot.Height() / (text_height * PRICE_CHART_GRID_TEXT_LINES), 1, PRICE_CHART_MAX_GRID_LINES);
+	const PriceChartAxis axis = GetPriceChartAxis(closes, reference, lines_of_offers, grid_lines);
 
 	int label_width = 0;
 	for (int64_t value = axis.low; value <= axis.high; value += axis.step) {
@@ -550,8 +881,13 @@ void DrawStockPriceChart(const Rect &r, std::span<const SharePrice> closes, Stoc
 		GfxDrawLine(plot.left, y, plot.right, y, PRICE_CHART_REFERENCE, 1, ScaleGUITrad(PRICE_CHART_DASH));
 	}
 
-	const PixelColour line = GetCorporateLineColour(colour);
 	const int thickness = ScaleGUITrad(_settings_client.gui.graph_line_thickness);
+	for (const PriceChartLine &mark : lines_of_offers) {
+		const int y = y_of(GetSharePriceInLocalHundredths(mark.price));
+		GfxDrawLine(plot.left, y, plot.right, y, GetCorporateLineColour(mark.colour), std::max(thickness / 2, 1));
+	}
+
+	const PixelColour line = GetCorporateLineColour(colour);
 	int prev_x = x_of(0);
 	int prev_y = y_of(GetSharePriceInLocalHundredths(closes[0]));
 	GfxFillRect(prev_x - thickness / 2, prev_y - thickness / 2, prev_x + thickness / 2, prev_y + thickness / 2, line);

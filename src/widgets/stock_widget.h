@@ -26,6 +26,7 @@ enum StockExchangeWidgets : WidgetID {
 	WID_SE_SCROLLBAR, ///< Scrollbar of the list.
 	WID_SE_FOOTER, ///< The local founder's net worth.
 	WID_SE_LEAGUE, ///< Opens the founders' league.
+	WID_SE_STAKE_SELECTION, ///< Shows the stake column to a company only: a spectator holds nothing.
 };
 
 /** Widgets of the #CompanySharesWindow class. */
@@ -48,21 +49,22 @@ enum CompanySharesWidgets : WidgetID {
 	WID_CS_SELL, ///< Other company: sell its shares.
 	WID_CS_MERGE, ///< Other company: merge it into one's own.
 	WID_CS_STATUS, ///< What the viewer's position means.
-};
-
-/** Widgets of the #StockOrderWindow class. */
-enum StockOrderWidgets : WidgetID {
-	WID_SO_CAPTION, ///< Caption: the order and the company.
-	WID_SO_EXPLANATION, ///< What the order does.
-	WID_SO_SEL_AMOUNT, ///< Selection of the amount controls; hidden for a merger.
-	WID_SO_AMOUNT_LABEL, ///< What the amount is.
-	WID_SO_AMOUNT, ///< The amount, as text.
-	WID_SO_SLIDER, ///< The amount, as a slider over the accepted range.
-	WID_SO_RANGE, ///< The amounts accepted now.
-	WID_SO_TERMS, ///< The live quote and the consequences.
-	WID_SO_VERDICT, ///< Why the order is refused, or a note on it.
-	WID_SO_CANCEL, ///< Closes the dialog.
-	WID_SO_CONFIRM, ///< Places the order.
+	WID_CS_BANKING, ///< Opens the company's banking window.
+	WID_CS_BID, ///< Other company: launch a tender offer for its shares, or raise one's own.
+	WID_CS_SEL_TENDER, ///< Selection of the tender panel: shown while an offer for the company is open.
+	WID_CS_TENDER_SUMMARY, ///< The contest in words.
+	WID_CS_TENDER_OFFERS, ///< The open offers; a click selects one.
+	WID_CS_TENDER_POSITION, ///< What the selected offer means to the viewer: its holding, its own offer, or its defences.
+	WID_CS_SEL_TENDER_ACTIONS, ///< Selection of the tender buttons: a holder or bidder, the target's owner, none (spectator).
+	WID_CS_TENDER_SHARES, ///< Tender shares to the selected offer.
+	WID_CS_UNTENDER, ///< Take back the shares tendered to the selected offer.
+	WID_CS_WITHDRAW, ///< Withdraw one's own outbid offer.
+	WID_CS_TAKEOVERS, ///< Opens the list of tender offers.
+	WID_CS_DEFEND_BUYBACK, ///< Target's owner: buy shares back (a defence).
+	WID_CS_DEFEND_INJECT, ///< Target's owner: inject the founder's fortune (a defence).
+	WID_CS_DEFEND_DIVIDEND, ///< Target's owner: raise the dividend (a defence).
+	WID_CS_DEFEND_TAKEOVERS, ///< Target's owner: opens the list of tender offers.
+	WID_CS_SEL_SENTIMENT, ///< Selection of the sentiment panel: hidden while the tender panel shows.
 };
 
 /** Widgets of the #FoundersLeagueWindow class. */

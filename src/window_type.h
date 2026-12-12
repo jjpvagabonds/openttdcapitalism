@@ -733,9 +733,14 @@ enum WindowClass : uint16_t {
 	WC_HELPWIN,
 	WC_STOCK_EXCHANGE, ///< MAGNATE: stock exchange overview (corporate/stock_exchange_gui.cpp); window number 0, #StockExchangeWidgets.
 	WC_COMPANY_SHARES, ///< MAGNATE: shares of one company (corporate/company_shares_gui.cpp); window number = #CompanyID, #CompanySharesWidgets.
-	WC_STOCK_ORDER, ///< MAGNATE: order dialog of the stock exchange (corporate/stock_order_gui.cpp); window number 0, #StockOrderWidgets.
+	WC_CORPORATE_ORDER, ///< MAGNATE: order dialog of every corporate system (corporate/corporate_order_gui.cpp); window number 0, #CorporateOrderWidgets.
 	WC_ECONOMIC_CLIMATE, ///< MAGNATE: economic climate (corporate/climate_gui.cpp); window number 0, #EconomicClimateWidgets.
 	WC_FOUNDERS_LEAGUE, ///< MAGNATE: founders' league (corporate/founders_league_gui.cpp); window number 0, #FoundersLeagueWidgets.
+	WC_BANKING, ///< MAGNATE: banking of one company (corporate/banking_gui.cpp); window number = #CompanyID, #BankingWidgets.
+	WC_BALANCE_SHEET, ///< MAGNATE: balance sheet of one company (corporate/balance_sheet_gui.cpp); window number = #CompanyID, #BalanceSheetWidgets.
+	WC_TAKEOVERS, ///< MAGNATE: tender offers, results and cooldowns (corporate/takeover_gui.cpp); window number 0, #TakeoverWidgets.
+	WC_COMPANY_LOANS, ///< MAGNATE: the local company's loans between companies and their offers (corporate/company_loans_gui.cpp); window number 0, #CompanyLoanWidgets.
+	WC_AUCTIONS, ///< MAGNATE: auctions and companies for sale (corporate/auction_gui.cpp); window number 0, #AuctionWidgets.
 
 	WC_INVALID = 0xFFFF, ///< Invalid window.
 };

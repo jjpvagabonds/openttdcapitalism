@@ -56,12 +56,25 @@ struct CorporateSubsystem {
 	/** A company has just been founded; create its state. */
 	CompanyCallback company_created = nullptr;
 	/**
+	 * A company is about to be bought outside the stock exchange (upstream's sale of a bankrupt company,
+	 * upstream's takeover): runs for every subsystem before any #company_merged callback, while every
+	 * subsystem's state of both companies is intact (the insolvency court pays the price out to the
+	 * creditors here). Not called for the stock exchange's merger, which settled everything itself.
+	 */
+	MergeCallback company_acquiring = nullptr;
+	/**
 	 * A company is about to be merged into another one. Both companies still exist with all their
 	 * upstream state; #company_removed follows for the absorbed company.
 	 */
 	MergeCallback company_merged = nullptr;
 	/** A company is being deleted (bankruptcy, removal, merger); drop its state. Runs in reverse order. */
 	CompanyCallback company_removed = nullptr;
+	/**
+	 * A company is about to be deleted without a buyer (upstream's CCA_DELETE: a liquidation's end, a
+	 * server's removal for inactivity or by hand; the scenario editor's reset), before upstream removes
+	 * its property and while its cash is still real: wind up its estate here. #company_removed follows.
+	 */
+	CompanyCallback company_dissolving = nullptr;
 	/**
 	 * All savegame chunks are loaded. Create default state for whatever the savegame did not contain
 	 * (stock savegames contain nothing), run fork-level migrations and rebuild caches.

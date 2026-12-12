@@ -27,7 +27,6 @@ extern StockMarket _stock_market;
 /** Lifecycle and periodic callbacks of the stock exchange. */
 extern const CorporateSubsystem _stock_subsystem;
 
-CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
 StockRefusal CheckStockActor(CompanyID company);
 
 StockCapitalRequest MakeStockCapitalRequest(CompanyID company, StockCapitalAction action, int64_t amount, StockQueryBasis basis);
@@ -37,6 +36,11 @@ StockMergerRequest MakeStockMergerRequest(CompanyID acquirer, CompanyID target, 
 void ExecuteStockCapitalAction(CompanyID company, StockCapitalAction action, int64_t amount);
 void ExecuteStockTrade(CompanyID trader, StockTradeAction action, CompanyID issuer, ShareCount shares);
 void ExecuteStockMerger(CompanyID acquirer, CompanyID target);
+StockQuote QuoteForcedStockSale(CompanyID seller, CompanyID issuer, ShareCount shares);
+void ExecuteForcedStockSale(CompanyID seller, CompanyID issuer, ShareCount shares);
+void ApplyCourtStockSettlement(const StockSettlement &settlement);
+void RevalueStockCompanyNow(CompanyID company);
+void MoveLocalPlayerToSpectators();
 void SyncCurrentCompanyAfterTakeover();
 
 bool IsLocalFounderRetired();
@@ -52,7 +56,7 @@ void ForgetStockNewsOfCompany(CompanyID company);
 void AnnounceStockStakes();
 void AnnounceStockListing(CompanyID company, ShareCount shares, Money value);
 void AdviseStockListing();
-void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits);
+void AdviseMissedDividend(CompanyID company, Money total, SharePrice dividend, bool covered_by_profits, bool in_arrears);
 void AnnounceLocalCompanyTakenOver(CompanyID acquirer, Money payout, Money net_worth);
 
 /** Number of sample news items PostStockNewsSample() knows, for checking their layout. */

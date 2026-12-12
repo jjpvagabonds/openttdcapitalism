@@ -16,6 +16,25 @@
 static constexpr size_t TRAILING_QUARTERS = STOCK_PROFIT_QUARTERS / 2;
 
 /**
+ * Get the profit of every complete quarter as the exchange counts it: upstream's profit corrected by
+ * the exchange's profit adjustment of that quarter (see GetValuationEarnings()). The banks' balance
+ * sheet counts the same profits.
+ * @param fundamentals The company's fundamentals.
+ * @param profit_adjustments Adjustments per quarter: [0] the current quarter, [1] the last complete quarter, and so on.
+ * @return The corrected profits, [0] the most recent quarter; zero for quarters without accounts.
+ */
+std::array<Money, STOCK_PROFIT_QUARTERS> GetCorrectedQuarterlyProfits(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments)
+{
+	std::array<Money, STOCK_PROFIT_QUARTERS> profits{};
+	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
+	for (size_t quarter = 0; quarter < known; quarter++) {
+		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
+		profits[quarter] = fundamentals.quarterly_profit[quarter] + adjustment;
+	}
+	return profits;
+}
+
+/**
  * Get the earnings a valuation is based on: the profit of the trailing four quarters and of the
  * four quarters before, each corrected by the exchange's profit adjustment of that quarter. The
  * adjustments take out the operating flows the exchange itself booked (dividends received, broker
@@ -31,10 +50,8 @@ static constexpr size_t TRAILING_QUARTERS = STOCK_PROFIT_QUARTERS / 2;
 ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments)
 {
 	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
-	auto adjusted = [&](size_t quarter) -> Money {
-		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
-		return fundamentals.quarterly_profit[quarter] + adjustment;
-	};
+	const std::array<Money, STOCK_PROFIT_QUARTERS> profits = GetCorrectedQuarterlyProfits(fundamentals, profit_adjustments);
+	auto adjusted = [&](size_t quarter) -> Money { return profits[quarter]; };
 
 	ValuationEarnings earnings;
 	const size_t recent = std::min(known, TRAILING_QUARTERS);
@@ -52,9 +69,36 @@ ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, 
 }
 
 /**
- * Get the latest quarter of earnings and the trend it is measured against: the average of the four
- * quarters before it. Both are corrected as GetValuationEarnings() corrects them, so the exchange's
- * own flows surprise nobody.
+ * Extrapolate a run of quarterly profits one quarter on: the least-squares line through them, read off
+ * at the next quarter. For k quarters y(1) ... y(k), y(1) the newest, that is
+ * sum of 2 (2k + 1 - 3x) y(x) over x, divided by k (k - 1); a company whose profit grows (or shrinks)
+ * by the same amount every quarter meets its trend exactly. Each profit is split into a multiple of the
+ * divisor and a remainder, so that large profits cannot overflow and small ones are not rounded.
+ * @param earlier The profits, the newest first; at least two.
+ * @return The extrapolated profit, rounded towards zero (saturated for absurd profits).
+ */
+static Money ExtrapolateProfitTrend(std::span<const Money> earlier)
+{
+	const int64_t count = static_cast<int64_t>(earlier.size());
+	assert(count >= 2);
+	const int64_t divisor = count * (count - 1);
+	Money whole = 0;
+	int64_t parts = 0;
+	for (int64_t x = 1; x <= count; x++) {
+		const int64_t weight = 2 * (2 * count + 1 - 3 * x);
+		const int64_t profit = static_cast<int64_t>(earlier[x - 1]);
+		whole += Money{MulDivSaturating(profit / divisor, weight, 1, Rounding::TowardZero)};
+		parts += (profit % divisor) * weight;
+	}
+	return whole + Money{parts / divisor};
+}
+
+/**
+ * Get the latest quarter of earnings and the trend it is measured against: the quarters before it
+ * (up to seven) extrapolated to it (ExtrapolateProfitTrend()). A company that keeps growing at its
+ * pace is no news; only a change of pace is. (Against the trailing mean, a growing company beat its
+ * trend every quarter, and its price sat above its fair value for good.) Both are corrected as
+ * GetValuationEarnings() corrects them, so the exchange's own flows surprise nobody.
  * @param fundamentals The company's fundamentals.
  * @param profit_adjustments Adjustments per quarter: [0] the current quarter, [1] the last complete quarter, and so on.
  * @return The surprise; std::nullopt with fewer than five complete quarters of accounts.
@@ -66,9 +110,10 @@ std::optional<EarningsSurprise> GetEarningsSurprise(const CompanyFundamentals &f
 		const Money adjustment = quarter + 1 < profit_adjustments.size() ? profit_adjustments[quarter + 1] : Money{0};
 		return fundamentals.quarterly_profit[quarter] + adjustment;
 	};
-	Money sum = 0;
-	for (size_t quarter = 1; quarter <= TRAILING_QUARTERS; quarter++) sum += adjusted(quarter);
-	return EarningsSurprise{adjusted(0), MulDivSaturating(static_cast<int64_t>(sum), 1, static_cast<int64_t>(TRAILING_QUARTERS), Rounding::TowardZero)};
+	const size_t known = std::min<size_t>(fundamentals.quarters, STOCK_PROFIT_QUARTERS);
+	std::array<Money, STOCK_PROFIT_QUARTERS - 1> earlier{};
+	for (size_t quarter = 1; quarter < known; quarter++) earlier[quarter - 1] = adjusted(quarter);
+	return EarningsSurprise{adjusted(0), ExtrapolateProfitTrend(std::span<const Money>(earlier).first(known - 1))};
 }
 
 /**
@@ -221,6 +266,23 @@ BasisPoints GetTotalSentiment(const MarketSentiment &sentiment)
 SharePrice GetSettledPrice(SharePrice fair_value, BasisPoints sentiment)
 {
 	return ClampSharePrice(ScaleSharePrice(fair_value, BASIS_POINTS_FULL + sentiment, Rounding::Down));
+}
+
+/**
+ * Get the price of a company's shares while a tender offer for them is open: the market prices them part
+ * of the way from where they stood without the offer towards the offer's price, by how sure the offer is
+ * to succeed and to buy what is tendered (GetBidSupportWeight()). An offer below the market moves
+ * nothing; when the offer ends the price falls back to the undisturbed price.
+ * @param undisturbed The price without any offer (fair value times sentiment).
+ * @param bid_price The best open offer's price; zero without one.
+ * @param weight How far towards it the market goes.
+ * @return The price, rounded down, within the bounds of the exchange.
+ */
+SharePrice GetBidSupportedPrice(SharePrice undisturbed, SharePrice bid_price, BasisPoints weight)
+{
+	if (bid_price <= undisturbed || weight <= 0) return undisturbed;
+	const int64_t move = MulDivSaturating((bid_price - undisturbed).base(), std::min(weight, BASIS_POINTS_FULL).base(), BASIS_POINTS_PER_UNIT, Rounding::Down);
+	return ClampSharePrice(undisturbed + SharePrice{move});
 }
 
 /**

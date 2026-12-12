@@ -89,7 +89,8 @@ static std::string GetStockExchangeCell(const StockExchangeRow &row, StockExchan
 		case StockExchangeColumn::Status: return GetString(quote.listed ? STR_STOCK_EXCHANGE_LISTED : STR_STOCK_EXCHANGE_PRIVATE);
 		case StockExchangeColumn::Price: return GetStockPriceString(quote.price);
 		case StockExchangeColumn::Change: return quote.listed ? GetCorporateChangeString(quote.day_change) : GetCorporateNotApplicableString();
-		case StockExchangeColumn::Value: return GetCorporateMoneyString(quote.market_cap);
+		/* A listed company's market value is public; a private company's value is its accounts', which an outsider sees coarsely. */
+		case StockExchangeColumn::Value: return quote.listed ? GetCorporateMoneyString(quote.market_cap) : GetCorporateFigureString(GetCompanyDisclosure(viewer, row.company), quote.market_cap);
 		case StockExchangeColumn::PriceEarnings: return quote.listed && quote.price_earnings > 0 ? GetCorporateMultipleString(quote.price_earnings) : GetCorporateNotApplicableString();
 		case StockExchangeColumn::Yield: return quote.dividend_per_share > 0 ? GetCorporatePercentString(quote.dividend_yield) : GetCorporateNotApplicableString();
 		case StockExchangeColumn::Founder: return GetCorporatePercentString(row.founder_stake);
@@ -212,7 +213,23 @@ struct StockExchangeWindow : Window {
 		this->rows.SetSortFuncs(_stock_exchange_sorters);
 		this->rows.ForceRebuild();
 		this->BuildRows();
+		this->ShowStakeColumn();
 		this->FinishInitNested(number);
+	}
+
+	/**
+	 * Check whether the stake column is shown: only a company holds stakes.
+	 * @return True for a company, false for a spectator.
+	 */
+	bool HasStakeColumn() const
+	{
+		return Company::IsValidID(this->viewer);
+	}
+
+	/** Show the stake column, or hide it, for the viewer the rows were queried for. */
+	void ShowStakeColumn()
+	{
+		this->GetWidget<NWidgetStacked>(WID_SE_STAKE_SELECTION)->SetDisplayedPlane(this->HasStakeColumn() ? 0 : SZSP_NONE);
 	}
 
 	/** Query every company again, if the data changed, and sort. */
@@ -257,6 +274,7 @@ struct StockExchangeWindow : Window {
 	bool ColumnsTooNarrow() const
 	{
 		for (size_t c = 1; c < STOCK_EXCHANGE_COLUMNS; c++) {
+			if (static_cast<StockExchangeColumn>(c) == StockExchangeColumn::Stake && !this->HasStakeColumn()) continue;
 			const NWidgetBase *header = this->GetWidget<NWidgetBase>(WID_SE_COLUMN_NAME + static_cast<WidgetID>(c));
 			if (this->cell_widths[c] + WidgetDimensions::scaled.framerect.Horizontal() > header->current_x) return true;
 		}
@@ -269,7 +287,7 @@ struct StockExchangeWindow : Window {
 			const std::string rate = GetCorporatePercentString(GetBaseInterestRate());
 			const std::string multiple = GetCorporateMultipleString(GetMarketPriceEarningsMultiple());
 			if (!IsBusinessCycleSimulated()) return GetString(STR_STOCK_EXCHANGE_CLIMATE_STEADY, rate, multiple);
-			return GetString(STR_STOCK_EXCHANGE_CLIMATE, GetClimatePhaseName(GetClimatePhase()), rate, multiple);
+			return GetString(STR_STOCK_EXCHANGE_CLIMATE, GetClimatePhaseNameString(GetClimatePhase()), rate, multiple);
 		}
 		return this->Window::GetWidgetString(widget, stringid);
 	}
@@ -339,6 +357,7 @@ struct StockExchangeWindow : Window {
 
 			for (size_t c = 1; c < STOCK_EXCHANGE_COLUMNS; c++) {
 				const StockExchangeColumn column = static_cast<StockExchangeColumn>(c);
+				if (column == StockExchangeColumn::Stake && !this->HasStakeColumn()) continue;
 				const Rect cell = this->GetColumnRect(column, line);
 				const StringAlignment align = column == StockExchangeColumn::Status ? SA_LEFT : SA_RIGHT;
 				DrawString(cell.left, cell.right, y + text_offset, GetStockExchangeCell(row, column, this->viewer), GetStockExchangeCellColour(row, column, own), align);
@@ -377,7 +396,17 @@ struct StockExchangeWindow : Window {
 
 	void OnPaint() override
 	{
-		if (this->viewer != _local_company) this->rows.ForceRebuild();
+		if (this->viewer != _local_company) {
+			const bool had_stakes = this->HasStakeColumn();
+			this->rows.ForceRebuild();
+			this->BuildRows();
+			if (this->HasStakeColumn() != had_stakes) {
+				/* Became a spectator (a takeover) or a company: the stake column comes or goes. */
+				this->ShowStakeColumn();
+				this->ReInit();
+				return;
+			}
+		}
 		this->BuildRows();
 		this->DrawWidgets();
 	}
@@ -457,7 +486,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_stock_exchange_widge
 				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_SE_COLUMN_PE), SetStringTip(STR_STOCK_EXCHANGE_COLUMN_PE, STR_STOCK_EXCHANGE_COLUMN_PE_TOOLTIP),
 				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_SE_COLUMN_YIELD), SetStringTip(STR_STOCK_EXCHANGE_COLUMN_YIELD, STR_STOCK_EXCHANGE_COLUMN_YIELD_TOOLTIP),
 				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_SE_COLUMN_FOUNDER), SetStringTip(STR_STOCK_EXCHANGE_COLUMN_FOUNDER, STR_STOCK_EXCHANGE_COLUMN_FOUNDER_TOOLTIP),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_SE_COLUMN_STAKE), SetStringTip(STR_STOCK_EXCHANGE_COLUMN_STAKE, STR_STOCK_EXCHANGE_COLUMN_STAKE_TOOLTIP),
+				NWidget(NWID_SELECTION, INVALID_COLOUR, WID_SE_STAKE_SELECTION),
+					NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_SE_COLUMN_STAKE), SetStringTip(STR_STOCK_EXCHANGE_COLUMN_STAKE, STR_STOCK_EXCHANGE_COLUMN_STAKE_TOOLTIP),
+				EndContainer(),
 			EndContainer(),
 			NWidget(WWT_PANEL, COLOUR_GREY, WID_SE_LIST), SetFill(1, 1), SetResize(1, 1), SetScrollbar(WID_SE_SCROLLBAR), SetToolTip(STR_STOCK_EXCHANGE_LIST_TOOLTIP), EndContainer(),
 		EndContainer(),

@@ -174,7 +174,7 @@ static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_CUT_BASE{100};
 static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_CUT_MAX{500};
 /** Sentiment lost by a missed dividend (5 %). */
 static constexpr BasisPoints STOCK_SENTIMENT_DIVIDEND_MISS{500};
-/** Sentiment per unit of earnings surprise, the latest quarter against the average of the four before (10 %: a quarter 20 % above that trend lifts the sentiment by 2 %). */
+/** Sentiment per unit of earnings surprise, the latest quarter against the trend the quarters before it extrapolate to (10 %: a quarter 20 % above that trend lifts the sentiment by 2 %). */
 static constexpr BasisPoints STOCK_SENTIMENT_EARNINGS_SENSITIVITY{1'000};
 /** Smallest earnings surprise the market reacts to (5 %); smaller ones are the ordinary ups and downs of a business. */
 static constexpr BasisPoints STOCK_SENTIMENT_EARNINGS_MIN_SURPRISE{500};

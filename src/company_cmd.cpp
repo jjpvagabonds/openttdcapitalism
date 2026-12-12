@@ -241,7 +241,7 @@ Money GetAvailableMoney(CompanyID company)
 {
 	if (_settings_game.difficulty.infinite_money) return INT64_MAX;
 	if (!Company::IsValidID(company)) return INT64_MAX;
-	return Company::Get(company)->money;
+	return Company::Get(company)->money - CorporateGetReservedMoney(company); // MAGNATE: cash held in escrow for a tender offer may not be spent
 }
 
 /**
@@ -268,7 +268,7 @@ bool CheckCompanyHasMoney(CommandCost &cost)
 	if (_settings_game.difficulty.infinite_money) return true;
 
 	const Company *c = Company::GetIfValid(_current_company);
-	if (c != nullptr && cost.GetCost() > c->money) {
+	if (c != nullptr && cost.GetCost() > c->money - CorporateGetReservedMoney(c->index)) { // MAGNATE: cash held in escrow for a tender offer may not be spent
 		cost.MakeError(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 		if (IsLocalCompany()) {
 			cost.SetEncodedMessage(GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, cost.GetCost()));
@@ -1325,6 +1325,7 @@ CommandCost CmdGiveMoney(DoCommandFlags flags, Money money, CompanyID dest_compa
 
 	/* You can only transfer funds that is in excess of your loan */
 	if (c->money - c->current_loan < amount.GetCost() || amount.GetCost() < 0) return CommandCost(STR_ERROR_INSUFFICIENT_FUNDS);
+	if (StringID refusal = CorporateGetGiveMoneyRefusal(_current_company, amount.GetCost()); refusal != INVALID_STRING_ID) return CommandCost(refusal); // MAGNATE: only cash beyond every debt and escrow may be given away, and nothing in arrears or under a court order: its creditors come first
 	if (!Company::IsValidID(dest_company)) return CMD_ERROR;
 
 	if (flags.Test(DoCommandFlag::Execute)) {

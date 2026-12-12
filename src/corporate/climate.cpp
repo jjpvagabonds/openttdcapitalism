@@ -111,6 +111,17 @@ BasisPoints GetDemandFactor()
 }
 
 /**
+ * Get how freely banks lend, for scaling the limits of the asset-based lenders. It lags the cycle:
+ * high in a recovery and an expansion, falling through a boom, low in a recession and a depression.
+ * A crisis of a later milestone may override it.
+ * @return The appetite in basis points (10'000 = 100 % = normal), between 50 % and 125 %.
+ */
+BasisPoints GetCreditAppetite()
+{
+	return GetVisibleClimate().credit_appetite;
+}
+
+/**
  * Format a ratio as a percentage, for debug output.
  * @param value The ratio; not negative.
  * @return The ratio as e.g. "5.25%".
@@ -137,8 +148,8 @@ static std::string FormatMultiple(BasisPoints value)
  */
 static std::string FormatClimate(const ClimateState &state)
 {
-	return fmt::format("{} {}/{} months, base rate {}, P/E {}, demand {}", GetClimatePhaseName(state.phase), state.months_in_phase, state.phase_length,
-			FormatPercent(state.base_rate), FormatMultiple(state.price_earnings), FormatPercent(state.demand));
+	return fmt::format("{} {}/{} months, base rate {}, P/E {}, demand {}, credit appetite {}", GetClimatePhaseName(state.phase), state.months_in_phase, state.phase_length,
+			FormatPercent(state.base_rate), FormatMultiple(state.price_earnings), FormatPercent(state.demand), FormatPercent(state.credit_appetite));
 }
 
 /**
@@ -210,6 +221,8 @@ static void AfterLoadClimate()
 		Debug(corporate, 1, "Climate: no climate data in the savegame; upstream recession: {}", EconomyIsInRecession());
 		if (IsBusinessCycleSimulated()) SyncUpstreamRecession();
 	} else {
+		/* A savegame without the credit appetite starts it at the target of its phase, as a new phase would settle. */
+		if (IsCorporateSaveVersionBefore(CSV_BANKING)) _climate.credit_appetite = GetClimatePhaseBalance(_climate.phase).credit_appetite;
 		_climate = SanitiseClimateState(_climate);
 	}
 	Debug(corporate, 1, "Climate after load: {}", DescribeVisibleClimate());
@@ -225,6 +238,7 @@ static void AdvanceClimate()
 	random.base_rate = Random();
 	random.price_earnings = Random();
 	random.demand = Random();
+	random.credit_appetite = Random();
 
 	const ClimatePhase previous = _climate.phase;
 	_climate = AdvanceClimateMonth(_climate, random);
@@ -244,8 +258,8 @@ static void AdvanceClimate()
  */
 static void DumpClimate(std::vector<std::string> &lines)
 {
-	lines.push_back(fmt::format("Climate: phase {} month {} of {}, base rate {}, multiple {}, demand {}, upstream fluctuation {}", to_underlying(_climate.phase),
-			_climate.months_in_phase, _climate.phase_length, _climate.base_rate.base(), _climate.price_earnings.base(), _climate.demand.base(), _economy.fluct));
+	lines.push_back(fmt::format("Climate: phase {} month {} of {}, base rate {}, multiple {}, demand {}, credit appetite {}, upstream fluctuation {}", to_underlying(_climate.phase),
+			_climate.months_in_phase, _climate.phase_length, _climate.base_rate.base(), _climate.price_earnings.base(), _climate.demand.base(), _climate.credit_appetite.base(), _economy.fluct));
 }
 
 /** Log the climate once a year, to judge the simulation in headless runs. */

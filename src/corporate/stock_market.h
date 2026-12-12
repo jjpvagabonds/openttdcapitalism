@@ -25,15 +25,6 @@
 #include "corporate_company_state.h"
 #include "stock_calc.h"
 
-/** Shares of one issuer held by each company, indexed by the holder. */
-using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
-
-/** A price per company, indexed by the company. */
-using CompanyPrices = TypedIndexContainer<std::array<SharePrice, MAX_COMPANIES>, CompanyID>;
-
-/** Stake level of every company in one issuer, indexed by the holder. */
-using StakeLevels = TypedIndexContainer<std::array<StakeLevel, MAX_COMPANIES>, CompanyID>;
-
 /**
  * One company as the stock exchange sees it. Every company is an issuer: founded with founder
  * shares only and unlisted; an IPO lists it, after which the public and other companies hold
@@ -79,6 +70,9 @@ struct StockIssuer {
 	std::vector<SharePrice> daily_closes{}; ///< Settled price at the end of each of the last #STOCK_HISTORY_DAYS days, oldest first.
 	std::vector<SharePrice> monthly_closes{}; ///< Settled price at the end of each of the last #STOCK_HISTORY_MONTHS months, oldest first.
 
+	SharePrice bid_price{0}; ///< Listed only: the price of the best open tender offer for the company; zero without one (tender_book.h).
+	BasisPoints bid_weight{0}; ///< Listed only: how far towards #bid_price the market prices the shares while the offer is open (GetBidSupportWeight()).
+
 	/**
 	 * Get the market sentiment.
 	 * @return The whole sentiment; neutral while unlisted.
@@ -86,12 +80,22 @@ struct StockIssuer {
 	BasisPoints GetSentiment() const { return this->listed ? GetTotalSentiment(this->sentiment) : BASIS_POINTS_NONE; }
 
 	/**
-	 * Get the settled price: the one price of the company's shares the exchange shows and the score
-	 * counts. Nothing else defines a price the score uses. Trades do not move it (a trader's impact
-	 * is that trader's own), so neither a buyback nor a friend's purchase lifts the founder's score.
+	 * Get the price of the company's shares without any tender offer: the price the founder's score
+	 * counts, and what an offer's premium is measured against. A founder's shares never tender, so an
+	 * offer's premium is no part of the founder's worth.
 	 * @return The fair value times the sentiment when listed (GetSettledPrice()), the private value per share (GetPrivateValuePerShare()) otherwise.
 	 */
-	SharePrice GetSettledPrice() const { return this->listed ? ::GetSettledPrice(this->valuation.fair_value, this->GetSentiment()) : GetPrivateValuePerShare(this->valuation, this->total_shares); }
+	SharePrice GetUndisturbedPrice() const { return this->listed ? ::GetSettledPrice(this->valuation.fair_value, this->GetSentiment()) : GetPrivateValuePerShare(this->valuation, this->total_shares); }
+
+	/**
+	 * Get the settled price: the one price of the company's shares the exchange shows, trades and values
+	 * holdings at. Trades do not move it (a trader's impact is that trader's own), so neither a buyback nor
+	 * a friend's purchase lifts it. While a tender offer is open the market prices the shares part of the
+	 * way towards the offer's price (GetBidSupportedPrice()); the founder's score counts the undisturbed
+	 * price (GetUndisturbedPrice()).
+	 * @return The undisturbed price, moved towards the best open offer's price.
+	 */
+	SharePrice GetSettledPrice() const { return this->listed ? GetBidSupportedPrice(this->GetUndisturbedPrice(), this->bid_price, this->bid_weight) : this->GetUndisturbedPrice(); }
 
 	ShareCount GetSharesHeldByCompanies() const;
 };
@@ -104,6 +108,9 @@ struct StockCapitalRequest {
 	CompanyFundamentals fundamentals{}; ///< The company's fundamentals now.
 	Money available_cash = 0; ///< Cash the company may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	bool in_arrears = false; ///< Whether the company is in arrears with a bank: it may then declare no dividend.
+	CourtRestriction court = CourtRestriction::None; ///< An insolvency court order: on probation no dividend or buyback, in proceedings nothing.
+	bool in_tender = false; ///< Whether a tender offer for the company is open: it issues no shares meanwhile (an issue would frustrate the offer).
 };
 
 /** A trade of a company in another company's shares. */
@@ -113,6 +120,11 @@ struct StockTradeRequest {
 	CompanyID issuer = CompanyID::Invalid(); ///< The company whose shares are traded.
 	ShareCount shares{0}; ///< Number of shares.
 	Money available_cash = 0; ///< Cash the trader may spend.
+	ShareCount pledged{0}; ///< Shares of the issuer the trader has pledged as security; they cannot be sold.
+	CourtRestriction trader_court = CourtRestriction::None; ///< The trader's insolvency court order: in proceedings it does not trade.
+	bool issuer_suspended = false; ///< Whether the issuer is in insolvency proceedings: its shares are not traded meanwhile.
+	bool issuer_in_tender = false; ///< Whether a tender offer for the issuer is open: companies tender or wait, they do not trade its shares meanwhile.
+	bool forced = false; ///< A sale the insolvency rules order to pay overdue debts: not limited by the monthly volume.
 };
 
 /** A merger of a target into its controlling shareholder. */
@@ -122,14 +134,36 @@ struct StockMergerRequest {
 	CompanyFundamentals target_fundamentals{}; ///< The target's fundamentals now.
 	Money available_cash = 0; ///< Cash the acquirer may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	ShareCount acquirer_pledged{0}; ///< Shares of the target the acquirer has pledged where the merger cannot settle the pledge (to a lending company, or seized): the merger would cancel them, so it is refused.
+	Money pledge_repayment = 0; ///< What the merger repays the banks holding the target's shares the acquirer pledged, so that the merged company's limits cover what remains (GetMergerPledgeTerms()).
+	CourtRestriction acquirer_court = CourtRestriction::None; ///< The acquirer's insolvency court order: on probation or in proceedings it merges nothing.
+	bool acquirer_in_arrears = false; ///< Whether the acquirer is in arrears with any creditor: a merger would spend its creditors' money, so it merges nothing.
+	bool target_suspended = false; ///< Whether the target is in insolvency proceedings: the court, not a shareholder, decides its fate meanwhile.
+	bool target_in_tender = false; ///< Whether a tender offer for the target is open: the contest is decided first.
+	/**
+	 * The target's own cash it may spend: its cash less what it holds in escrow for its own tender offers. The
+	 * merger is one transaction and the acquirer controls that cash already, so it pays for the buy-out (and the
+	 * banks' repayment) as much as the acquirer's own; the shell moves it first. Negative for an overdraft, which
+	 * the acquirer's cash must cover as well: the merged company must not end up spending what it does not have.
+	 */
+	Money target_cash = 0;
+};
+
+/** New shares a court issues to one creditor in a restructuring. */
+struct CreditorShareAllocation {
+	CompanyID holder = CompanyID::Invalid(); ///< The creditor company receiving them as a holding; CompanyID::Invalid() for the public float (a bank's or the bondholders' shares).
+	ShareCount shares{0}; ///< The new shares.
 };
 
 /** What a quarter's dividend of a company came to. */
 struct DividendResult {
 	bool declared = false; ///< Whether the company declared a dividend.
 	bool paid = false; ///< Whether it was paid; false for a missed dividend.
-	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash.
+	bool covered_by_profits = false; ///< Whether the retained earnings covered it; a missed dividend they covered was missed for lack of cash or for arrears.
+	bool in_arrears = false; ///< Whether the company was in arrears with a bank, which stops every dividend.
+	bool court_order = false; ///< Whether an insolvency court order (probation, proceedings) stopped it.
 	Money total = 0; ///< Total payout, paid or not.
+	Money founder = 0; ///< The founder's part of a paid dividend, banked into the fortune.
 	StockSettlement settlement{}; ///< The payments, when paid.
 };
 
@@ -164,16 +198,26 @@ public:
 	StockQuote QuoteMerger(const StockMergerRequest &request) const;
 	StockSettlement ExecuteMerger(const StockMergerRequest &request, const RetiredFounder &identity);
 	StockOrderPreview PreviewMerger(const StockMergerRequest &request) const;
+	static Money GetMergerTargetCashUsed(const StockMergerRequest &request, const StockQuote &quote);
+	static Money GetMergerCashNeeded(const StockMergerRequest &request, const StockQuote &quote);
 	Money EstimateStakeCost(CompanyID trader, CompanyID issuer, ShareCount shares) const;
 
 	void AdvanceDay(CompanyID company, BasisPoints noise);
 	void AdvanceMonth();
 	void ShiftQuarter();
 	void RetainQuarterProfit(CompanyID company, Money profit);
-	DividendResult PayDividend(CompanyID company, Money available_cash);
+	void ChargeRetainedEarnings(CompanyID company, Money loss);
+	DividendResult PayDividend(CompanyID company, Money available_cash, bool in_arrears, bool court_order = false);
 	void ReactToResults(CompanyID company, const CompanyFundamentals &fundamentals);
 	void StartYear();
 
+	StockSettlement TransferShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
+	StockSettlement ExecuteTenderPurchase(CompanyID issuer, CompanyID bidder, SharePrice price, ShareCount from_public, const CompanyShares &from_holders);
+	void SetBidSupport(CompanyID company, SharePrice price, BasisPoints weight);
+	StockSettlement IssueToCreditors(CompanyID company, const std::vector<CreditorShareAllocation> &allocations);
+	StockSettlement PayResidual(CompanyID company, Money amount, LedgerCategory category);
+	StockSettlement TakeFromFortune(CompanyID company, Money amount, LedgerCategory category);
+	Money GetSignedFairEquity(CompanyID company, const CompanyFundamentals &fundamentals, BasisPoints market_multiple) const;
 	StockSettlement SettleAcquisition(CompanyID absorbed, CompanyID acquirer, const RetiredFounder &identity);
 	void RemoveCompany(CompanyID company, const RetiredFounder &identity);
 

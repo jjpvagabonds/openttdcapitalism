@@ -220,4 +220,16 @@ constexpr BasisPoints ToBasisPoints(int64_t part, int64_t whole, Rounding roundi
 	return BasisPoints{static_cast<int32_t>(std::clamp<int64_t>(ratio, std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max()))};
 }
 
+/**
+ * What an insolvency court order restricts a company to (insolvency_func.h). The banks keep it with
+ * the credit record; every system refuses the actions it forbids. The numeric values are saved: append only.
+ */
+enum class CourtRestriction : uint8_t {
+	None, ///< No court order.
+	Probation, ///< Restructured: no dividends, buybacks, mergers or new unsecured borrowing until the probation ends.
+	Proceedings, ///< In restructuring proceedings or in liquidation: the court decides; the company itself does nothing on the capital markets.
+
+	End, ///< End marker.
+};
+
 #endif /* CORPORATE_TYPE_H */

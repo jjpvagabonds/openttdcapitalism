@@ -8,6 +8,8 @@
 /** @file stock_query.cpp Queries of the stock exchange for the GUI, the finance director and other systems (see stock_func.h). */
 
 #include "../stdafx.h"
+#include "debt_func.h"
+#include "pledge_shares.h"
 #include "stock_base.h"
 #include "stock_func.h"
 
@@ -100,6 +102,7 @@ StockDividendCoverage GetStockDividendCoverage(CompanyID company)
 	coverage.retained_earnings = issuer.retained_earnings;
 	coverage.by_profits = GetLargestDividendCovered(issuer.retained_earnings, issuer.total_shares);
 	coverage.by_cash = GetLargestDividendCovered(GetAvailableMoney(company), issuer.total_shares);
+	coverage.distributable = GetDividendPayout(issuer.total_shares, coverage.by_profits);
 	return coverage;
 }
 
@@ -162,6 +165,7 @@ std::vector<StockPosition> GetStockPortfolio(CompanyID holder)
 		position.stake = GetStakeShare(shares, issuer.total_shares);
 		position.level = GetStakeLevel(shares, issuer.total_shares);
 		position.market_value = GetSharesValue(shares, issuer.GetSettledPrice(), Rounding::Down);
+		position.pledged = ShareCount{GetPledgedShares(holder, id)};
 		portfolio.push_back(position);
 	}
 	return portfolio;
@@ -203,6 +207,17 @@ std::span<const SharePrice> GetStockPriceHistory(CompanyID company, StockHistory
 size_t GetStockPriceHistoryCapacity(StockHistoryPeriod period)
 {
 	return period == StockHistoryPeriod::Daily ? STOCK_HISTORY_DAYS : STOCK_HISTORY_MONTHS;
+}
+
+/**
+ * Check whether the stock exchange keeps a company's shares: every company from its founding until it
+ * is merged (the exchange's merger removes it before upstream's acquisition) or removed.
+ * @param company The company.
+ * @return True while the exchange knows it.
+ */
+bool IsStockCompanyRegistered(CompanyID company)
+{
+	return _stock_market.HasCompany(company);
 }
 
 /**
@@ -328,7 +343,8 @@ StockQuote QuoteStockMerger(CompanyID acquirer, CompanyID target, StockQueryBasi
 	if (!Company::IsValidID(target)) return StockQuote::Refused(StockRefusal::InvalidCompany);
 
 	StockQuote quote = _stock_market.QuoteMerger(MakeStockMergerRequest(acquirer, target, basis));
-	if (quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
+	/* The vehicle limits refuse a merger whatever the cash: they are said first, so nobody raises cash for a merger that cannot be. */
+	if ((quote.IsAllowed() || quote.refusal == StockRefusal::NotEnoughCash) && !CheckTakeoverVehicleLimit(acquirer, target)) quote.refusal = StockRefusal::VehicleLimit;
 	return quote;
 }
 
@@ -347,7 +363,7 @@ StockOrderPreview PreviewStockMerger(CompanyID acquirer, CompanyID target, Stock
 	if (!Company::IsValidID(target)) return MakeRefusedPreview(StockRefusal::InvalidCompany);
 
 	StockOrderPreview preview = _stock_market.PreviewMerger(MakeStockMergerRequest(acquirer, target, basis));
-	if (preview.quote.IsAllowed() && !CheckTakeoverVehicleLimit(acquirer, target)) {
+	if ((preview.quote.IsAllowed() || preview.quote.refusal == StockRefusal::NotEnoughCash) && !CheckTakeoverVehicleLimit(acquirer, target)) {
 		StockOrderPreview refused;
 		refused.quote = preview.quote;
 		refused.quote.refusal = StockRefusal::VehicleLimit;
@@ -367,6 +383,9 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 	this->fundamentals = request.fundamentals;
 	this->available_cash = request.available_cash;
 	this->market_multiple = request.market_multiple;
+	this->in_arrears = request.in_arrears;
+	this->court = request.court;
+	this->in_tender = request.in_tender;
 }
 
 /**
@@ -378,7 +397,7 @@ StockCapitalQuotes::StockCapitalQuotes(CompanyID company) : company(company), re
 StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t amount) const
 {
 	if (this->refusal != StockRefusal::None) return MakeRefusedPreview(this->refusal);
-	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple});
+	return _stock_market.PreviewCapitalAction({this->company, action, amount, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court, this->in_tender});
 }
 
 /**
@@ -389,7 +408,7 @@ StockOrderPreview StockCapitalQuotes::Preview(StockCapitalAction action, int64_t
 StockRange StockCapitalQuotes::Range(StockCapitalAction action) const
 {
 	if (this->refusal != StockRefusal::None) return StockRange::Refused(this->refusal);
-	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple});
+	return _stock_market.GetCapitalActionRange({this->company, action, 0, this->fundamentals, this->available_cash, this->market_multiple, this->in_arrears, this->court, this->in_tender});
 }
 
 /**
@@ -423,6 +442,12 @@ StringID GetStockRefusalMessage(StockRefusal refusal)
 		case StockRefusal::VehicleLimit: return STR_ERROR_TOO_MANY_VEHICLES_IN_GAME;
 		case StockRefusal::DividendTooHigh: return STR_ERROR_STOCK_DIVIDEND_TOO_HIGH;
 		case StockRefusal::DividendNotCovered: return STR_ERROR_STOCK_DIVIDEND_NOT_COVERED;
+		case StockRefusal::InArrears: return STR_ERROR_STOCK_IN_ARREARS;
+		case StockRefusal::Pledged: return STR_ERROR_STOCK_PLEDGED;
+		case StockRefusal::CourtOrder: return STR_ERROR_INSOLVENCY_COURT_ORDER;
+		case StockRefusal::TradingSuspended: return STR_ERROR_INSOLVENCY_TRADING_SUSPENDED;
+		case StockRefusal::TenderOpen: return STR_ERROR_STOCK_TENDER_OPEN;
+		case StockRefusal::MergerInArrears: return STR_ERROR_STOCK_MERGER_IN_ARREARS;
 		default: return STR_ERROR_STOCK_INVALID_ACTION;
 	}
 }
@@ -457,6 +482,12 @@ std::string GetStockRefusalReason(StockRefusal refusal)
 		case StockRefusal::VehicleLimit: return GetString(STR_STOCK_REFUSAL_VEHICLE_LIMIT);
 		case StockRefusal::DividendTooHigh: return GetString(STR_STOCK_REFUSAL_DIVIDEND_TOO_HIGH);
 		case StockRefusal::DividendNotCovered: return GetString(STR_STOCK_REFUSAL_DIVIDEND_NOT_COVERED);
+		case StockRefusal::InArrears: return GetString(STR_STOCK_REFUSAL_IN_ARREARS);
+		case StockRefusal::Pledged: return GetString(STR_STOCK_REFUSAL_PLEDGED);
+		case StockRefusal::CourtOrder: return GetString(STR_INSOLVENCY_REFUSAL_COURT_ORDER_STOCK);
+		case StockRefusal::TradingSuspended: return GetString(STR_INSOLVENCY_REFUSAL_TRADING_SUSPENDED);
+		case StockRefusal::TenderOpen: return GetString(STR_STOCK_REFUSAL_TENDER_OPEN);
+		case StockRefusal::MergerInArrears: return GetString(STR_STOCK_REFUSAL_MERGER_IN_ARREARS);
 		default: return GetString(STR_STOCK_REFUSAL_INVALID_ACTION);
 	}
 }
@@ -500,6 +531,41 @@ Money GetFounderStakeValue(CompanyID company)
 Money GetStockHoldingsMarketValue(CompanyID holder)
 {
 	return _stock_market.HasCompany(holder) ? _stock_market.GetHoldingsMarketValue(holder) : Money{0};
+}
+
+/**
+ * Get the value of a company's shareholdings at the fair values of their issuers, as the book value
+ * (and with it the banks' balance sheet) counts them.
+ * @param holder The holding company.
+ * @return The value; zero for a company the exchange does not know.
+ */
+Money GetStockHoldingsFairValue(CompanyID holder)
+{
+	return _stock_market.HasCompany(holder) ? _stock_market.GetHoldingsFairValue(holder) : Money{0};
+}
+
+/**
+ * Get a company's profit of every complete quarter as the exchange counts it for valuations
+ * (upstream's profit, corrected for the exchange's own flows and absorbed companies), for the banks'
+ * balance sheet.
+ * @param company The company.
+ * @param fundamentals Its fundamentals (GatherCompanyFundamentals()).
+ * @return The corrected profits, [0] the most recent quarter; upstream's profits for a company the exchange does not know.
+ */
+std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals)
+{
+	if (!_stock_market.HasCompany(company)) return GetCorrectedQuarterlyProfits(fundamentals, {});
+	return GetCorrectedQuarterlyProfits(fundamentals, _stock_market.Get(company).profit_adjustments);
+}
+
+/**
+ * Get shareholdings as a class of pledgeable assets (pledge_shares.h), for the debt market.
+ * @return The class, reading the stock exchange of the game.
+ */
+const PledgeableAssetClass &GetShareAssets()
+{
+	static const ShareAssets assets(_stock_market);
+	return assets;
 }
 
 /**

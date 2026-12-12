@@ -11,6 +11,7 @@ ownership, the state, crime, diplomacy). Design and roadmap: `docs/magnate/GAME_
 | Build game + tests | `cmd.exe //c "dev\\build.cmd openttd openttd_test"` |
 | Unit tests | `./build/openttd_test.exe` (Catch2; e.g. `./build/openttd_test.exe "[corporate]"`) |
 | Headless smoke run | `cmd.exe //c "dev\\smoke.cmd 5"` (years; prints `SMOKE OK`) |
+| **Everything** | `sh dev/check_all.sh` — build, unit tests, smoke, every scenario, determinism, GUI crash test, multiplayer; one verdict (`CHECK ALL OK`), about 9 minutes. `--no-build`, `--no-multiplayer` (the multiplayer step is 7 of the 9 minutes) for quick iterations. |
 
 * Redirect build output to a file and read only the tail / the `error` lines; the full log is huge.
 * Editing `src/lang/english.txt`, `command_type.h`, `settings_type.h` or other widely-included
@@ -87,7 +88,9 @@ responsibility per file.
 
 ## Definition of done
 
-* Builds with no new warnings; `openttd_test.exe` passes; smoke run prints `SMOKE OK`.
+* Builds with no new warnings and `sh dev/check_all.sh` prints `CHECK ALL OK` on the final tree
+  (run the full suite once at the end; use `--no-multiplayer` while iterating). No game or build
+  process is left running.
 * New formulas have unit tests (boundaries, monotonicity, conservation of money).
 * No magic numbers; every upstream touchpoint tagged; strings in English.
 * Workers do **not** run `git commit`, `git stash`, `git reset` or `git checkout` — the

@@ -6,9 +6,12 @@ add_files(
     bridge_widget.h
     build_vehicle_widget.h
     cheat_widget.h
+    banking_widget.h # MAGNATE: banking and balance sheet windows
     climate_widget.h # MAGNATE: economic climate window
     company_widget.h
     console_widget.h
+    corporate_widget.h # MAGNATE: order dialog of the corporate layer
+    deal_widget.h # MAGNATE: windows of deals between companies
     date_widget.h
     depot_widget.h
     dock_widget.h

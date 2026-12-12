@@ -18,12 +18,18 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../company_base.h"
+#include "../company_func.h"
 #include "../corporate/corporate_hooks.h"
 #include "../corporate/corporate_text.h"
 #include "../corporate/finance_director_base.h"
 #include "../corporate/finance_director_calc.h"
 #include "../corporate/finance_director_func.h"
 #include "../corporate/finance_director_log.h"
+#include "../corporate/finance_director_shell.h"
+#include "corporate_finance_director_fixture.h"
+#include "../corporate/bank_cmd.h"
+#include "../corporate/bank_func.h"
+#include "../core/backup_type.hpp"
 #include "../corporate/ledger_func.h"
 #include "../corporate/stock_calc.h"
 #include "../corporate/stock_func.h"
@@ -33,334 +39,6 @@
 #include "../table/strings.h"
 
 #include "../safeguards.h"
-
-static const CompanyID SELF{0}; ///< The director's company.
-static const CompanyID RIVAL{1}; ///< Another company.
-static const CompanyID OTHER{2}; ///< A third company.
-
-/** One pound as a share price. */
-static constexpr int64_t POUND = SHARE_PRICE_SCALE;
-
-/**
- * A healthy listed company: £5M cash, no loan, £1M earnings a year, founder 60 %, price at fair
- * value. Reserve: two quarters of £200k costs, £400k; spare cash £4.6M.
- * @return The company.
- */
-static DirectorOwnCompany MakeOwn()
-{
-	DirectorOwnCompany own;
-	own.id = SELF;
-	own.cash = 5'000'000;
-	own.loan = 0;
-	own.max_loan = 300'000;
-	own.quarterly_costs = 200'000;
-	own.quarters = 12;
-	own.annual_earnings = 1'000'000;
-	own.listed = true;
-	own.price = SharePrice{500 * POUND};
-	own.fair_value = SharePrice{500 * POUND};
-	own.total_shares = ShareCount{16'666};
-	own.founder_shares = ShareCount{10'000};
-	own.public_float = ShareCount{6'666};
-	own.issue_range = {1, 3'333};
-	own.buyback_range = {1, 833};
-	own.retained_earnings = 10'000'000;
-	own.dividend_range = {0, 600 * POUND};
-	return own;
-}
-
-/**
- * Make an unlisted company eligible for an IPO. Its shares count at the private value, 10 % below
- * the fair value: most of its value is earnings value, which a listing would no longer discount.
- * @param own The company to change.
- */
-static void MakeUnlisted(DirectorOwnCompany &own)
-{
-	own.listed = false;
-	own.price = SharePrice{450 * POUND};
-	own.total_shares = ShareCount{10'000};
-	own.public_float = ShareCount{0};
-	own.issue_range = {};
-	own.buyback_range = {};
-	own.ipo_range = {527, 6'666};
-}
-
-/**
- * Estimate what a toehold in a rival costs, as the exchange does: one monthly volume at a time, the
- * price impact starting afresh every month.
- * @param rival The rival.
- * @return The cost with fees.
- */
-static Money EstimateToeholdCost(const DirectorRival &rival)
-{
-	ShareCount missing = GetSharesForStake(rival.total_shares, DIRECTOR_TOEHOLD_STAKE) - rival.held;
-	ShareCount float_shares = rival.public_float;
-	const ShareCount cap = GetMonthlyVolumeCap(rival.total_shares);
-	Money cost = 0;
-	while (missing > 0 && float_shares > 0) {
-		const ShareCount batch = std::min({missing, cap, float_shares});
-		const TradeExecution execution = ExecuteAgainstFloat(rival.price, SharePrice{0}, batch, float_shares, StockTradeAction::Buy);
-		cost += execution.value + execution.fee;
-		float_shares -= batch;
-		missing -= batch;
-	}
-	return cost;
-}
-
-/**
- * A listed rival whose founder holds 40 %, priced at fair value, paying a 3 % dividend.
- * @param id The rival.
- * @return The rival.
- */
-static DirectorRival MakeRival(CompanyID id)
-{
-	DirectorRival rival;
-	rival.id = id;
-	rival.listed = true;
-	rival.price = SharePrice{100 * POUND};
-	rival.fair_value = SharePrice{100 * POUND};
-	rival.total_shares = ShareCount{20'000};
-	rival.founder_shares = ShareCount{8'000};
-	rival.public_float = ShareCount{12'000};
-	rival.annual_earnings = 500'000;
-	rival.dividend_yield = BasisPoints{300};
-	rival.cash = 1'000'000;
-	rival.loan = 0;
-	rival.buy_max = 1'000;
-	rival.toehold_cost = EstimateToeholdCost(rival);
-	return rival;
-}
-
-/**
- * A snapshot of a healthy listed company without rivals, outside a board meeting.
- * @param personality The director's personality.
- * @return The snapshot.
- */
-static DirectorSnapshot MakeSnapshot(DirectorPersonality personality)
-{
-	DirectorSnapshot snapshot;
-	snapshot.personality = personality;
-	snapshot.aggression = DirectorAggression::Normal;
-	snapshot.phase = ClimatePhase::Expansion;
-	snapshot.market_multiple = BasisPoints{120'000};
-	snapshot.own = MakeOwn();
-	snapshot.random = 0x8000'0000;
-	return snapshot;
-}
-
-/**
- * The exchange as the tests price it: the exchange's own formulas (stock_calc.h) applied to the
- * snapshot's companies, with no price impact left from earlier trades this month. The fair equity of
- * a company is its fair value times its shares.
- */
-class TestExchange : public DirectorExchange {
-public:
-	/**
-	 * Price for a snapshot.
-	 * @param snapshot The snapshot; must outlive the exchange.
-	 * @param price_factor A factor on every trade's price, to check that the director's figures come from here.
-	 */
-	explicit TestExchange(const DirectorSnapshot &snapshot, BasisPoints price_factor = BASIS_POINTS_FULL) : snapshot(snapshot), price_factor(price_factor) {}
-
-	StockQuote QuoteTrade(StockTradeAction action, CompanyID issuer, ShareCount shares) const override
-	{
-		const DirectorRival *rival = nullptr;
-		for (const DirectorRival &r : this->snapshot.rivals) {
-			if (r.id == issuer) rival = &r;
-		}
-		if (rival == nullptr || !rival->listed) return StockQuote::Refused(StockRefusal::NotListed);
-		const bool buy = action == StockTradeAction::Buy;
-		if (shares <= 0) return StockQuote::Refused(StockRefusal::InvalidAmount);
-		if (buy && shares > rival->public_float) return StockQuote::Refused(StockRefusal::NotEnoughFloat);
-		if (buy && shares.base() > rival->buy_max) return StockQuote::Refused(StockRefusal::MonthlyVolumeExceeded);
-		if (!buy && (shares > rival->held || shares.base() > rival->sell_max)) return StockQuote::Refused(StockRefusal::NotEnoughShares);
-		const TradeExecution execution = ExecuteAgainstFloat(ScaleSharePrice(rival->price, this->price_factor, Rounding::Up), SharePrice{0}, shares, rival->public_float, action);
-		StockQuote quote;
-		quote.shares = shares;
-		quote.price = execution.average_price;
-		quote.value = execution.value;
-		quote.fee = execution.fee;
-		quote.cash = buy ? -(execution.value + execution.fee) : execution.value - execution.fee;
-		quote.price_after = execution.after;
-		if (buy && this->snapshot.own.cash < -quote.cash) quote.refusal = StockRefusal::NotEnoughCash;
-		return quote;
-	}
-
-	StockOrderPreview PreviewCapital(StockCapitalAction action, int64_t amount) const override
-	{
-		const DirectorOwnCompany &own = this->snapshot.own;
-		StockOrderPreview preview;
-		StockQuote &quote = preview.quote;
-		auto in_range = [&](const StockRange &range) { return !range.IsEmpty() && amount >= range.min && amount <= range.max; };
-		switch (action) {
-			case StockCapitalAction::Ipo:
-			case StockCapitalAction::Issue: {
-				const bool ipo = action == StockCapitalAction::Ipo;
-				if (!in_range(ipo ? own.ipo_range : own.issue_range)) return {StockQuote::Refused(ipo ? StockRefusal::IpoSizeOutOfRange : StockRefusal::IssueAllowanceExceeded)};
-				const ShareCount shares{amount};
-				const IssueTerms terms = PriceIssue(GetIssueReferencePrice(own.fair_value, ipo ? BASIS_POINTS_NONE : own.sentiment), ipo ? STOCK_IPO_DISCOUNT : GetIssueDiscount(shares, own.total_shares), shares);
-				quote.shares = shares;
-				quote.price = terms.price;
-				quote.value = terms.gross;
-				quote.fee = terms.fee;
-				quote.cash = terms.gross - terms.fee;
-				const SharePrice fair_after = GetPricePerShare(GetSharesValue(own.total_shares, own.fair_value, Rounding::Down) + quote.cash, own.total_shares + shares, Rounding::Down);
-				preview.settled_price_before = own.price;
-				preview.settled_price_after = GetSettledPrice(fair_after, ipo ? BASIS_POINTS_NONE : own.sentiment);
-				break;
-			}
-			case StockCapitalAction::Buyback: {
-				if (!in_range(own.buyback_range)) return {StockQuote::Refused(StockRefusal::MonthlyVolumeExceeded)};
-				if (amount > own.public_float.base()) return {StockQuote::Refused(StockRefusal::NotEnoughFloat)};
-				const TradeExecution execution = ExecuteAgainstFloat(own.price, SharePrice{0}, ShareCount{amount}, own.public_float, StockTradeAction::Buy);
-				quote.shares = ShareCount{amount};
-				quote.price = GetBuybackPrice(execution, own.fair_value);
-				quote.value = GetSharesValue(quote.shares, quote.price, Rounding::Up);
-				quote.fee = ApplyBasisPoints(quote.value, STOCK_BROKER_FEE, Rounding::Up);
-				quote.cash = -(quote.value + quote.fee);
-				if (own.cash < -quote.cash) quote.refusal = StockRefusal::NotEnoughCash;
-				break;
-			}
-			case StockCapitalAction::InjectFortune: {
-				if (!in_range(own.injection_range)) return {StockQuote::Refused(StockRefusal::NotEnoughFortune)};
-				quote.price = std::max(own.price, own.fair_value);
-				quote.shares = ShareCount{MulDivSaturating(amount, SHARE_PRICE_SCALE, quote.price.base(), Rounding::Down)};
-				quote.value = GetSharesValue(quote.shares, quote.price, Rounding::Up);
-				quote.cash = quote.value;
-				break;
-			}
-			case StockCapitalAction::SetDividend:
-				if (!in_range(own.dividend_range)) return {StockQuote::Refused(StockRefusal::DividendNotCovered)};
-				quote.price = SharePrice{amount};
-				quote.value = GetDividendPayout(own.total_shares, quote.price);
-				break;
-			default:
-				return {StockQuote::Refused(StockRefusal::InvalidAction)};
-		}
-		return preview;
-	}
-
-private:
-	const DirectorSnapshot &snapshot; ///< The snapshot whose companies are priced.
-	BasisPoints price_factor; ///< Factor on every trade's price.
-};
-
-/**
- * Find the actions of a kind.
- * @param decision The decision.
- * @param kind The kind.
- * @return The actions of that kind, in order.
- */
-static std::vector<DirectorAction> Find(const DirectorDecision &decision, DirectorActionKind kind)
-{
-	std::vector<DirectorAction> found;
-	for (const DirectorAction &action : decision.actions) {
-		if (action.kind == kind) found.push_back(action);
-	}
-	return found;
-}
-
-/**
- * Check that a decision keeps every promise of the director: it spends no more than the spare cash
- * (purchases, buybacks and mergers, plus the next dividend), and every action is within what the
- * exchange accepts according to the snapshot.
- * @param snapshot What the director saw.
- * @param decision What it decided.
- */
-static void CheckDecisionIsSound(const DirectorSnapshot &snapshot, const DirectorDecision &decision)
-{
-	const DirectorFinances finances = AssessDirectorFinances(snapshot.own);
-	SharePrice dividend = snapshot.own.dividend_per_share;
-	Money spent = 0;
-	CompanyMask traded{};
-	int buybacks = 0;
-	for (size_t i = 0; i < decision.actions.size(); i++) {
-		const DirectorAction &action = decision.actions[i];
-		INFO("action " << i << ": " << DescribeDirectorAction(action, snapshot));
-		const DirectorRival *rival = nullptr;
-		for (const DirectorRival &r : snapshot.rivals) {
-			if (r.id == action.other) rival = &r;
-		}
-		switch (action.kind) {
-			case DirectorActionKind::Ipo:
-				CHECK_FALSE(snapshot.own.listed);
-				CHECK(action.amount >= snapshot.own.ipo_range.min);
-				CHECK(action.amount <= snapshot.own.ipo_range.max);
-				break;
-			case DirectorActionKind::Issue:
-				CHECK(action.amount >= snapshot.own.issue_range.min);
-				CHECK(action.amount <= snapshot.own.issue_range.max);
-				break;
-			case DirectorActionKind::Buyback:
-				CHECK(action.amount >= snapshot.own.buyback_range.min);
-				CHECK(action.amount <= snapshot.own.buyback_range.max);
-				spent -= action.cash;
-				buybacks++;
-				break;
-			case DirectorActionKind::InjectFortune:
-				CHECK(action.amount >= snapshot.own.injection_range.min);
-				CHECK(action.amount <= snapshot.own.injection_range.max);
-				break;
-			case DirectorActionKind::SetDividend:
-				CHECK(action.amount >= 0);
-				CHECK(action.amount <= STOCK_MAX_PRICE.base());
-				/* Dividends are paid out of the retained earnings only: the director never declares more than the exchange accepts. */
-				if (!snapshot.own.dividend_range.IsEmpty()) CHECK(action.amount <= snapshot.own.dividend_range.max);
-				dividend = SharePrice{action.amount};
-				break;
-			case DirectorActionKind::Buy:
-				REQUIRE(rival != nullptr);
-				CHECK(action.amount > 0);
-				CHECK(action.amount <= rival->buy_max);
-				CHECK_FALSE(traded.Test(action.other));
-				traded.Set(action.other);
-				spent -= action.cash;
-				break;
-			case DirectorActionKind::Sell:
-				REQUIRE(rival != nullptr);
-				CHECK(action.amount > 0);
-				CHECK(action.amount <= std::min(rival->held.base(), rival->sell_max));
-				CHECK_FALSE(traded.Test(action.other));
-				traded.Set(action.other);
-				break;
-			case DirectorActionKind::Merge:
-				REQUIRE(rival != nullptr);
-				CHECK(rival->merger_allowed);
-				CHECK(i + 1 == decision.actions.size());
-				spent += std::max<Money>(-action.cash, 0);
-				break;
-			default:
-				FAIL("unknown action");
-		}
-	}
-	CHECK(buybacks <= 1);
-	/* A dividend the retained earnings no longer cover is cut before it is missed. */
-	if (!snapshot.own.dividend_range.IsEmpty()) CHECK(dividend.base() <= snapshot.own.dividend_range.max);
-	/* The next dividend is paid on the shares outstanding now; new shares of this review bring their own cash. A
-	 * dividend the review set takes no more than the spare cash, one it kept may take half the reserve as well. */
-	const Money spare = std::max<Money>(finances.spare, 0);
-	const Money payout = GetDividendPayout(snapshot.own.total_shares, dividend);
-	const bool kept = dividend == snapshot.own.dividend_per_share;
-	INFO("spent " << static_cast<int64_t>(spent) << ", payout " << static_cast<int64_t>(payout) << ", spare " << static_cast<int64_t>(finances.spare));
-	if (kept) {
-		CHECK(payout <= std::max<Money>(finances.spare + ApplyBasisPoints(finances.reserve, DIRECTOR_DIVIDEND_CUT_RESERVE_SHARE, Rounding::Down), 0));
-	} else {
-		CHECK(payout <= spare);
-	}
-	CHECK(spent <= std::max<Money>(spare - payout, 0));
-}
-
-/**
- * Decide and check that the decision is sound.
- * @param snapshot What the director sees.
- * @return The decision.
- */
-static DirectorDecision Decide(const DirectorSnapshot &snapshot)
-{
-	const DirectorDecision decision = DecideDirectorActions(snapshot, TestExchange(snapshot));
-	CheckDecisionIsSound(snapshot, decision);
-	return decision;
-}
 
 TEST_CASE("Finance director - spare cash keeps a reserve and never counts borrowed money", "[corporate]")
 {
@@ -1220,6 +898,53 @@ TEST_CASE("Finance director - the shell lists an AI company through the command,
 	delete ai;
 	CHECK_FALSE(GetFinanceDirectorPersonality(ai_id).has_value());
 	TimerGameEconomy::month = month_backup;
+	_settings_game.corporate = settings_backup;
+	CorporateOnInitializeGame();
+}
+
+TEST_CASE("Finance director - the shell gathers the credit position and repays a bank through its command", "[corporate]")
+{
+	CorporateOnInitializeGame();
+	const CorporateSettings settings_backup = _settings_game.corporate;
+	_settings_game.corporate = {};
+	_settings_game.corporate.enabled = true;
+	_settings_game.corporate.stock_exchange = true;
+	_settings_game.corporate.banking = true;
+	_settings_game.corporate.finance_director = true;
+	_settings_game.corporate.ai_finance_aggression = to_underlying(DirectorAggression::Normal);
+
+	REQUIRE(Company::CanAllocateItem());
+	Company *ai = FoundAiCompany(1'000'000, 100'000);
+	const CompanyID id = ai->index;
+	_director_states.Get(id).personality = DirectorPersonality::Conservative;
+	{
+		AutoRestoreBackup cur_company(_current_company, id);
+		REQUIRE(CmdBankFacility(DoCommandFlags{DoCommandFlag::Execute}, BankAction::Draw, Lender::UnionCommercial, Money{200'000}).Succeeded());
+	}
+
+	/* The snapshot sees the Union's loan, the company's grade and its asset value from the systems' queries. */
+	DirectorCredit credit = GatherDirectorCredit(ai);
+	CHECK(credit.banking);
+	CHECK(credit.banks[to_underlying(Lender::UnionCommercial)].drawn == 200'000);
+	CHECK(credit.banks[to_underlying(Lender::UnionCommercial)].rate > 0);
+	CHECK(credit.asset_value > 0);
+	CHECK(credit.grade != CreditGrade::End);
+
+	/* With cash piled up the director repays the bank, as the company, through the bank's command. */
+	ai->money = 5'000'000;
+	const DirectorAction repay = [&]() {
+		DirectorAction action{DirectorActionKind::Repay, DirectorReason::RepayIdleCash, CompanyID::Invalid(), 200'000, SharePrice{0}, -200'000, BasisPoints{0}};
+		action.lender = Lender::UnionCommercial;
+		return action;
+	}();
+	CHECK(GetDirectorActionRefusal(id, repay).empty());
+	_finance_director_subsystem.economy_month();
+	CHECK(GetBankFacilityTerms(id, Lender::UnionCommercial, StockQueryBasis::Now).drawn == 0);
+	CHECK(ai->money == 5'000'000 - 200'000);
+	credit = GatherDirectorCredit(ai);
+	CHECK(credit.banks[to_underlying(Lender::UnionCommercial)].drawn == 0);
+
+	delete ai;
 	_settings_game.corporate = settings_backup;
 	CorporateOnInitializeGame();
 }

@@ -17,6 +17,7 @@
 #define STOCK_TYPE_H
 
 #include "../company_type.h"
+#include "../core/convertible_through_base.hpp"
 #include "../core/enum_type.hpp"
 #include "../gfx_type.h"
 #include "../strings_type.h"
@@ -52,7 +53,7 @@ enum class StockTradeAction : uint8_t {
 	End, ///< End marker.
 };
 
-/** Actions of a shareholder that aim at control of another company (#CMD_STOCK_CONTROL). Append only; tender offers will follow. */
+/** Actions of a shareholder that aim at control of another company (#CMD_STOCK_CONTROL). Append only; tender offers have a command of their own (#CMD_TENDER_OFFER). */
 enum class StockControlAction : uint8_t {
 	Merge, ///< Absorb a company in which the acting company holds more than half of the shares.
 
@@ -88,6 +89,12 @@ enum class StockRefusal : uint8_t {
 	VehicleLimit, ///< The merged company would exceed the vehicle limits.
 	DividendTooHigh, ///< The dividend per share exceeds the highest share price the exchange knows.
 	DividendNotCovered, ///< One quarter of the dividend exceeds the retained earnings: dividends are paid out of profits only.
+	InArrears, ///< The company is in arrears with a bank: it pays no dividends.
+	Pledged, ///< The shares are pledged as security for a debt: they cannot be sold (or cancelled by a merger) until the pledge ends.
+	CourtOrder, ///< An insolvency court order forbids it: on probation no dividends, buybacks or mergers; in proceedings nothing at all.
+	TradingSuspended, ///< The company is in insolvency proceedings: its shares are not traded and it cannot be merged until the court has settled.
+	TenderOpen, ///< A tender offer for the company is open: companies tender or wait instead of trading its shares, it issues no shares and it cannot be merged until the offer closes.
+	MergerInArrears, ///< The acquirer is in arrears with a creditor: it merges nothing until it has paid what is overdue (its creditors' money).
 
 	End, ///< End marker.
 };
@@ -97,7 +104,7 @@ enum class StakeLevel : uint8_t {
 	None, ///< Below the disclosure threshold.
 	Disclosure, ///< At least 5 %: publicly disclosed.
 	Insider, ///< At least 10 %: full view of the target's accounts.
-	Tender, ///< At least 25 %: may launch a tender offer (a later milestone).
+	Tender, ///< At least 25 %: may launch a tender offer (tender_book.h).
 	Control, ///< More than 50 %: may merge the target.
 
 	End, ///< End marker.
@@ -226,20 +233,25 @@ struct StockOrderPreview {
 	Money founder_income = 0; ///< Dividends: what the founder's shares receive per quarter, into the fortune; mergers: the founder's payout.
 	BasisPoints dividend_yield{0}; ///< Dividends: the annual yield at the current price.
 	Money inherited_cash = 0; ///< Mergers: the target's cash, which passes to the acquirer; may be negative.
-	Money inherited_loan = 0; ///< Mergers: the target's loan, which the acquirer takes over.
+	Money inherited_loan = 0; ///< Mergers: the target's total debt (every bank's loan), which the acquirer takes over.
+	Money target_cash_used = 0; ///< Mergers: the part of the buy-out (and of the banks' repayment) the target's own cash pays: the merger is one transaction (StockMergerRequest::target_cash). Also filled in for a merger refused for lack of cash.
+	Money acquirer_cash_needed = 0; ///< Mergers: the part the acquirer's own cash must pay. Also filled in for a merger refused for lack of cash.
 	std::vector<StakeChange> stake_changes{}; ///< Threshold crossings the action causes.
 };
 
 /**
  * What the stock exchange needs to know about a company from the game to value it. Gathered by
- * the shell (an O(vehicles) pass), so it is refreshed monthly and for every capital action.
+ * the shell (an O(vehicles) pass), so it is refreshed monthly and for every capital action. The
+ * banks' balance sheet (credit_type.h) is built on the same gather.
  */
 struct CompanyFundamentals {
 	Money vehicle_value = 0; ///< What the company's vehicles would fetch if sold.
 	Money cash = 0; ///< Cash at hand; may be negative.
-	Money loan = 0; ///< Outstanding loan.
+	Money debt = 0; ///< Total debt: every bank's loan (upstream's, the Crown Savings Bank's, included), bonds and loans from other companies (GetCompanyTotalDebt()).
+	Money receivables = 0; ///< Loans to other companies at what they are worth to the lender (GetCompanyLoanReceivablesValue()); part of the book value.
 	std::array<Money, STOCK_PROFIT_QUARTERS> quarterly_profit{}; ///< Profit (income + expenses) of the last complete quarters; [0] is the most recent.
 	uint8_t quarters = 0; ///< Number of complete quarters of accounts (may exceed #STOCK_PROFIT_QUARTERS).
+	BasisPoints credit_adjustment{0}; ///< Adjustment of the earnings multiple for the company's credit rating (GetCompanyCreditValuationAdjustment()); 0 is neutral.
 };
 
 /**
@@ -322,7 +334,7 @@ enum class SentimentLevel : uint8_t {
 
 /** The exchange's valuation of a company. */
 struct Valuation {
-	Money book_value = 0; ///< Vehicles at sale value + cash - loan + shareholdings at fair value; may be negative.
+	Money book_value = 0; ///< Vehicles at sale value + cash - total debt + shareholdings at fair value + loans to other companies at what they are worth (the balance sheet's net assets); may be negative.
 	Money annual_earnings = 0; ///< Trailing year of profit the valuation uses (corrected by the exchange's profit adjustments); may be negative.
 	BasisPoints multiple{0}; ///< Price/earnings multiple applied to the earnings, after all adjustments.
 	Money fair_equity = 0; ///< Fair value of all shares together; never negative.
@@ -350,5 +362,14 @@ struct RetiredFounder {
 	TimerGameCalendar::Year year{}; ///< Calendar year in which the company ceased to exist.
 	FounderExit exit = FounderExit::Closure; ///< How it ended.
 };
+
+/** Shares of one issuer held by each company, indexed by the holder. */
+using CompanyShares = TypedIndexContainer<std::array<ShareCount, MAX_COMPANIES>, CompanyID>;
+
+/** A price per company, indexed by the company. */
+using CompanyPrices = TypedIndexContainer<std::array<SharePrice, MAX_COMPANIES>, CompanyID>;
+
+/** Stake level of every company in one issuer, indexed by the holder. */
+using StakeLevels = TypedIndexContainer<std::array<StakeLevel, MAX_COMPANIES>, CompanyID>;
 
 #endif /* STOCK_TYPE_H */

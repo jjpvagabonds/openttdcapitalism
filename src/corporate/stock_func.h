@@ -27,6 +27,7 @@
 #ifndef STOCK_FUNC_H
 #define STOCK_FUNC_H
 
+#include "../core/convertible_through_base.hpp"
 #include "stock_type.h"
 
 bool IsStockExchangeEnabled();
@@ -72,6 +73,7 @@ struct StockDividendCoverage {
 	Money retained_earnings = 0; ///< Profits since founding less dividends paid; dividends are paid out of them only.
 	SharePrice by_profits{0}; ///< Largest dividend per share the retained earnings pay for one quarter: the largest the exchange accepts.
 	SharePrice by_cash{0}; ///< Largest dividend per share today's cash pays for one quarter; a dividend above it is missed unless the cash grows.
+	Money distributable = 0; ///< The most the retained earnings pay out in one quarter's dividend (#by_profits on every share); a company in arrears or under a court order pays none at all.
 };
 
 /** Who holds a company's shares. */
@@ -89,7 +91,16 @@ struct StockPosition {
 	BasisPoints stake{0}; ///< Share of the issuer's total shares.
 	StakeLevel level = StakeLevel::None; ///< Threshold level of the stake.
 	Money market_value = 0; ///< Value at the market price.
+	ShareCount pledged{0}; ///< Shares of the holding pledged as security (or seized); they cannot be sold.
 };
+
+class PledgeableAssetClass;
+
+CompanyFundamentals GatherCompanyFundamentals(CompanyID company, StockQueryBasis basis);
+bool IsStockCompanyRegistered(CompanyID company);
+/** Fundamentals of every company, by company. */
+using CompanyFundamentalsTable = TypedIndexContainer<std::array<CompanyFundamentals, MAX_COMPANIES>, CompanyID>;
+CompanyFundamentalsTable GatherAllCompanyFundamentals();
 
 StockQuoteInfo GetStockQuote(CompanyID company);
 std::span<const SentimentNews> GetStockSentimentNews(CompanyID company);
@@ -129,6 +140,9 @@ private:
 	CompanyFundamentals fundamentals{}; ///< Its fundamentals, gathered once.
 	Money available_cash = 0; ///< Cash it may spend.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market.
+	bool in_arrears = false; ///< Whether it is in arrears (no dividend).
+	CourtRestriction court = CourtRestriction::None; ///< Its insolvency court order.
+	bool in_tender = false; ///< Whether a tender offer for it is open (no issues).
 };
 
 StringID GetStockRefusalMessage(StockRefusal refusal);
@@ -139,6 +153,24 @@ Money GetFounderFortune(CompanyID company);
 Money GetFounderNetWorth(CompanyID company);
 Money GetFounderStakeValue(CompanyID company);
 Money GetStockHoldingsMarketValue(CompanyID holder);
+Money GetStockHoldingsFairValue(CompanyID holder);
+std::array<Money, STOCK_PROFIT_QUARTERS> GetStockCorrectedProfits(CompanyID company, const CompanyFundamentals &fundamentals);
+const PledgeableAssetClass &GetShareAssets();
+void TransferStockShares(CompanyID issuer, CompanyID from, CompanyID to, ShareCount shares);
+void ChargeStockRetainedEarnings(CompanyID company, Money loss);
+void InvalidateStockVehicleValues();
+
+/**
+ * While one lives, game logic takes every company's vehicle value from a single walk over the vehicles
+ * (StockQueryBasis::Now): the corporate layer's periodic work opens one around all of its subsystems'
+ * callbacks. See stock.cpp.
+ */
+struct StockVehicleValueScope {
+	StockVehicleValueScope();
+	~StockVehicleValueScope();
+	StockVehicleValueScope(const StockVehicleValueScope &) = delete;
+	StockVehicleValueScope &operator=(const StockVehicleValueScope &) = delete;
+};
 std::span<const RetiredFounder> GetRetiredFounders();
 std::string GetRetiredFounderName(const RetiredFounder &founder);
 std::string GetRetiredCompanyName(const RetiredFounder &founder);

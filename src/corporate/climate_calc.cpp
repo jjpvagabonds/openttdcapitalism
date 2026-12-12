@@ -103,6 +103,7 @@ ClimateState AdvanceClimateMonth(const ClimateState &state, const ClimateMonthRa
 	next.base_rate = StepClimateBaseRate(next.base_rate, balance.base_rate, random.base_rate);
 	next.price_earnings = StepClimateIndex(next.price_earnings, balance.price_earnings, CLIMATE_PRICE_EARNINGS_RULES, random.price_earnings);
 	next.demand = StepClimateIndex(next.demand, balance.demand, CLIMATE_DEMAND_RULES, random.demand);
+	next.credit_appetite = StepClimateIndex(next.credit_appetite, balance.credit_appetite, CLIMATE_CREDIT_APPETITE_RULES, random.credit_appetite);
 	return next;
 }
 
@@ -116,7 +117,7 @@ ClimateState AdvanceClimateMonth(const ClimateState &state, const ClimateMonthRa
 ClimateState MakeSettledClimateState(ClimatePhase phase, uint16_t months_in_phase, uint16_t phase_length)
 {
 	const ClimatePhaseBalance &balance = GetClimatePhaseBalance(phase);
-	return {phase, months_in_phase, phase_length, balance.base_rate, balance.price_earnings, balance.demand};
+	return {phase, months_in_phase, phase_length, balance.base_rate, balance.price_earnings, balance.demand, balance.credit_appetite};
 }
 
 /**
@@ -170,6 +171,7 @@ ClimateState SanitiseClimateState(const ClimateState &state)
 	result.base_rate = std::clamp(BasisPoints{result.base_rate.base() / step * step}, CLIMATE_BASE_RATE_MIN, CLIMATE_BASE_RATE_MAX);
 	result.price_earnings = std::clamp(result.price_earnings, CLIMATE_PRICE_EARNINGS_RULES.min, CLIMATE_PRICE_EARNINGS_RULES.max);
 	result.demand = std::clamp(result.demand, CLIMATE_DEMAND_RULES.min, CLIMATE_DEMAND_RULES.max);
+	result.credit_appetite = std::clamp(result.credit_appetite, CLIMATE_CREDIT_APPETITE_RULES.min, CLIMATE_CREDIT_APPETITE_RULES.max);
 	return result;
 }
 
@@ -185,5 +187,6 @@ bool IsValidClimateState(const ClimateState &state)
 			state.months_in_phase < state.phase_length &&
 			IsValidClimateBaseRate(state.base_rate) &&
 			IsWithinClimateIndexBounds(state.price_earnings, CLIMATE_PRICE_EARNINGS_RULES) &&
-			IsWithinClimateIndexBounds(state.demand, CLIMATE_DEMAND_RULES);
+			IsWithinClimateIndexBounds(state.demand, CLIMATE_DEMAND_RULES) &&
+			IsWithinClimateIndexBounds(state.credit_appetite, CLIMATE_CREDIT_APPETITE_RULES);
 }

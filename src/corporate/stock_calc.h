@@ -87,15 +87,15 @@ struct ValuationEarnings {
 };
 
 /**
- * Everything the fair value of a company depends on. Credit rating and reputation come with
- * later milestones; until then their adjustments stay at the neutral 0.
+ * Everything the fair value of a company depends on. The reputation comes with a later milestone;
+ * until then its adjustment stays at the neutral 0.
  */
 struct ValuationInputs {
-	Money book_value = 0; ///< Vehicles at sale value + cash - loan + shareholdings at fair value.
+	Money book_value = 0; ///< Vehicles at sale value + cash - total debt + shareholdings at fair value.
 	ValuationEarnings earnings{}; ///< Trailing earnings, corrected as GetValuationEarnings() describes.
 	BasisPoints market_multiple{0}; ///< Price/earnings multiple of the market (economic climate).
 	DividendRecord dividend_record{}; ///< The company's dividend record.
-	BasisPoints credit_adjustment{0}; ///< Multiple adjustment for the credit rating (M2); 0 is neutral.
+	BasisPoints credit_adjustment{0}; ///< Multiple adjustment for the credit rating (GetCreditValuationAdjustment(): a weak grade depresses the multiple); 0 is neutral.
 	BasisPoints reputation_adjustment{0}; ///< Multiple adjustment for the reputation (M5); 0 is neutral.
 	ShareCount shares{0}; ///< Shares outstanding; must be positive.
 };
@@ -103,9 +103,10 @@ struct ValuationInputs {
 /** The latest quarter of earnings against the trend of the year before it, for the market's reaction to quarterly results. */
 struct EarningsSurprise {
 	Money latest = 0; ///< Profit of the quarter that just ended, corrected as the valuation corrects it.
-	Money trend = 0; ///< Average profit of the four quarters before it.
+	Money trend = 0; ///< Profit the quarters before it extrapolate to (the least-squares line through up to seven of them): steady growth meets it.
 };
 
+std::array<Money, STOCK_PROFIT_QUARTERS> GetCorrectedQuarterlyProfits(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
 ValuationEarnings GetValuationEarnings(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
 std::optional<EarningsSurprise> GetEarningsSurprise(const CompanyFundamentals &fundamentals, std::span<const Money> profit_adjustments);
 BasisPoints GetProfitTrendAdjustment(const ValuationEarnings &earnings);
@@ -121,6 +122,7 @@ SharePrice GetBookValuePerShare(Money book_value, ShareCount shares);
 
 BasisPoints GetTotalSentiment(const MarketSentiment &sentiment);
 SharePrice GetSettledPrice(SharePrice fair_value, BasisPoints sentiment);
+SharePrice GetBidSupportedPrice(SharePrice undisturbed, SharePrice bid_price, BasisPoints weight);
 SentimentLevel GetSentimentLevel(BasisPoints sentiment);
 BasisPoints GetDailyNoiseAmplitude(ClimatePhase phase);
 BasisPoints DrawDailyNoise(uint32_t random, BasisPoints amplitude);

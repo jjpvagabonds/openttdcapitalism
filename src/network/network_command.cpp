@@ -52,6 +52,10 @@
 #include "../waypoint_cmd.h"
 #include "../script/script_cmd.h"
 #include "../corporate/stock_cmd.h" // MAGNATE: command traits of the stock exchange
+#include "../corporate/bank_cmd.h" // MAGNATE: command traits of the banks
+#include "../corporate/debt_cmd.h" // MAGNATE: command traits of bonds, loans between companies, collateral and auctions
+#include "../corporate/insolvency_cmd.h" // MAGNATE: command traits of the insolvency court
+#include "../corporate/tender_cmd.h" // MAGNATE: command traits of tender offers
 
 #include "../safeguards.h"
 

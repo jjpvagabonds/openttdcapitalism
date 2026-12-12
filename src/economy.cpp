@@ -151,10 +151,11 @@ static Money CalculateCompanyAssetValue(const Company *c)
 Money CalculateCompanyValue(const Company *c, bool including_loan)
 {
 	Money value = CalculateCompanyAssetValue(c);
-	value += CorporateGetShareholdingsValue(c->index); // MAGNATE: shares held in other companies are assets, at market value
+	value += CorporateGetFinancialAssetsValue(c->index); // MAGNATE: shares held in other companies (at market value) and loans to them (at what they are worth) are assets
 
 	/* Add real money value */
 	if (including_loan) value -= c->current_loan;
+	if (including_loan) value -= CorporateGetDebtBesidesLoan(c->index); // MAGNATE: every debt besides upstream's (Crown) loan: the other banks', bonds, loans from companies
 	value += c->money;
 
 	return std::max<Money>(value, 1);
@@ -181,6 +182,7 @@ Money CalculateHostileTakeoverValue(const Company *c)
 	Money value = CalculateCompanyAssetValue(c);
 
 	value += c->current_loan;
+	value += CorporateGetDebtBesidesLoan(c->index); // MAGNATE: the other creditors (banks, bondholders, companies) want their money back too
 	/* Negative balance is basically a loan. */
 	if (c->money < 0) {
 		value += -c->money;
@@ -284,6 +286,7 @@ int UpdateCompanyRatingAndValue(Company *c, bool update)
 	/* Generate score for loan */
 	{
 		_score_part[owner][SCORE_LOAN] = _score_info[SCORE_LOAN].needed - c->current_loan;
+		_score_part[owner][SCORE_LOAN] -= CorporateGetDebtBesidesLoan(owner).base(); // MAGNATE: the performance rating counts the company's total debt
 	}
 
 	/* Now we calculate the score for each item.. */
@@ -323,6 +326,7 @@ int UpdateCompanyRatingAndValue(Company *c, bool update)
  */
 void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 {
+	if (new_owner == INVALID_OWNER) CorporateOnCompanyDissolving(old_owner); // MAGNATE: the estate pays its creditors and shareholders while the company's cash is still real
 	/* We need to set _current_company to old_owner before we try to move
 	 * the client. This is needed as it needs to know whether "you" really
 	 * are the current local company. */
@@ -553,6 +557,7 @@ static void CompanyCheckBankrupt(Company *c)
 {
 	/* If "Infinite money" setting is on, companies should not go bankrupt. */
 	if (_settings_game.difficulty.infinite_money) return;
+	if (CorporateOwnsBankruptcy()) return; // MAGNATE: the insolvency ladder (corporate/insolvency.cpp) replaces the countdown, its news, the sale and the deletion
 
 	/*  If the company has money again, it does not go bankrupt */
 	if (c->money - c->current_loan >= -c->GetMaxLoan()) {
@@ -833,6 +838,7 @@ static void CompaniesPayInterest()
 		if (available_money < 0) {
 			yearly_fee += -available_money * _economy.interest_rate / 100;
 		}
+		if (CorporateOwnsLoanInterest()) yearly_fee = 0; // MAGNATE: the Crown Savings Bank (corporate/bank.cpp) charges the loan's and the overdraft's interest at its variable rate
 		Money up_to_previous_month = yearly_fee * TimerGameEconomy::month / 12;
 		Money up_to_this_month = yearly_fee * (TimerGameEconomy::month + 1) / 12;
 
@@ -2034,6 +2040,7 @@ CommandCost CmdBuyCompany(DoCommandFlags flags, CompanyID target_company, bool h
 	/* Disable takeovers when not asked */
 	if (!hostile_takeover && !c->bankrupt_asked.Test(_current_company)) return CMD_ERROR;
 	if (hostile_takeover && CorporateBlocksHostileTakeover()) return CommandCost(STR_ERROR_STOCK_TAKEOVER_THROUGH_SHARES); // MAGNATE: with the stock exchange open, control is bought through shares (CMD_STOCK_CONTROL)
+	if (StringID refusal = CorporateGetCompanyPurchaseRefusal(_current_company); refusal != INVALID_STRING_ID) return CommandCost(refusal); // MAGNATE: a company in arrears, insolvency proceedings or on probation buys no company
 
 	/* Only allow hostile takeover of AI companies and when in single player */
 	if (hostile_takeover && !c->is_ai) return CMD_ERROR;
